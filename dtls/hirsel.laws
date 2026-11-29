@@ -25,5 +25,5 @@ hirsel.ai/dtls@1/laws/refusals src=376cba6f1293ab33 sig=29bf371f1d0f5ab1 run=c2c
 hirsel.ai/dtls@1/laws/reviewed_dtls_record src=6ab384373b83a5f0 sig=867eff8f502e518c run=c2c0c6612d4cbb79 bug=360a1eabd8ac55d6 oracle=bd01bd26f16da3b6 rows=pending
 hirsel.ai/dtls@1/laws/setup_roles src=5b1975e50c2b7a4e sig=8a990fd387182087 run=c2c0c6612d4cbb79 bug=6fea91f438e18822 oracle=c4f02c85cf20cb2e rows=pending
 hirsel.ai/dtls@1/laws/transport_settings_bind_before_flight src=1891c2ce13d22016 sig=4b2313f097cba097 run=c2c0c6612d4cbb79 bug=- oracle=- rows=pending
-hirsel.ai/dtls@1/laws/vopr_attacker_never_interferes src=d1d5c561871146fa sig=48b67486f04c8ffc run=4e2c39d888a20f27 bug=48d1899beff9707a oracle=5f4b645284408f47 rows=pending
-hirsel.ai/dtls@1/laws/vopr_handshake_under_loss src=f8523abe97f7fecb sig=fc5f5683ddad31d4 run=4e2c39d888a20f27 bug=ac51100699e780b5 oracle=16b46a876b74bcef rows=pending
+hirsel.ai/dtls@1/laws/vopr_attacker_never_interferes src=d1d5c561871146fa sig=b59b9010fc53db4b run=4e2c39d888a20f27 bug=48d1899beff9707a oracle=5f4b645284408f47 rows=pending
+hirsel.ai/dtls@1/laws/vopr_handshake_under_loss src=f8523abe97f7fecb sig=5a8e0c592aa81bf7 run=4e2c39d888a20f27 bug=ac51100699e780b5 oracle=16b46a876b74bcef rows=pending

@@ -65,9 +65,9 @@ fn share_allocations(route: Option[Shared[units.AllocationRoute]]) -> Option[Sha
     }
 }
 
-pub type ServeError: cross + send = Router(router.RouterError) | Bind(NetError) | Identity | Spawn
-    | Units | FundingBound(String) | Timers(TimingError) | Queues | Bridge(bridge.StartError)
-    | CascadeUnavailable | AdvertisedAddress
+pub type ServeError: cross + send = Router(router.RouterError) | Bind(NetError, Addr) | Identity
+    | Spawn | Units | FundingBound(String) | Timers(TimingError) | Queues | Bridge(
+    bridge.StartError) | CascadeUnavailable | AdvertisedAddress
 
 // What the entry moves into unit `index`'s task.
 type Start: cross {
@@ -78,7 +78,7 @@ type Start: cross {
     net: Net,
     clock: Clock,
     random: Random,
-    hello: Client[Hello],
+    hello: Client[Result[Hello, ServeError]],
     policy: sdp.Policy,
     session: peer.PeerLimits,
     plane: units.Plane,
@@ -198,7 +198,13 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     let Some(options) = units.udp_options(queues.socket_slots, queues.datagram_bytes) else {
         return Error(Queues)
     }
-    let (take socket, at) = host.udp_bind(net, endpoint.bind, options) ?=> |e| Bind(e)
+    let (take socket, at) = match host.udp_bind(net, endpoint.bind, options) {
+        Ok(take socket_pair) => take socket_pair,
+        Error(e) => {
+            let _ = conn.send(hello, Error(Bind(e, endpoint.bind)))
+            return Error(Bind(e, endpoint.bind))
+        },
+    }
     let (doors, take control, take media) = units.inboxes_with(at, index, n, plane,
         queues) ?=> |take e| Router(e)
     let rc: Result[(Client[Sibling], Inbox[Sibling]), Capacity] = conn.new(64,
@@ -207,8 +213,8 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     let bc: Result[(Client[Build], Inbox[Build]), Capacity] = conn.new(64,
         bytes funding.builds_bytes)
     let (builds, take wanted) = bc ?=> |c| Router(Capacity(c))
-    if let Error(_) = conn.send(hello, Hello(index: index, doors: take doors, roster: take roster,
-        builds: take builds)) {
+    if let Error(_) = conn.send(hello, Ok(Hello(index: index, doors: take doors,
+        roster: take roster, builds: take builds))) {
         return Error(Units)
     }
     let mut all: List[units.Doors] = list.new()
@@ -477,7 +483,8 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     for k in 0u16 .. n {
         let _ = reserve_unit(k, roster_limits, session, queues)?
     }
-    let (take socket, at) = host.udp_bind(net, endpoints[0].bind, options) ?=> |e| Bind(e)
+    let (take socket, at) = host.udp_bind(net, endpoints[0].bind, options) ?=> |e| Bind(e,
+        endpoints[0].bind)
     let (doors0, take control, take media) = units.inboxes_with(at, 0, total, plane,
         queues) ?=> |take e| Router(e)
     let bridge_run = match take bridge_link {
@@ -485,8 +492,8 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
             timing.udp, total, limits.unit_bytes, until) ?=> |take e| Bridge(e)),
         None => None,
     }
-    let hc: Result[(Client[Hello], Inbox[Hello]), Capacity] = conn.new(64,
-        bytes limits.funding.hello_bytes)
+    let hc: Result[(Client[Result[Hello, ServeError]], Inbox[Result[Hello, ServeError]]),
+        Capacity] = conn.new(64, bytes limits.funding.hello_bytes)
     let (hello, take hellos) = hc ?=> |c| Router(Capacity(c))
     let dc: Result[(Client[Finished], Inbox[Finished]), Capacity] = conn.new(1024,
         bytes limits.funding.finished_bytes)
@@ -514,9 +521,10 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
         list.push(mut met, None)
     }
     for _ in 1u16 .. n {
-        let Ok(h) = conn.receive(hellos) else {
+        let Ok(greeting) = conn.receive(hellos) else {
             return Error(Units)
         }
+        let h = greeting?
         let slot: u64 = int.widen(h.index)
         if slot == 0 || slot >= list.len(met) {
             return Error(Units)
@@ -802,8 +810,9 @@ pub fn serve_bytes(index: u16, most: u32, funding: Funding) -> u64 {
             units.connection_bytes(bytes[Build], 64, funding.builds_bytes))
     }
     let ready: u64 = int.widen(most)
-    let connections = int.saturating_add(units.connection_bytes(bytes[Hello], 64,
-        funding.hello_bytes), units.connection_bytes(bytes[Finished], 1024, funding.finished_bytes))
+    let connections = int.saturating_add(units.connection_bytes(bytes[Result[Hello, ServeError]],
+        64, funding.hello_bytes), units.connection_bytes(bytes[Finished], 1024,
+        funding.finished_bytes))
     int.saturating_add(connections, option.unwrap(charge.channel(bytes[peer.RoomId], ready + 1)))
 }
 

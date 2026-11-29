@@ -340,7 +340,7 @@ async function scenarioCall() {
       await a.leave();
       if (relay) {
         await svc.until(l => l === 'allocations 0', 10000, 'released allocations');
-        assert(svc.lines.some(l => l.startsWith(`turn ${relay} `)), 'no requests on the selected TURN transport');
+        assert(svc.lines.some(l => l.startsWith(`allocation created ${relay} `)), 'no allocation on the selected TURN transport');
       } else {
         assert(!svc.lines.some(l => /^allocations [1-9]/.test(l)), 'direct call allocated a relay');
       }
@@ -426,38 +426,6 @@ async function scenarioAudioForward(subscriberKind) {
 }
 
 // iceTransportPolicy "relay": every byte goes through the service's TURN relay over `transport`.
-// Each TURN request the service captured, by the subject in its USERNAME (`expiry:subject`):
-// the method with its integrity attributes (MI is MESSAGE-INTEGRITY, MI256 its SHA-256 form,
-// PA a PASSWORD-ALGORITHM), and the XOR-PEER-ADDRESS ports of CreatePermission and ChannelBind.
-function turnRequests(lines) {
-  const names = {0x001: 'Binding', 0x003: 'Allocate', 0x004: 'Refresh', 0x008: 'CreatePermission', 0x009: 'ChannelBind'};
-  const by = {};
-  for (const line of lines) {
-    const m = /^turn (udp|tcp) \d+ ([0-9a-f]+)$/.exec(line);
-    if (!m) continue;
-    const b = Buffer.from(m[2], 'hex');
-    const t = b.readUInt16BE(0);
-    const method = ((t & 0x3e00) >> 2) | ((t & 0x00e0) >> 1) | (t & 0x000f);
-    let user = 'anonymous';
-    const attrs = [];
-    const ports = [];
-    for (let at = 20; at + 4 <= b.length;) {
-      const type = b.readUInt16BE(at), len = b.readUInt16BE(at + 2);
-      if (type === 0x0006) user = b.subarray(at + 4, at + 4 + len).toString('utf8').split(':').pop();
-      if (type === 0x0008) attrs.push('MI');
-      if (type === 0x001c) attrs.push('MI256');
-      if (type === 0x001d) attrs.push('PA');
-      if (type === 0x0012) ports.push(b.readUInt16BE(at + 6) ^ 0x2112);
-      at += 4 + ((len + 3) & ~3);
-    }
-    const seen = by[user] ??= {kinds: new Set(), permit: new Set(), bind: new Set()};
-    seen.kinds.add(`${names[method] ?? method.toString(16)}${attrs.length ? `+${attrs.join('+')}` : ''}`);
-    if (method === 0x008) ports.forEach(p => seen.permit.add(p));
-    if (method === 0x009) ports.forEach(p => seen.bind.add(p));
-  }
-  return by;
-}
-
 async function scenarioRelay(transport) {
   const name = `relay_only_${transport}`;
   if (only.length && !only.includes(name)) return;
@@ -475,14 +443,6 @@ async function scenarioRelay(transport) {
       // Leaving revokes the TURN credentials the admission minted (TURN-10, webrtc.md "Strict firewalls").
       await b.leave();
       await svc.until(l => l.startsWith('revoked '), 10000, 'a TURN revocation');
-      // What each browser's TURN client sent, from the service's `turn` captures: the
-      // integrity attributes on its requests (turn.md's MD5 question) and the peer ports
-      // its CreatePermissions carry (the RFC 8656 section 9.1 question).
-      const self = {[(await a.state()).self]: a.name, [(await b.state()).self]: b.name};
-      for (const [who, seen] of Object.entries(turnRequests(svc.lines))) {
-        const peer = who.split('-').pop();
-        log(`${name}: ${self[peer] ?? who} sent ${[...seen.kinds].sort().join(', ')}; CreatePermission ports ${[...seen.permit].sort().join(' ') || 'none'}; ChannelBind ports ${[...seen.bind].sort().join(' ') || 'none'}`);
-      }
     });
   } finally {
     await a?.close(); await b?.close();

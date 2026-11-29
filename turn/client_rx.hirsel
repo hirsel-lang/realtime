@@ -12,7 +12,8 @@ fn find(fields: List[stun_ice.Attr], kind: u16) -> Option[stun_ice.Range] {
     None
 }
 
-fn error_code(packet: Bytes, fields: List[stun_ice.Attr]) -> Option[u16] {
+/// Reads the numeric reason from a STUN failure response's validated attributes.
+pub fn error_code(packet: Bytes, fields: List[stun_ice.Attr]) -> Option[u16] {
     let Some(v) = find(fields, ERROR_CODE) else {
         return None
     }

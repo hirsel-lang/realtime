@@ -107,7 +107,8 @@ type Runtime {
     next_allocation: u64,
     allocation_revision: u64,
     live: u64,
-    stream_drops: u64
+    stream_drops: u64,
+    discards: turn.RelayDiscards
 }
 
 fn now_of(clock: Clock) -> turn.Now {
@@ -132,18 +133,12 @@ fn send_all(mut writer: WriteHalf, data: Bytes, until: Until) -> StreamWrite wai
     Sent
 }
 
-// A STUN request (RFC 8489 section 5: top bits 00, class bits 0) is logged whole, so N1 can
-// read what a browser's TURN client sends.
-fn capture(out: Stdout, transport: String, conn: u64, m: Bytes) waits {
-    if list.len(m) < 20 || m[0] & 0xc0 != 0 || m[0] & 0x01 != 0 || m[1] & 0x10 != 0 {
-        return
-    }
-    let mut line = string.from("turn ")
-    string.push(mut line, transport)
+fn say_endpoint(out: Stdout, label: String, addr: Addr) waits {
+    let mut line = string.from(label)
     string.push(mut line, " ")
-    string.push_u64(mut line, conn)
-    string.push(mut line, " ")
-    string.push(mut line, std.hex.encode(m))
+    std.net.push_ip(mut line, addr.ip)
+    string.push(mut line, " port ")
+    string.push_u64(mut line, int.widen(addr.port))
     say(out, line)
 }
 
@@ -188,6 +183,7 @@ fn sync_allocations(mut s: Runtime) -> Result[(), turn.TurnError] waits {
             let Allocation(port: take port, ..) = list.swap_remove(mut s.active, i)
             let socket = stop_datagrams(take port)?
             map.insert(mut s.spare, addr, take socket)
+            say_number(s.out, "allocation released", list.len(s.active))
         }
     }
     i = 0
@@ -203,6 +199,44 @@ fn sync_allocations(mut s: Runtime) -> Result[(), turn.TurnError] waits {
     Ok(())
 }
 
+fn report_refusals(mut s: Runtime) waits {
+    let d = turn.relay_discards(s.relay)
+    if d.malformed != s.discards.malformed {
+        say_number(s.out, "turn malformed", d.malformed)
+    }
+    if d.no_allocation != s.discards.no_allocation {
+        say_number(s.out, "turn no allocation", d.no_allocation)
+    }
+    if d.no_permission != s.discards.no_permission {
+        say_number(s.out, "turn no permission", d.no_permission)
+    }
+    if d.policy != s.discards.policy {
+        say_number(s.out, "turn policy", d.policy)
+    }
+    if d.unbound_channel != s.discards.unbound_channel {
+        say_number(s.out, "turn unbound channel", d.unbound_channel)
+    }
+    if d.reserved_channel != s.discards.reserved_channel {
+        say_number(s.out, "turn reserved channel", d.reserved_channel)
+    }
+    if d.throttled != s.discards.throttled {
+        say_number(s.out, "turn throttled", d.throttled)
+    }
+    if d.challenged != s.discards.challenged {
+        say_number(s.out, "turn challenged", d.challenged)
+    }
+    if d.oversize != s.discards.oversize {
+        say_number(s.out, "turn oversize", d.oversize)
+    }
+    if d.unknown_stream != s.discards.unknown_stream {
+        say_number(s.out, "turn unknown stream", d.unknown_stream)
+    }
+    if d.idle_stream != s.discards.idle_stream {
+        say_number(s.out, "turn idle stream", d.idle_stream)
+    }
+    s.discards = d
+}
+
 fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.TurnError] waits {
     loop {
         let due = match turn.relay_poll(mut s.relay, now) {
@@ -214,6 +248,7 @@ fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.Turn
             _ => until,
         }
         sync_allocations(mut s)?
+        report_refusals(mut s)
         let count = list.len(s.active)
         if count != s.live {
             s.live = count
@@ -240,6 +275,25 @@ fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.Tur
     Ok(())
 }
 
+fn report_error(out: Stdout, e: turn.TurnError) waits {
+    say(out, match e {
+        Config => "turn refusal: configuration",
+        ClientSetting(_) => "turn refusal: client setting",
+        RelaySetting(_) => "turn refusal: relay setting",
+        Clock => "turn refusal: clock",
+        Closed(_) => "turn refusal: closed",
+        NotAllocated => "turn refusal: no allocation",
+        Unpermitted(_) => "turn refusal: peer permission",
+        ChannelsFull => "turn refusal: channels full",
+        StreamsFull => "turn refusal: streams full",
+        Framing => "turn refusal: framing",
+        Wire(_) => "turn refusal: wire",
+        Secret(_) => "turn refusal: secret operation",
+        Mac(_) => "turn refusal: message authentication",
+        Capacity(_) => "turn refusal: capacity",
+    })
+}
+
 fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(),
     turn.TurnError] waits {
     let now = now_of(s.clock)
@@ -252,33 +306,60 @@ fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(
     }
     let mut packet = copy_of(m)
     let mut reply = zeros(0)
+    let previous = list.len(s.active)
     let action = turn.from_client(mut s.relay, now, s.random, o, mut packet, mut reply)
     sync_allocations(mut s)?
+    if list.len(s.active) > previous {
+        let label = match o.ingress {
+            Stream(_) => "allocation created tcp",
+            Udp(_) => "allocation created udp"
+        }
+        say_number(s.out, label, list.len(s.active))
+    }
     match action {
-        Ok(Reply(to, k)) => to_client(mut s, to, list.slice(reply, 0, k))?,
+        Ok(Reply(to, k)) => {
+            let response = list.slice(reply, 0, k)
+            if let Ok(h) = stun_ice.header(response) {
+                if h.class == Failure {
+                    let mut attrs: List[stun_ice.Attr] = list.new()
+                    if let Ok(_) = stun_ice.attrs(response, mut attrs) {
+                        if let Some(code) = turn.error_code(response, attrs) {
+                            say_number(s.out, "turn refusal", int.widen(code))
+                        }
+                    }
+                } else if h.class == Success && h.method == stun_ice.REFRESH && previous ==
+                    list.len(s.active) {
+                    say_number(s.out, "allocation refreshed", list.len(s.active))
+                }
+            }
+            to_client(mut s, to, response)?
+        },
         Ok(ToPeer(relayed, to, range)) => if let Some(i) = allocation_index(s, relayed) {
             let destination = routed(to, s.media.public_ip, s.media.local, s.media)
             send_datagram(mut s.active[i].port, destination, list.slice(packet, range.lo,
                 range.hi))?
         },
+        Error(e) => report_error(s.out, e),
         _ => (),
     }
     Ok(())
 }
 
-fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.TurnError] {
+fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.TurnError] waits {
     let conn = s.next_conn
     s.next_conn += 1
-    if let Ok(_) = turn.connected(mut s.relay, conn, s.local, client, now_of(s.clock)) {
-        let (reader, writer) = net.split(take socket)
-        let (permit, next): (Sender[()], Receiver[()]) = channel.new(1)
-        let job = StreamWork(conn, reader: take reader, permit: take next, inbox: channel.sender(
-            s.inbox))
-        let child = task.try_spawn(s.tasks, bytes STREAM_TASK_BYTES, take job, read_stream) ?=> |(
-            cap, _)| Capacity(cap)
-        list.push(mut s.streams, Stream(conn, client, writer: take writer, buffer: list.new(),
-            framer: turn.framer(), permit: take permit, reader: take child))
+    if let Error(e) = turn.connected(mut s.relay, conn, s.local, client, now_of(s.clock)) {
+        report_error(s.out, e)
+        return Ok(())
     }
+    let (reader, writer) = net.split(take socket)
+    let (permit, next): (Sender[()], Receiver[()]) = channel.new(1)
+    let job = StreamWork(conn, reader: take reader, permit: take next, inbox: channel.sender(
+        s.inbox))
+    let child = task.try_spawn(s.tasks, bytes STREAM_TASK_BYTES, take job, read_stream) ?=> |(cap,
+        _)| Capacity(cap)
+    list.push(mut s.streams, Stream(conn, client, writer: take writer, buffer: list.new(),
+        framer: turn.framer(), permit: take permit, reader: take child))
     Ok(())
 }
 
@@ -304,7 +385,6 @@ fn stream_bytes(mut s: Runtime, conn: u64, data: Bytes, until: u64) -> Result[()
     let mut messages: List[Bytes] = list.new()
     let alive = frame_stream(mut s.streams[i], data, mut messages)
     for m in messages {
-        capture(s.out, "tcp", int.widen(origin.client.port), m)
         from_client(mut s, origin, m, until)?
     }
     if !alive {
@@ -321,7 +401,6 @@ fn server_batch(mut s: Runtime, until: u64) -> Result[(), turn.TurnError] waits 
         let UdpPacket(peer: from, at: start, len: size, truncated, ..) = d
         if !truncated {
             let m = list.slice(batch.data, start, start + size)
-            capture(s.out, "udp", 0, m)
             let origin = turn.Origin(ingress: Udp(s.local), client: from)
             from_client(mut s, origin, m, until)?
         }
@@ -358,13 +437,44 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
 fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
     let deleted = match signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
         Ok(k) => k,
-        Error(_) => 0,
+        Error(e) => {
+            report_error(s.out, e)
+            return
+        },
     }
-    let mut line = string.from("revoked ")
-    string.push(mut line, result.unwrap(string.from_utf8(copy_of(revoke.subject))))
-    string.push(mut line, " ")
-    string.push_u64(mut line, deleted)
-    say(s.out, line)
+    say_number(s.out, "revoked", deleted)
+}
+
+// The SFU opens these fixed media ports after TURN has reserved its allocation sockets.
+fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnError] {
+    if ip != media.local || media.lo == 0 {
+        return Ok(n)
+    }
+    let wildcard = match ip {
+        V4(_) => V4(0),
+        V6(_, _) => V6(0, 0)
+    }
+    let bits: u8 = if ip == wildcard {
+        0
+    } else {
+        match ip {
+            V4(_) => 32,
+            V6(_, _) => 128
+        }
+    }
+    let mut rules: List[Rule] = list.new()
+    if media.lo > 1 {
+        list.push(mut rules, Rule(dir: UdpBind, prefix: ip, bits, ports: (1, media.lo - 1),
+            reach: Any))
+    }
+    if media.hi < 65535 {
+        list.push(mut rules, Rule(dir: UdpBind, prefix: ip, bits, ports: (media.hi + 1, 65535),
+            reach: Any))
+    }
+    list.push(mut rules, Rule(dir: UdpSend, prefix: wildcard, bits: 0, ports: (0, 65535),
+        reach: Any))
+    let restricted = net.narrow(n, rules) ?=> |_| Config
+    Ok(restricted)
 }
 
 /// Runs UDP and TCP TURN until the monotonic deadline in Start, returning the count of
@@ -373,27 +483,39 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
     let Start(net: n, clock, random, tasks, out, endpoint, tcp_ip, media, master: take master,
         nonce: take nonce, config: take config, sockets, revokes: take revokes, ready: take ready,
         until) = take s
+    say(out, "turn starting")
     turn.check_relay(config)?
     if let None = signal.advertised(endpoint, endpoint.bind.port) {
         return Error(Config)
     }
     let options = signal.relay_udp_options(sockets)
-    let Ok((take server_socket, local)) = host.udp_bind(n, endpoint.bind, options) else {
-        say(out, "relay cannot bind its UDP port")
-        return Error(Config)
+    let (take server_socket, local) = match host.udp_bind(n, endpoint.bind, options) {
+        Ok(take opened) => take opened,
+        Error(e) => {
+            say(out, std.net.error_text(e, UdpBind, endpoint.bind))
+            return Error(Config)
+        },
     }
-    let Ok((take listener, _)) = host.listen(n, Addr(ip: tcp_ip, port: local.port), 16) else {
-        say(out, "relay cannot listen on its TCP port")
-        return Error(Config)
+    let tcp = Addr(ip: tcp_ip, port: local.port)
+    let (take listener, tcp_bound) = match host.listen(n, tcp, 16) {
+        Ok(take opened) => take opened,
+        Error(e) => {
+            say(out, std.net.error_text(e, Listen, tcp))
+            return Error(Config)
+        },
     }
     let mut allocation_endpoint = endpoint
     if endpoint.bind.ip == V4(0) || endpoint.bind.ip == V6(0, 0) {
         allocation_endpoint.bind.ip = media.local
     }
-    let Ok((take bound_sockets, take pool_addrs)) = signal.bind_relay_pool(n, allocation_endpoint,
-        sockets) else {
-        say(out, "relay cannot bind the requested allocation sockets")
-        return Error(Config)
+    let allocation_net = allocation_grant(n, allocation_endpoint.bind.ip, media)?
+    let (take bound_sockets, take pool_addrs) = match signal.bind_relay_pool(allocation_net,
+        allocation_endpoint, sockets) {
+        Ok(take opened) => take opened,
+        Error(e) => {
+            say(out, std.net.error_text(e, UdpBind, Addr(ip: allocation_endpoint.bind.ip, port: 0)))
+            return Error(Config)
+        },
     }
     let public_ip = option.unwrap(signal.advertised(endpoint, 0)).ip
     let route = units.allocation_route(allocation_endpoint.bind.ip, public_ip, pool_addrs)
@@ -411,10 +533,14 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         _)| Capacity(cap)
     let revoking = task.try_spawn(tasks, bytes 8192, (take revokes, channel.sender(to)),
         forward_revokes) ?=> |(cap, _)| Capacity(cap)
+    let discards = turn.relay_discards(relay)
     let mut state = Runtime(clock, random, tasks, out, local, media, options, relay: take relay,
         inbox: take to, server: take server, spare: take spare, active: list.new(),
         streams: list.new(), next_conn: 1, next_allocation: 1, allocation_revision: 0, live: 0,
-        stream_drops: 0)
+        stream_drops: 0, discards)
+    say_endpoint(out, "turn UDP bound", local)
+    say_endpoint(out, "turn TCP bound", tcp_bound)
+    say_endpoint(out, "turn advertised", Addr(ip: public_ip, port: local.port))
     say_number(out, "turn listening", int.widen(local.port))
     if let Error(_) = channel.send(ready, take route) {
         return Ok(0)

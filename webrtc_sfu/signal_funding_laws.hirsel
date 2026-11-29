@@ -17,8 +17,9 @@ fn funded_signal_pool() -> Result[(), ()] {
     let bounds = router.pool_bounds(2, 1, 2, session)
     let worker = units.fixed_bytes(1, 2, plane, queues, bounds) + 128 + 64 * bytes[Sibling] + 64 *
         bytes[Build] + 32032
-    let entry = units.fixed_bytes(0, 2, plane, queues, bounds) + 128 + 64 * bytes[Hello] + 1024 *
-        bytes[Finished] + 64000 + option.unwrap(charge.channel(bytes[peer.RoomId], 2))
+    let entry = units.fixed_bytes(0, 2, plane, queues, bounds) + 128 + 64 * bytes[Result[Hello,
+        ServeError]] + 1024 * bytes[Finished] + 64000 + option.unwrap(charge.channel(
+        bytes[peer.RoomId], 2))
     limits.unit_bytes = worker - 1
     match reserve_unit(1, limits, session, queues) {
         Error(Router(Capacity(c))) if c.requested == worker && c.available == worker - 1 => {},

@@ -8,9 +8,7 @@
 //   relayed addresses. Its policy is the relay-only one (TURN-7): it relays only to the
 //   media units' ports. Signaling mints each admission's TURN credentials from the master
 //   the relay shares, and forwards each ended admission's revoke to it (TURN-9).
-// Stdout, one event per line: `listening <port>`, `turn <udp|tcp> <conn> <hex>` for each
-// STUN request a TURN client sends (the browsers' requests, for N1's captures),
-// `allocations <count>`, `revoked <subject> <deleted>`, `served <error>`.
+// Stdout reports service startup, bound endpoints, allocations, revocations and refusals.
 const SECOND: u64 = 1000000000
 
 // Each credential's lifetime, from its mint (turn.md U8: the relay's credential_max_s).
@@ -261,11 +259,12 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         revokes: take revoke_to)), bridge: None, cascade: None)
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
+        Error(Bind(e, addr)) => say(out, std.net.error_text(e, UdpBind, addr)),
         Error(e) => {
             let mut line = string.from("served error ")
             string.push_u64(mut line, match e {
                 Router(re) => int.widen(webrtc_sfu.signal.code(re)),
-                Bind(_) => 100,
+                Bind(_, _) => 100,
                 Identity => 101,
                 Spawn => 102,
                 Units => 103,
