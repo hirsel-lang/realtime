@@ -9,5 +9,5 @@ work=$1
 shift
 HIRSEL="$compiler" python3 -I "$package/vectors/prepare.py" "$work"
 "$compiler" lock "$work/media_record"
-(cd "$work" && "$compiler" test media_record --frozen --exact media_record@1/vectors/dump "$@")
+(cd "$work" && "$compiler" test media_record --frozen --exact hirsel.ai/media_record@1/vectors/dump "$@")
 python3 -I "$package/vectors/validate.py" "$work"

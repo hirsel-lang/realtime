@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "moq",
+    name: "hirsel.ai/moq",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [
@@ -27,9 +27,9 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("quic", Path(package: "quic", major: 1, path: "../quic", authority: [Net, Clock, Random, Secret])),
-        ("webtransport", Path(package: "webtransport", major: 1, path: "../webtransport", authority: [Random, Secret])),
-        ("sframe", Path(package: "sframe", major: 1, path: "../sframe", authority: [])),
+        ("quic", Path(package: "hirsel.ai/quic", major: 1, path: "../quic", authority: [Net, Clock, Random, Secret])),
+        ("webtransport", Path(package: "hirsel.ai/webtransport", major: 1, path: "../webtransport", authority: [Random, Secret])),
+        ("sframe", Path(package: "hirsel.ai/sframe", major: 1, path: "../sframe", authority: [])),
     ],
     tests: Some(Tests(
         sources: [

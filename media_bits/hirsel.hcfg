@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "media_bits",
+    name: "hirsel.ai/media_bits",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [

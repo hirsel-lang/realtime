@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "rtp",
+    name: "hirsel.ai/rtp",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [

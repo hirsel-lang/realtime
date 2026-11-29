@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "stun_ice",
+    name: "hirsel.ai/stun_ice",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [

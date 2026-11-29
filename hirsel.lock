@@ -1,0 +1,118 @@
+# hirsel.lock: written by hirsel; do not edit.
+version = 2
+
+[[package]]
+id = "hirsel.ai/dtls@1"
+version = "1.0.0"
+source = "member:dtls"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/media_bits@1"
+version = "1.0.0"
+source = "member:media_bits"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/media_container@1"
+version = "1.0.0"
+source = "member:media_container"
+edges = ["hirsel.ai/media_bits@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/media_record@1"
+version = "1.0.0"
+source = "member:media_record"
+edges = ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/moq@1"
+version = "1.0.0"
+source = "member:moq"
+edges = ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/quic@1"
+version = "1.0.0"
+source = "member:quic"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/rtp@1"
+version = "1.0.0"
+source = "member:rtp"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/rtp_jitter@1"
+version = "1.0.0"
+source = "member:rtp_jitter"
+edges = ["hirsel.ai/media_bits@1", "hirsel.ai/rtp@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/sframe@1"
+version = "1.0.0"
+source = "member:sframe"
+edges = ["hirsel.ai/media_bits@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/srtp@1"
+version = "1.0.0"
+source = "member:srtp"
+edges = ["hirsel.ai/rtp@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/stun_ice@1"
+version = "1.0.0"
+source = "member:stun_ice"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/turn@1"
+version = "1.0.0"
+source = "member:turn"
+edges = ["hirsel.ai/stun_ice@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/webrtc_sfu@1"
+version = "1.0.0"
+source = "member:webrtc_sfu"
+edges = ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@1", "hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@1", "lease_directory@1", "runner@1", "std@1", "store@1"]
+
+[[package]]
+id = "hirsel.ai/webrtc_sfu_service@1"
+version = "1.0.0"
+source = "member:webrtc_sfu/service"
+edges = ["hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "store@1"]
+
+[[package]]
+id = "hirsel.ai/webtransport@1"
+version = "1.0.0"
+source = "member:webtransport"
+edges = ["hirsel.ai/quic@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/webtransport_browser_echo@1"
+version = "1.0.0"
+source = "member:webtransport/browser"
+edges = ["hirsel.ai/quic@1", "hirsel.ai/webtransport@1", "std@1"]
+
+[[package]]
+id = "lease_directory@1"
+source = "toolchain"
+edges = ["std@1", "store@1"]
+
+[[package]]
+id = "runner@1"
+source = "toolchain"
+edges = ["std@1", "store@1"]
+
+[[package]]
+id = "std@1"
+source = "toolchain"
+edges = []
+
+[[package]]
+id = "store@1"
+source = "toolchain"
+edges = ["std@1"]

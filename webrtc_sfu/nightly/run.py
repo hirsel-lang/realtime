@@ -58,7 +58,7 @@ def build(args):
     corpus.write_text(json.dumps(data) + "\n")
     subprocess.run([
         args.compiler, "build", "--source-core", "--inputs", corpus,
-        "--store", args.scratch / "store", "--entry", "webrtc_sfu@1/laws/main",
+        "--store", args.scratch / "store", "--entry", "hirsel.ai/webrtc_sfu@1/laws/main",
         "--backend", "llvm", "--release", "--runtime", args.runtime, "--set", f"build.root_limit={1 << 30}",
         "--grant", "Clock", "--grant", "Tasks", "--grant", "Stdout", "-o", bundle / "n3",
     ], check=True, cwd=ROOT)

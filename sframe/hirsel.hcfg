@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "sframe",
+    name: "hirsel.ai/sframe",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [
@@ -10,7 +10,7 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("media_bits", Path(package: "media_bits", major: 1, path: "../media_bits", authority: [])),
+        ("media_bits", Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: [])),
     ],
     tests: Some(Tests(
         sources: [

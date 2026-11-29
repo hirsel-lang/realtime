@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "turn",
+    name: "hirsel.ai/turn",
     version: "1.0.0",
     charge: ChargeV1,
     sources: [
@@ -15,7 +15,7 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("stun_ice", Path(package: "stun_ice", major: 1, path: "../stun_ice", authority: [Secret])),
+        ("stun_ice", Path(package: "hirsel.ai/stun_ice", major: 1, path: "../stun_ice", authority: [Secret])),
     ],
     tests: Some(Tests(
         sources: [

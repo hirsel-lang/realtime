@@ -12,7 +12,7 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[2]
 DISPATCH = Path("/workspace/code/hirsel-briefs/tools/boat-dispatch")
-T10 = "webtransport@1/laws/certificate_rotation_accepts_either"
+T10 = "hirsel.ai/webtransport@1/laws/certificate_rotation_accepts_either"
 ENTRY = "hirsel.ai/webtransport_browser_echo@1/main/main"
 PLAYWRIGHT = "1.63.0"
 
