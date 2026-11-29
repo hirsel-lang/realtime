@@ -35,18 +35,26 @@ fn signal[M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[M]) {
                 return
             }
             let stage = a.seats[i].stage
+            let digest = std.sha256.hash(sdp_text)
             if stage != Waiting {
-                if version == a.seats[i].version && std.sha256.hash(sdp_text) ==
-                    a.seats[i].offer_digest {
+                if version == a.seats[i].version && digest == a.seats[i].offer_digest {
                     if stage == Live {
-                        to_peer(a, p, Answer(version, copied(a.seats[i].initial_answer)), mut out)
+                        to_peer(a, p, Answer(version, copied(a.seats[i].last_answer)), mut out)
                     }
-                } else if let Some(offered) = a.seats[i].offered {
-                    to_peer(a, p, Glare(offered), mut out)
-                } else {
-                    to_peer(a, p, Refused(code(Exists), req), mut out)
+                    return
                 }
-                return
+                if a.seats[i].pending_offer == Some((version, digest)) {
+                    return
+                }
+                if let Some(offered) = a.seats[i].offered {
+                    to_peer(a, p, Glare(offered), mut out)
+                    return
+                }
+                if stage != Live || version <= a.seats[i].version || a.seats[i].pending_offer !=
+                    None {
+                    to_peer(a, p, Refused(code(Exists), req), mut out)
+                    return
+                }
             }
             let publish = a.seats[i].rights.publish
             if !publish {
@@ -60,12 +68,19 @@ fn signal[M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[M]) {
                     return
                 }
             }
+            if stage == Live {
+                a.seats[i].pending_offer = Some((version, digest))
+                let request: router.SdpInput = ClientOffer(shared.new(take sdp_text), publish)
+                list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g,
+                    input: take request), after: OfferedByPeer(g, version, digest)))
+                return
+            }
             // The pool homes the session when it takes the build (`home_builds`).
             let home = 0u16
             a.seats[i].stage = Building
             a.seats[i].home = home
             a.seats[i].version = version
-            a.seats[i].offer_digest = std.sha256.hash(sdp_text)
+            a.seats[i].offer_digest = digest
             let (ufrag, pwd) = match a.seats[i].ice {
                 Some((u, w)) => (copied(u), copied(w)),
                 None => (list.new(), list.new()),
@@ -136,14 +151,18 @@ fn signal[M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[M]) {
             list.push(mut a.jobs, Job(change: Unsubscribe(room: a.room, who: g, p: PublicationId(
                 id)), after: Unsubscribing(g, id)))
         },
-        // The answer to the server's re-offer goes to the session's home unit, which
-        // installs it or, refused, closes the session (`Shut`).
-        Answer(version, take sdp_text) if a.seats[i].offered != None => {
-            a.seats[i].offered = None
-            list.push(mut a.answers, (g, version, take sdp_text))
+        Answer(v, take text) => {
+            if a.seats[i].offered != Some(v) || list.len(text) > OFFER_MAX {
+                to_peer(a, p, Refused(code(Peer(Sdp(AnswerMismatch(0)))), req), mut out)
+                return
+            }
+            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g, input: ClientAnswer(v,
+                shared.new(take text))), after: Settling(g, v)))
         },
-        // A peer that refuses the re-offer rejoins (RTC-4).
-        Refused(_, ForOffer(v)) if a.seats[i].offered == Some(v) => rejoin_seat(mut a, i, mut out),
+        Refused(_, ForOffer(v)) if a.seats[i].offered == Some(v) => {
+            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g, input: Declined(v)),
+                after: Settling(g, v)))
+        },
         _ => to_peer(a, p, Refused(REFUSED_NOT_TAKEN, req), mut out),
     }
 }

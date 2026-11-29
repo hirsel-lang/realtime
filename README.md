@@ -83,3 +83,26 @@ A request for an absent subscription receives only
 their operation and publication in `Refused`. ICE candidates and
 `EndOfCandidates` are notifications. An SDP `Answer` replies to an offer.
 Identical retries of an initial offer share the in-flight build.
+
+### Live negotiation (RTC-2, RTC-4 and RTC-8)
+
+Either side can offer on the same live connection. A client can add a
+`recvonly` transceiver when it needs another section. It sends a higher
+client offer version and waits for the private `Answer` at that version before
+subscribing. The answer has its own SFU SDP origin version. New publications
+still require the admission's publish grant. Existing sections retain their
+ordered MIDs, kinds, negotiated media mappings and association. Changing the
+ICE credentials, fingerprint or TLS ID requires a new admission.
+
+The home installs one agreement at a time. An outstanding server proposal wins
+a collision. `Glare(offered)` names that proposal. The client rolls back,
+answers the server and retries its own offer. A wrong-version or invalid
+answer receives `Refused(code, ForAnswer(version))` and leaves the outstanding
+proposal available for correction. An explicit `Refused(code, ForOffer(version))`
+abandons the matching server proposal. The previous agreement and admission
+stay live. Local SDP origin versions advance past abandoned offers.
+
+Identical in-flight client retries share the operation. Replaying the most
+recent accepted client version and identical SDP returns its original answer.
+A stale version or conflicting bytes at the same version gets a correlated
+refusal. The signaling codec requires all peers to use this wire shape.

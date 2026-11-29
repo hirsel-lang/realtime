@@ -110,7 +110,7 @@ type Sibling: cross {
 // code (`code`), since a `RouterError` may not cross units.
 type Finished: cross {
     who: peer.Participant,
-    built: Result[Built, u32]
+    built: Result[peer.OfferAnswer, u32]
 }
 
 // The error a code stands for, for the adapter, which only reads its code. A peer or
@@ -173,7 +173,8 @@ fn serial(r: Random) -> u64 {
 }
 
 // Build `b` on unit `u` and park its session there.
-fn build_on(mut u: units.Unit, h: Home, r: Random, b: Build) -> Result[Built, router.RouterError] {
+fn build_on(mut u: units.Unit, h: Home, r: Random, b: Build) -> Result[peer.OfferAnswer,
+    router.RouterError] {
     let (take session, take made) = build(h, r, b)?
     units.park(mut u, take session)?
     Ok(take made)
@@ -231,7 +232,7 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     units.set_speaker(mut u, timing.speaker)
     units.set_rates(mut u, rates)
     let home = Home(id: unit_identity(random, clock)?, at: option.unwrap(advertised(endpoint,
-        at.port)), policy: take policy, limits: session)
+        at.port)), policy: shared.new(take policy), limits: session)
     let mut sock = take socket
     let mut wake: Option[u64] = None
     while true {
@@ -246,7 +247,7 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
                 continue
             }
             let who: peer.Participant = b.who
-            let outcome: Result[Built, u32] = match build_on(mut u, home, random, b) {
+            let outcome: Result[peer.OfferAnswer, u32] = match build_on(mut u, home, random, b) {
                 Ok(take made) => Ok(take made),
                 Error(e) => Error(code(e)),
             }
@@ -569,7 +570,7 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     units.set_speaker(mut u, timing.speaker)
     units.set_rates(mut u, rates)
     let home = Home(id: unit_identity(random, clock)?, at: option.unwrap(advertised(endpoints[0],
-        at.port)), policy: policy, limits: session)
+        at.port)), policy: shared.new(take policy), limits: session)
     let mut free: List[u64] = list.new()
     for k in 0u16 .. n {
         list.push(mut free, limits.unit_bytes - pool_unit_bytes(k, roster_limits, session, queues))
@@ -640,7 +641,7 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
         }
         while let Ok(f) = conn.try_receive(finished) {
             let Finished(who: who, built: take outcome) = take f
-            let result: Result[Built, router.RouterError] = match take outcome {
+            let result: Result[peer.OfferAnswer, router.RouterError] = match take outcome {
                 Ok(take b) => Ok(take b),
                 Error(c) => Error(uncode(c)),
             }

@@ -270,9 +270,10 @@ fn open_charge(s: Filled, seed: u64) -> u64 {
     let empty = bound bytes most {
         room_left(most)
     }
+    let policy = shared.new(sdp.default_policy())
     let held = bound bytes most {
         let p = peer.open(take local, take server_id, provide.random(seed + 2), server_addr(),
-            s.session, n, who)
+            s.session, take policy, n, who)
         let h = room_left(most)
         let _ = p
         h

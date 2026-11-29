@@ -2,7 +2,7 @@
 // W16's harness (signal_laws.hirsel) is the room and plays every browser over real
 // units on sim.udp.
 /// How a publisher leaves in the churn law: its `Left`, a signaling loss whose
-/// snapshot no longer holds it, or a refused re-offer that ends its session (RTC-4).
+/// snapshot no longer holds it, or an explicit departure after a refused answer (RTC-4).
 type Departure: key = Leaves | Dropped | Refuses
 
 const SUBSCRIBER: u32 = 1
@@ -70,7 +70,7 @@ fn live_of(r: Sig, m: Member) -> u64 {
 }
 
 // The publisher's packet on the SSRC of its own down-track from the subscriber makes
-// one re-offer; an answer at the wrong version refuses it, and the session ends.
+// one re-offer; a wrong answer leaves the admission live until the peer explicitly leaves.
 fn refuse_reoffer(mut r: Sig, p: u32) waits {
     let m = seat_of_peer(r, p)
     let (ssrc, _) = down_track(r, p, SUBSCRIBER)
@@ -89,7 +89,16 @@ fn refuse_reoffer(mut r: Sig, p: u32) waits {
     if to != p {
         fail_on(Refuses, "the re-offer went to another peer")
     }
+    let refused = list.len(r.refused)
     say_as(mut r, p, Answer(version + 1, b"answer"))
+    until_idle(mut r)
+    if list.len(r.refused) != refused + 1 {
+        fail_on(Refuses, "missing refusal")
+    }
+    let (_, _, req) = r.refused[refused]
+    if req != ForAnswer(version + 1) || router.fenced(router_on(r.h, m.home), room_id(), m.gen) {
+        fail_on(Refuses, "the bad answer did not preserve the admission")
+    }
 }
 
 fn churn_run(net: Net, clock: Clock) waits {
@@ -131,22 +140,21 @@ fn churn_run(net: Net, clock: Clock) waits {
         if live_of(r, sub) != 1 {
             fail_on(d, "the subscriber does not hold exactly one live down-track")
         }
-        match d {
-            Leaves => {
-                revision += 1
-                enter_room(mut r, Part(inc_of(1), revision, Delta(false), false))
-                enter_room(mut r, Left(p))
-                enter_room(mut r, PartEnd)
-            },
-            Dropped => {
-                revision += 1
-                enter_room(mut r, Lost)
-                enter_room(mut r, Part(inc_of(1), revision, Complete(None), true))
-                enter_room(mut r, Joined(YOU, anon_caller()))
-                enter_room(mut r, Joined(SUBSCRIBER, anon_caller()))
-                enter_room(mut r, PartEnd)
-            },
-            Refuses => refuse_reoffer(mut r, p),
+        if d == Refuses {
+            refuse_reoffer(mut r, p)
+        }
+        if d != Dropped {
+            revision += 1
+            enter_room(mut r, Part(inc_of(1), revision, Delta(false), false))
+            enter_room(mut r, Left(p))
+            enter_room(mut r, PartEnd)
+        } else {
+            revision += 1
+            enter_room(mut r, Lost)
+            enter_room(mut r, Part(inc_of(1), revision, Complete(None), true))
+            enter_room(mut r, Joined(YOU, anon_caller()))
+            enter_room(mut r, Joined(SUBSCRIBER, anon_caller()))
+            enter_room(mut r, PartEnd)
         }
         talk_through(mut r)
         if times(r.unpublished, id) != 1 {
@@ -206,7 +214,7 @@ fn late_join_run(net: Net, clock: Clock) waits {
 
 /// bug: a subscriber's receiving section and its session's down-track stay taken
 /// after the publication's owner departs, whether by `Left`, by absence from the
-/// snapshot that ends a signaling loss, or by a refused re-offer that ends its session,
+/// snapshot that ends a signaling loss, or by an explicit departure after a refused answer,
 /// so under publisher churn a subscriber that stays runs out of sections (`Limit`)
 /// and then down-tracks (`Capacity`) until it rejoins; the subscriber is not told
 /// the publication went.
@@ -267,7 +275,7 @@ fn initial_offer_replays_answer(tasks: Tasks) -> Result[(), router.RouterError] 
     }
     say_as(mut r, 2, Offer(7, browser_offer()))
     say_as(mut r, 2, Offer(7, b"different"))
-    say_as(mut r, 2, Offer(8, browser_offer()))
+    say_as(mut r, 2, Offer(6, browser_offer()))
     if list.len(r.pubs) != 1 || list.len(r.answers) != 2 || list.len(r.refused) != 2 {
         fail("expected one publication, the original and replayed answers, and two conflicts")
     }
@@ -279,7 +287,7 @@ fn initial_offer_replays_answer(tasks: Tasks) -> Result[(), router.RouterError] 
         }
         for i in 0u64 .. 2 {
             let (to, code, req) = r.refused[i]
-            if to != 2 || code != signal.code(Exists) || req != ForOffer(7 + i) {
+            if to != 2 || code != signal.code(Exists) || req != ForOffer(7 - i) {
                 fail("a conflicting initial offer was not refused with its version")
             }
         }
@@ -523,6 +531,85 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
         }
         if !matched {
             fail("the subscribe answer must identify the FID pair in that SDP")
+        }
+    }
+    let Sig(h: take h, ..) = take r
+    close_hall(take h)
+    result.unwrap(task.join(take served))
+    Ok(())
+}
+
+/// bug: a live browser must reserve receive sections at join, or gets a new admission
+/// when adding one. oracle: at local o= version 2 the same home answers with the
+/// original mids a,c and one new sendonly video section at index 2, MID d.
+@test
+fn live_offer_adds_receive_section(tasks: Tasks) -> Result[(), router.RouterError] waits {
+    let (net, clock, take served) = sim_net(tasks, 16000)
+    let mut r = adapter_room(net, clock, 16000, Continued)
+    join_at(mut r, 1, 5)
+    say_as(mut r, 1, Offer(1, unit_offer(1, b"96", b"97", b"1", b"3")))
+    until_idle(mut r)
+    say_as(mut r, 1, Offer(2, browser_answer(1)))
+    say_as(mut r, 1, Offer(2, browser_answer(1)))
+    until_idle(mut r)
+    if list.len(r.members) != 1 || list.len(r.answers) != 2 || list.len(r.pubs) != 1 || list.len(
+        r.refused) != 0 || list.len(r.fenced) != 0 {
+        fail("live extension did not settle once")
+    }
+    let original: (u32, u64, Bytes) = clone(r.answers[1])
+    let (to, version, take answer) = take original
+    let mut d = sdp.description()
+    result.unwrap(sdp.parse(answer, mut d))
+    if to != 1 || version != 2 || d.origin_version != 2 || list.len(d.sections) != 3 ||
+        d.sections[0].mid[0] != b'a' || d.sections[1].mid[0] != b'c' || d.sections[2].mid[0] !=
+        b'd' || d.sections[2].mid_len != 1 || d.sections[2].media != Video || d.sections[2].dir !=
+        SendOnly {
+        fail("the live answer did not append sendonly video on MID d at origin version 2")
+    }
+    say_as(mut r, 1, Offer(2, browser_answer(1)))
+    if list.len(r.answers) != 3 {
+        fail("missing replay")
+    }
+    {
+        let (_, _, replay) = r.answers[2]
+        if replay != answer {
+            fail("the live offer retry changed its answer")
+        }
+    }
+    // Fill both receiving sections. Only the accepted client offer made MID d available.
+    join_at(mut r, 2, 6)
+    offer_from(mut r, 2)
+    join_at(mut r, 3, 7)
+    offer_from(mut r, 3)
+    let PublicationId(first_pub) = pub_for(r, 2)
+    let PublicationId(second_pub) = pub_for(r, 3)
+    say_as(mut r, 1, Subscribe(first_pub, base_layer()))
+    until_idle(mut r)
+    settle_offers(mut r, 0)
+    say_as(mut r, 1, Subscribe(second_pub, base_layer()))
+    until_idle(mut r)
+    if list.len(r.subscribed) != 2 || list.len(r.offers) != 2 {
+        fail("the appended section was unavailable")
+    }
+    {
+        let (p, id, section, mid, _, source) = r.subscribed[1]
+        if p != 1 || id != second_pub || section != 2 || mid != b"d" || source.version != 4 {
+            fail("the second publication was not bound to MID d at version 4")
+        }
+    }
+    // Refusing a local proposal preserves the session and never reuses its version.
+    say_as(mut r, 1, Refused(9, ForOffer(4)))
+    until_idle(mut r)
+    say_as(mut r, 1, Offer(3, browser_answer(1)))
+    until_idle(mut r)
+    if list.len(r.answers) != 6 || list.len(r.fenced) != 0 || list.len(r.refused) != 0 {
+        fail("a declined server proposal prevented the next client offer")
+    }
+    {
+        let (_, v, text) = r.answers[5]
+        result.unwrap(sdp.parse(text, mut d))
+        if v != 3 || d.origin_version != 5 || list.len(d.sections[2].rtx_pairs) != 1 {
+            fail("the next answer reused the declined version or lost the live binding")
         }
     }
     let Sig(h: take h, ..) = take r
