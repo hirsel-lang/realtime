@@ -106,3 +106,7 @@ Identical in-flight client retries share the operation. Replaying the most
 recent accepted client version and identical SDP returns its original answer.
 A stale version or conflicting bytes at the same version gets a correlated
 refusal. The signaling codec requires all peers to use this wire shape.
+
+The native signaling client uses Runner's state-typed Room membership with
+`List[Bytes]` state and `Signal` messages. A membership gap suspends signaling
+until the roster is recovered. Room state updates have no SFU signaling effect.
