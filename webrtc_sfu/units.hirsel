@@ -651,7 +651,7 @@ fn answered(mut u: Unit, now: u64, room: peer.RoomId, seq: u64, from: u16, take 
     u.calls[i].rest = true
     let shape = match a {
         Ok(Shaped(id: _, shape: s)) => Some(s),
-        Ok(Done) => None,
+        Ok(_) => None,
         Error(_) => {
             u.calls[i].answer = Some(take a)
             complete(mut u, i)
@@ -675,7 +675,9 @@ fn answered(mut u: Unit, now: u64, room: peer.RoomId, seq: u64, from: u16, take 
             continue
         }
         if to == 0 {
-            let _ = router.apply_with_fmtp(mut u.r, now, given, fmtp, mut u.out)
+            if let Error(e) = router.apply_with_fmtp(mut u.r, now, given, fmtp, mut u.out) {
+                u.calls[i].answer = Some(Error(e))
+            }
         } else {
             u.calls[i].waiting = u.calls[i].waiting | (1 << k)
             if cascade != Some(to) {

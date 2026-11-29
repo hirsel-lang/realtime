@@ -8,7 +8,8 @@ pub type Signal: codec + send = Offer(u64, Bytes) | Answer(u64, Bytes) | Candida
     | EndOfCandidates | Glare(u64) | Subscribe(u64, router.Target) | Target(u64, router.Target)
     | Unsubscribe(u64) | Published(u64, u64, u8, u8) | Unpublished(u64) | Layers(u64, u8)
     | Speakers(List[u64], u8) | Fenced(u64, u64) | Refused(u32, Request) | Servers(String, Bytes,
-    Bytes) | Subscribed(u64, u8, Bytes, u64)
+    Bytes) | Subscribed(u64, u8, Bytes, u64, peer.BindingSource) | Unsubscribed(u64, peer.TrackStop)
+    | Targeted(u64)
 
 /// The request a refusal answers. Publication operations carry their publication ID.
 pub type Request: key + codec + send = ForJoin | ForOffer(u64) | ForAnswer(u64) | ForSubscribe(u64)
@@ -120,7 +121,7 @@ type Pub {
 // What to do with a control call's answer.
 type After = BridgeSeated | BridgeLeft | BridgeSubscribed | Quiet | Admitted(peer.Gen, u64, Bytes,
     List[u8]) | Discard | Opening | Ended | Fence(u32, peer.Gen) | Announced(peer.Gen, u8)
-    | Subscribing(peer.Gen, u64, u8, sdp.Id) | Unsubscribed(peer.Gen, u64) | Changed(peer.Gen, u64)
+    | Subscribing(peer.Gen, u64, u8, sdp.Id) | Unsubscribing(peer.Gen, u64) | Changed(peer.Gen, u64)
 
 type Job {
     change: router.Change,
@@ -859,7 +860,7 @@ fn answered[M](mut a: Adapter[M], mut l: Ledger[M], take after: After, take answ
                         mut out)
                     bridge_subscribe(mut a, id)
                 },
-                Ok(Done) => (),
+                Ok(_) => (),
                 Error(e) => to_peer(a, p, Refused(code(e), ForPublish(section)), mut out),
             }
         },
@@ -874,6 +875,9 @@ fn answered[M](mut a: Adapter[M], mut l: Ledger[M], take after: After, take answ
                     to_peer(a, p, Refused(code(e), ForSubscribe(id)), mut out)
                 }
             } else if let Some(i) = seat_of(a, g) {
+                let Ok(Bound(source)) = answer else {
+                    fail("the subscribing home returned no track identity")
+                }
                 let p = a.seats[i].peer
                 if pub_at(a, id) == None {
                     to_peer(a, p, Refused(code(NoPublication), ForSubscribe(id)), mut out)
@@ -882,19 +886,22 @@ fn answered[M](mut a: Adapter[M], mut l: Ledger[M], take after: After, take answ
                     for n in 0u8 .. mid.len {
                         list.push(mut name, mid.name[n])
                     }
-                    to_peer(a, p, Subscribed(id, k, take name, a.seats[i].epoch), mut out)
+                    to_peer(a, p, Subscribed(id, k, take name, a.seats[i].epoch, source), mut out)
                 }
             }
         },
-        Unsubscribed(g, id) => match answer {
-            Ok(_) => {
+        Unsubscribing(g, id) => match answer {
+            Ok(Stopped(stop)) => {
                 release_remote(mut l, a.room, g, id)
                 if let Some(i) = seat_of(a, g) {
                     list.retain(mut a.seats[i].subs, scoped fn(x: (u64, u8)) -> bool {
                         x.0 != id
                     })
+                    let p = a.seats[i].peer
+                    to_peer(a, p, Unsubscribed(id, stop), mut out)
                 }
             },
+            Ok(_) => fail("the unsubscribing home returned no packet bound"),
             Error(e) => {
                 if let Some(i) = seat_of(a, g) {
                     let p = a.seats[i].peer
@@ -903,10 +910,11 @@ fn answered[M](mut a: Adapter[M], mut l: Ledger[M], take after: After, take answ
             },
         },
         Changed(g, id) => {
-            if let Error(e) = answer {
-                if let Some(i) = seat_of(a, g) {
-                    let p = a.seats[i].peer
-                    to_peer(a, p, Refused(code(e), ForTarget(id)), mut out)
+            if let Some(i) = seat_of(a, g) {
+                let p = a.seats[i].peer
+                match answer {
+                    Ok(_) => to_peer(a, p, Targeted(id), mut out),
+                    Error(e) => to_peer(a, p, Refused(code(e), ForTarget(id)), mut out),
                 }
             }
         },

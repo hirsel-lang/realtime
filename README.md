@@ -52,3 +52,34 @@ bound allocation ports by their advertised addresses in ICE Binding replies.
 The room page uses its own origin
 for signaling. The builder's `--net-grant` supplies the deployment's listen,
 connect, UDP bind and send authorities.
+
+### Subscription signaling (RTC-8, SPEC-RULE-1128)
+
+`Subscribe(publication, target)` succeeds with one private
+`Subscribed(publication, section, mid, epoch, source)`. The mandatory source
+record carries the outbound primary SSRC, the RTX SSRC when negotiated, and
+the SFU's **local SDP origin version**. The version refers to the SDP carrying
+this MID and binding. With an unsignaled primary the receiver demultiplexes by
+MID and takes the primary SSRC from this answer. If the acknowledgment arrives
+first, the receiver waits until it has installed the corresponding remote
+description before using the binding. A reused MID takes the new source.
+
+`Unsubscribe(publication)` succeeds with one private
+`Unsubscribed(publication, stop)` after all units apply the removal. The
+subscriber's home unit snapshots the primary, RTX and FlexFEC send streams
+before ending the down-track and canceling paced packets. For each stream
+present, the stop names the SSRC and the inclusive highest sealed SRTP packet
+index, or no index if it sealed no RTP. The index is the rollover counter
+times 65536 plus the 16-bit RTP sequence number. It covers payload, repair and
+padding on that SSRC. A receiver compares the authenticated packet's extended
+index on the matching SSRC. Queued and in-flight datagrams may arrive later
+within the bound. A collision retires the earlier SSRCs before assigning the
+replacement set. The SFU never reuses a retired SSRC in the session.
+
+A request for an absent subscription receives only
+`Refused(NoPublication, ForUnsubscribe(publication))`, including after
+`Unpublished`. A successful `Target(publication, target)` receives one private
+`Targeted(publication)`. Subscribe, target and unsubscribe failures identify
+their operation and publication in `Refused`. ICE candidates and
+`EndOfCandidates` are notifications. An SDP `Answer` replies to an offer.
+Identical retries of an initial offer share the in-flight build.

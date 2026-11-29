@@ -1,5 +1,28 @@
 // RTC-4 re-offers and renegotiation: the SSRCs a session announces, the answer it takes
 // and the agreement it installs.
+/// The identity the peer receives on this section and the local SDP origin version
+/// that describes it. A pending refresh uses the version after the outstanding offer.
+pub type BindingSource: key + codec + send {
+    primary: u32,
+    rtx: Option[u32],
+    version: u64
+}
+
+pub fn binding_source(p: PeerSession, track: u16) -> Option[BindingSource] {
+    let i = track_index(p, track)?
+    let (primary, rtx) = track_ssrcs(p, track)?
+    let mut version = p.agreed.local.origin_version
+    if let Some((offered, desc)) = p.offered {
+        version = offered
+        let section: u64 = int.widen(p.tracks[i].section)
+        if p.reoffer_due && (section >= list.len(desc.sections) || !listed(
+            desc.sections[section].ssrcs, primary)) {
+            version += 1
+        }
+    }
+    Some(BindingSource(primary: primary, rtx: rtx, version: version))
+}
+
 /// Set the source Opus parameters on a down-track. A changed wire value needs a re-offer.
 pub fn set_opus_fmtp(mut p: PeerSession, track: u16, fmtp: Bytes) -> bool {
     let Some(i) = track_index(p, track) else {

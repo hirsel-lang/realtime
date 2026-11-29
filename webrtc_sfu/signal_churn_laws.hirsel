@@ -31,16 +31,6 @@ fn times(xs: List[u64], v: u64) -> u64 {
     n
 }
 
-fn refused_to(r: Sig, p: u32, from: u64) -> bool {
-    for i in from .. list.len(r.refused) {
-        let (q, _, _) = r.refused[i]
-        if q == p {
-            return true
-        }
-    }
-    false
-}
-
 fn browser_offer() -> Bytes {
     unit_offer(2, b"96", b"97", b"1", b"3")
 }
@@ -165,12 +155,13 @@ fn churn_run(net: Net, clock: Clock) waits {
         if live_of(r, sub) != 0 {
             fail_on(d, "the subscriber still holds a live down-track of the departed publication")
         }
-        // A client that unsubscribes after hearing Unpublished is not refused.
+        // A departed publication has no live track from which to read a stop.
         let late = list.len(r.refused)
         say_as(mut r, SUBSCRIBER, Unsubscribe(id))
         until_idle(mut r)
-        if refused_to(r, SUBSCRIBER, late) {
-            fail_on(d, "unsubscribing from the departed publication was refused")
+        if list.len(r.refused) != late + 1 || r.refused[late] != (SUBSCRIBER, signal.code(
+            NoPublication), ForUnsubscribe(id)) {
+            fail_on(d, "the departed publication did not receive its correlated refusal")
         }
         if d == Refuses {
             revision += 1
@@ -218,14 +209,14 @@ fn late_join_run(net: Net, clock: Clock) waits {
 /// snapshot that ends a signaling loss, or by a refused re-offer that ends its session,
 /// so under publisher churn a subscriber that stays runs out of sections (`Limit`)
 /// and then down-tracks (`Capacity`) until it rejoins; the subscriber is not told
-/// the publication went; and its `Unsubscribe` of the gone publication is refused.
+/// the publication went.
 /// oracle: RTC-8 by hand. The subscriber, peer 1, has 2 receiving sections and 4
 /// down-tracks; publishers 2 to 7 join one at a time, leaving by `Left`, loss and
 /// refused re-offer in turn, so at most one publication of another peer is live. Each
 /// subscription is granted, the publisher's mark reaches peer 1 on the down-track's
 /// SSRC, peer 1's session holds exactly 1 live down-track while subscribed and 0
 /// after the departure, `Unpublished(id)` goes to the room exactly once, and peer 1's
-/// later `Unsubscribe(id)` is not refused.
+/// later `Unsubscribe(id)` receives only the matching refusal.
 @test
 fn departures_free_subscriber_sections(tasks: Tasks) -> Result[(), router.RouterError] waits {
     let (net, clock, take served) = sim_net(tasks, 16000)
@@ -329,7 +320,7 @@ fn subscribed_reports_reused_section(tasks: Tasks) -> Result[(), router.RouterEr
         fail("the publication churn did not yield three acknowledgments and one refusal")
     }
     for i in 0u64 .. 3 {
-        let (to, id, k, mid, generation) = r.subscribed[i]
+        let (to, id, k, mid, generation, _) = r.subscribed[i]
         let offset: u32 = int.narrow(i)
         let PublicationId(expected) = pub_for(r, 2 + offset)
         let section: u8 = if i == 1 {
@@ -350,6 +341,189 @@ fn subscribed_reports_reused_section(tasks: Tasks) -> Result[(), router.RouterEr
     let (to, code, req) = r.refused[0]
     if to != SUBSCRIBER || code != signal.code(NoPublication) || req != ForSubscribe(old) {
         fail("the refusal did not identify the subscription to the withdrawn publication")
+    }
+    let Sig(h: take h, ..) = take r
+    close_hall(take h)
+    result.unwrap(task.join(take served))
+    Ok(())
+}
+
+// Each peer-initiated request has a private success variant and a correlated
+// refusal. Answers to server offers and ICE notifications are not requests.
+fn outcome_count(r: Sig, p: u32, s: signal.Signal) -> u64 {
+    let mut count = 0u64
+    let req: signal.Request = match s {
+        Offer(v, _) => {
+            for (to, version, _) in r.answers {
+                if to == p && version == v {
+                    count += 1
+                }
+            }
+            ForOffer(v)
+        },
+        Subscribe(id, _) => {
+            for (to, pub_id, _, _, _, _) in r.subscribed {
+                if to == p && pub_id == id {
+                    count += 1
+                }
+            }
+            ForSubscribe(id)
+        },
+        Target(id, _) => {
+            for (to, pub_id) in r.targeted {
+                if to == p && pub_id == id {
+                    count += 1
+                }
+            }
+            ForTarget(id)
+        },
+        Unsubscribe(id) => {
+            for (to, pub_id, _) in r.stopped {
+                if to == p && pub_id == id {
+                    count += 1
+                }
+            }
+            ForUnsubscribe(id)
+        },
+        Answer(..) => return 0,
+        Candidate(_) => return 0,
+        EndOfCandidates => return 0,
+        Glare(_) => return 0,
+        Published(..) => return 0,
+        Unpublished(_) => return 0,
+        Layers(..) => return 0,
+        Speakers(..) => return 0,
+        Fenced(..) => return 0,
+        Refused(..) => return 0,
+        Servers(..) => return 0,
+        Subscribed(..) => return 0,
+        Unsubscribed(..) => return 0,
+        Targeted(_) => return 0,
+    }
+    for (to, _, refused) in r.refused {
+        if to == p && refused == req {
+            count += 1
+        }
+    }
+    count
+}
+
+/// bug: a silent or early unsubscribe leaves a receiver guessing whether a late
+/// datagram belongs to the old source. On MID reuse its replacement may be
+/// announced with the previous track's SSRC or the wrong offer version.
+/// oracle: the same publisher sends two contiguous keyframes to two receivers.
+/// The first observed primary sequence plus one bounds the retiring receiver.
+/// The other receiver gets the third keyframe. MID c's second FID pair comes
+/// from section 1 of the next SDP (local origin versions 2 then 3).
+@test
+fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError] waits {
+    let (net, clock, take served) = sim_net(tasks, 16000)
+    let mut r = subscriber_room(net, clock)
+    for p in 2u32 .. 4u32 {
+        join_at(mut r, p, 4u64 + int.widen(p))
+        offer_from(mut r, p)
+    }
+    let PublicationId(old) = pub_for(r, 2)
+    let PublicationId(fresh) = pub_for(r, 1)
+    // Peer 3 is on a worker, peer 1 on unit 0.
+    for p in[3u32, 1u32] {
+        say_as(mut r, p, Subscribe(old, base_layer()))
+    }
+    until_idle(mut r)
+    settle_offers(mut r, 0)
+    let before = list.len(r.h.seen)
+    let publisher = seat_of_peer(r, 2)
+    for _ in 0u64 .. 2 {
+        speak(mut r.h, publisher.index)
+        for _ in 0u64 .. 8 {
+            turn_all(mut r)
+        }
+    }
+    let (primary, repair) = down_track(r, 3, 2)
+    let (other, _) = down_track(r, 1, 2)
+    let mut numbers: List[u16] = list.new()
+    for i in before .. list.len(r.h.seen) {
+        let packet = r.h.seen[i]
+        if packet.kind == KIND_RTP && packet.to == addr_of(3) && packet.ssrc == primary &&
+            packet.mark == mark_for(2) {
+            list.push(mut numbers, packet.seq)
+        }
+    }
+    if list.len(numbers) != 2 || numbers[1] != int.wrapping_add(numbers[0], 1u16) || !reaches_from(
+        r.h, before, 1, other, 2) {
+        fail("both receivers must have received the original stream")
+    }
+    say_as(mut r, 3, Target(old, base_layer()))
+    say_as(mut r, 3, Unsubscribe(old))
+    until_idle(mut r)
+    if list.len(r.targeted) != 1 || r.targeted[0] != (3u32, old) || list.len(r.stopped) != 1 ||
+        list.len(r.refused) != 0 {
+        fail("target and unsubscribe each require one answer")
+    }
+    let requests: Inline[signal.Signal, 4] =[Offer(1, b""), Subscribe(old, base_layer()), Target(
+        old, base_layer()), Unsubscribe(old)]
+    for request in requests {
+        if outcome_count(r, 3, request) != 1 {
+            fail("an accepted request needs exactly one matching outcome")
+        }
+    }
+    let (to, id, stop) = r.stopped[0]
+    let first: u64 = int.widen(numbers[0])
+    let Some(rtx_stop) = stop.rtx else {
+        fail("missing RTX stop")
+    }
+    if to != 3 || id != old || stop.primary.ssrc != primary || stop.primary.index != Some(first +
+        1) || Some(rtx_stop.ssrc) != repair || stop.fec != None {
+        fail("the withdrawal named the wrong stream or packet bound")
+    }
+    let after = list.len(r.h.seen)
+    speak(mut r.h, publisher.index)
+    for _ in 0u64 .. 8 {
+        turn_all(mut r)
+    }
+    if reaches_from(r.h, after, 3, primary, 2) || !reaches_from(r.h, after, 1, other, 2) {
+        fail("only the surviving subscription should get the next frame")
+    }
+    say_as(mut r, 3, Unsubscribe(old))
+    say_as(mut r, 3, Subscribe(fresh, base_layer()))
+    let offers = list.len(r.offers)
+    until_idle(mut r)
+    settle_offers(mut r, offers)
+    if list.len(r.refused) != 1 || r.refused[0] != (3u32, signal.code(NoPublication),
+        ForUnsubscribe(old)) || list.len(r.stopped) != 1 || list.len(r.subscribed) != 3 {
+        fail("an unknown subscription gets exactly its own refusal")
+    }
+    let gen = seat_of_peer(r, 3).gen
+    let Gen(id: _, epoch: epoch) = gen
+    for i in[0u64, 2u64] {
+        let (p, publication, section, mid, generation, source) = r.subscribed[i]
+        let expected = if i == 0 {
+            old
+        } else {
+            fresh
+        }
+        let version = if i == 0 {
+            2u64
+        } else {
+            3u64
+        }
+        if p != 3 || publication != expected || section != 1 || mid != b"c" || generation !=
+            epoch || source.version != version || (i == 2 && source.primary == primary) {
+            fail("the reused MID did not bind the new publication and offer version")
+        }
+        let mut matched = false
+        for (peer_number, v, text) in r.offered_sdp {
+            if peer_number == p && v == version {
+                let mut desc = sdp.description()
+                result.unwrap(sdp.parse(text, mut desc))
+                let pair = desc.sections[1].rtx_pairs[0]
+                matched = desc.origin_version == version && source.primary == pair.0 &&
+                    source.rtx == Some(pair.1)
+            }
+        }
+        if !matched {
+            fail("the subscribe answer must identify the FID pair in that SDP")
+        }
     }
     let Sig(h: take h, ..) = take r
     close_hall(take h)

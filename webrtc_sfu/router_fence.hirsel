@@ -312,6 +312,12 @@ fn change(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
         },
         Subscribe(room: room, who: who, p: p, section: section, target: target) => {
             add_down(mut r, room, who, p, section, target, now, mut out)?
+            if let Some(mi) = member_at(r, room, who) {
+                let di = option.unwrap(down_at(r, room, who, p))
+                let source = option.unwrap(peer.binding_source(r.members[mi].session,
+                    r.downs[di].track))
+                return Ok(Bound(source))
+            }
             Ok(Done)
         },
         Retarget(room: room, who: who, p: p, target: target) => {
@@ -323,8 +329,16 @@ fn change(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
             Ok(Done)
         },
         Unsubscribe(room: room, who: who, p: p) => {
+            let mut answer: Answer = Done
+            if let Some(mi) = member_at(r, room, who) {
+                let Some(di) = down_at(r, room, who, p) else {
+                    return Error(NoPublication)
+                }
+                let stop = peer.track_stop(r.members[mi].session, r.downs[di].track) ?=> |e| Peer(e)
+                answer = Stopped(stop)
+            }
             remove_down(mut r, room, who, p)?
-            Ok(Done)
+            Ok(answer)
         },
         Leave(room: room, who: who) => {
             let Some(si) = seat_at(r, room, who) else {

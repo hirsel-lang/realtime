@@ -41,7 +41,7 @@ let applyingAnswer = false;
 let offerError: string | undefined;
 let gain: GainNode | undefined;
 let voice: MediaStreamTrack | undefined;
-const subs: {id: bigint; kind: 'audio' | 'video'; mid: string; section: number; generation: string}[] = [];
+const subs: {id: bigint; kind: 'audio' | 'video'; mid: string; section: number; generation: string; primary: number; rtx?: number; version: string}[] = [];
 const pending = new Map<bigint, {kind: 'audio' | 'video'; error?: string}>();
 const waiters: (() => void)[] = [];
 
@@ -120,8 +120,18 @@ async function onSignal(from: number, s: Signal, direct: boolean) {
       const id = values[0] as bigint;
       const request = pending.get(id);
       if (request && !request.error && !subs.some(s => s.id === id)) {
-        subs.push({id, kind: request.kind, section: Number(values[1]), mid: dec.decode(values[2] as Uint8Array), generation: String(values[3])});
+        const source = values[4] as {primary: number; rtx: {tag: 'None'} | {tag: 'Some'; value: number}; version: bigint};
+        subs.push({id, primary: source.primary, rtx: source.rtx.tag === 'Some' ? source.rtx.value : undefined,
+          version: String(source.version), kind: request.kind, section: Number(values[1]), mid: dec.decode(values[2] as Uint8Array), generation: String(values[3])});
       }
+      break;
+    }
+    case 'Unsubscribed': {
+      if (!direct || from !== service) break;
+      const id = values[0] as bigint;
+      const index = subs.findIndex(sub => sub.id === id);
+      if (index >= 0) subs.splice(index, 1);
+      pending.delete(id);
       break;
     }
     case 'Refused': {

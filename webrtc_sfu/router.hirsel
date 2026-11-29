@@ -259,7 +259,8 @@ pub type Change: cross = Open(room: peer.RoomId, limits: RoomLimits) | Close(roo
     who: peer.Gen, p: PublicationId, delay: Option[peer.Delay])
 
 /// What a unit answers when it has applied a change.
-pub type Answer: cross = Done | Shaped(id: PublicationId, shape: Shape)
+pub type Answer: cross = Done | Shaped(id: PublicationId, shape: Shape) | Bound(peer.BindingSource)
+    | Stopped(peer.TrackStop)
 
 /// The control inboxes' messages: the control unit's changes, each room's in that
 /// room's order, and each unit's acknowledgement once it has applied one. `seq`

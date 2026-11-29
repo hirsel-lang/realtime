@@ -137,7 +137,7 @@ fn admit_on(mut w: Units, c: Client, home: u16, mut log: List[Wire]) {
 fn published(a: router.Answer) -> router.PublicationId {
     match a {
         Shaped(id: id, shape: _) => id,
-        Done => fail("a publish answered no publication"),
+        _ => fail("a publish answered no publication"),
     }
 }
 
