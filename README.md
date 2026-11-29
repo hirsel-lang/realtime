@@ -38,6 +38,7 @@ See [third-party notices](NOTICES.md).
 
 `--media IP:PORT` binds the first media unit. Each further unit binds the next UDP
 port. `--turn IP:PORT` binds TURN's UDP listener and sets the interface for its
+allocation sockets. A wildcard TURN bind uses the local media interface for its
 allocation sockets. TURN/TCP listens on the same address and port unless
 `--turn-tcp-bind IP` selects a different local interface.
 
@@ -46,6 +47,8 @@ for the TURN URI in the room's private `Servers(uri, username, password)` messag
 and the address in TURN Allocate replies. Each defaults to its bind IP. The
 service refuses an unspecified advertised IP. External routing must preserve
 UDP ports. The co-located relay sends permitted traffic for the advertised media
-ports directly to the bound media interface. The room page uses its own origin
+ports directly to the bound media interface. Media units identify the relay's
+bound allocation ports by their advertised addresses in ICE Binding replies.
+The room page uses its own origin
 for signaling. The builder's `--net-grant` supplies the deployment's listen,
 connect, UDP bind and send authorities.

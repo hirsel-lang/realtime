@@ -185,7 +185,8 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
     list.fill(mut master_bytes, 32, 0)
     let (revoke_to, revoked): (Sender[webrtc_sfu.signal.RelayRevoke], Receiver[
         webrtc_sfu.signal.RelayRevoke]) = channel.new(256u64)
-    let (relay_ready, relay_started): (Sender[()], Receiver[()]) = channel.new(1u64)
+    let (relay_ready, relay_started): (Sender[Option[Shared[webrtc_sfu.units.AllocationRoute]]],
+        Receiver[Option[Shared[webrtc_sfu.units.AllocationRoute]]]) = channel.new(1u64)
     let relay_config = webrtc_sfu.signal.relay_config(plan) ?=> |_| Exit(status: 3u8)
     let relay_need = webrtc_sfu.turn_runtime.reserve_bytes(c.relay_sockets, relay_config.streams)
     let relay_start = webrtc_sfu.turn_runtime.Start(net: n, clock: clock, random: random,
@@ -199,7 +200,7 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         let _ = task.join(take running)
         return Error(Exit(status: 3u8))
     }
-    if let Error(_) = channel.receive(relay_started) {
+    let Ok(take allocations) = channel.receive(relay_started) else {
         let _ = channel.send(halt, ())
         let _ = task.join(take relaying)
         let _ = task.join(take running)
@@ -253,8 +254,8 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         policy: webrtc_sfu.sdp.default_policy(), session: c.session, limits: c.pool,
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
         reports: take reports, until: until, relay: Some(webrtc_sfu.signal.RelayLink(
-        master: take signal_master, plan: take plan, revokes: take revoke_to)), bridge: None,
-        cascade: None)
+        allocations: take allocations, master: take signal_master, plan: take plan,
+        revokes: take revoke_to)), bridge: None, cascade: None)
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
         Error(e) => {

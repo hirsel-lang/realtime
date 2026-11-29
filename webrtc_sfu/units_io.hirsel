@@ -1,3 +1,45 @@
+/// Ports owned by a co-located TURN relay. ICE sees the address it gave the browser,
+/// while the UDP socket exchanges packets with the bound allocation on this host.
+pub opaque type AllocationRoute: shareable + cross {
+    bind_ip: Ip,
+    advertised: Ip,
+    ports: Bytes
+}
+
+const PORT_BITMAP_BYTES: u64 = 8192
+
+pub fn allocation_route_bytes() -> u64 {
+    option.unwrap(charge.shared(bytes[AllocationRoute])) + option.unwrap(charge.seq(1,
+        PORT_BITMAP_BYTES))
+}
+
+pub fn allocation_route(bind_ip: Ip, advertised: Ip, addresses: List[Addr]) -> Option[Shared[
+    AllocationRoute]] {
+    if bind_ip == advertised {
+        return None
+    }
+    let mut ports: Bytes = list.with_capacity(PORT_BITMAP_BYTES)
+    list.fill(mut ports, PORT_BITMAP_BYTES, 0)
+    for addr in addresses {
+        let port: u64 = int.widen(addr.port)
+        ports[port >> 3] = ports[port >> 3] | (1u8 << int.narrow(port & 7))
+    }
+    Some(shared.new(AllocationRoute(bind_ip, advertised, ports: take ports)))
+}
+
+pub fn set_allocation_route(mut u: Unit, take allocations: Option[Shared[AllocationRoute]]) {
+    u.allocations = take allocations
+}
+
+fn allocation_address(route: Shared[AllocationRoute], addr: Addr, from: Ip, to: Ip) -> Addr {
+    let port: u64 = int.widen(addr.port)
+    if addr.ip == from && (route.ports[port >> 3] & (1u8 << int.narrow(port & 7))) != 0 {
+        Addr(ip: to, port: addr.port)
+    } else {
+        addr
+    }
+}
+
 /// The maximum idle fallback and the independent UDP send deadlines.
 pub type Timing: key {
     idle_poll_ns: u64,
@@ -70,7 +112,11 @@ pub fn turn(mut u: Unit, clock: Clock, mut sock: UdpSocket, until: u64) -> Resul
             continue
         }
         let data = copy_out(u.rx, at, len)
-        let _ = take_datagram(mut u, now, from, data)
+        let peer = match u.allocations {
+            Some(r) => allocation_address(r, from, r.bind_ip, r.advertised),
+            None => from,
+        }
+        let _ = take_datagram(mut u, now, peer, data)
     }
     let wake = take_timers(mut u, now)
     send(mut u, clock, mut sock)

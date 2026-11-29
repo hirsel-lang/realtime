@@ -88,6 +88,7 @@ pub type Event = Fenced(peer.Participant) | Fault(room: peer.RoomId, error: rout
 pub opaque type Unit {
     r: router.Router,
     index: u16,
+    allocations: Option[Shared[AllocationRoute]],
     virtual_mask: u64,
     virtual: Option[VirtualUnit],
     cascade: Option[VirtualUnit],
@@ -301,13 +302,13 @@ pub fn unit_with(r: Random, clock: Clock, index: u16, doors: List[Doors], take c
         list.push(mut all, Doors(control: conn.client(d.control), media: conn.client(d.media),
             addr: d.addr))
     }
-    Ok(Unit(r: router.on_unit(r, clock, index), index: index, virtual_mask: 0, virtual: None,
-        cascade: None, bridge_replies: list.new(), doors: take all, control: take control,
-        media: take media, out: take out, rx: take rx, batch: take batch, slot: take slot,
-        datagram_bytes: width, rung: 0, acks: list.new(), counts: UnitCounts(media: 0, asks: 0,
-        replies: 0, forged: 0, full: 0, refused: 0, truncated: 0), limit: 0, tapping: false,
-        tap: list.new(), plane: plane, timing: DEFAULT_TIMING, last_room: 0, calls: list.new(),
-        cursor: None, ordinary: 0, held: list.new(), events: list.new()))
+    Ok(Unit(r: router.on_unit(r, clock, index), index: index, allocations: None, virtual_mask: 0,
+        virtual: None, cascade: None, bridge_replies: list.new(), doors: take all,
+        control: take control, media: take media, out: take out, rx: take rx, batch: take batch,
+        slot: take slot, datagram_bytes: width, rung: 0, acks: list.new(), counts: UnitCounts(
+        media: 0, asks: 0, replies: 0, forged: 0, full: 0, refused: 0, truncated: 0), limit: 0,
+        tapping: false, tap: list.new(), plane: plane, timing: DEFAULT_TIMING, last_room: 0,
+        calls: list.new(), cursor: None, ordinary: 0, held: list.new(), events: list.new()))
 }
 
 pub fn router_of(u: Unit) -> View[router.Router] in u {
@@ -1010,6 +1011,13 @@ fn deal(mut u: Unit) {
 pub fn ready(mut u: Unit) -> u64 {
     let _ = router.purge_for_send(u.r, mut u.out)
     let n = list.len(u.out.pkts)
+    if let Some(r) = u.allocations {
+        for i in 0u64 .. n {
+            let UdpTx(to, at, len, ecn) = u.out.pkts[i]
+            u.out.pkts[i] = UdpTx(to: allocation_address(r, to, r.advertised, r.bind_ip), at, len,
+                ecn)
+        }
+    }
     if u.limit != 0 && n > u.limit {
         u.limit
     } else {

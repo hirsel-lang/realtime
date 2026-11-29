@@ -199,7 +199,8 @@ fn answer_case(c: Clock, random: Random, tasks: Tasks, net: Net, advertise: Opti
         transport_bytes: 8388608)
     let (revokes, _revoked): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) =
         channel.new(8u64)
-    let relay = signal.RelayLink(master: master("mac"), plan: plan(), revokes: take revokes)
+    let relay = signal.RelayLink(allocations: None, master: master("mac"), plan: plan(),
+        revokes: take revokes)
     let bridge_orders = task.spawn(tasks, bytes 1048576, BridgeOrders(clock: c, until: until,
         orders: take order_to, reports: take reported), bridge_order)
     let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,

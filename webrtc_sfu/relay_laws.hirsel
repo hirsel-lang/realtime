@@ -446,7 +446,8 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
     let mut served = take port
     let (revoke, revokes): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) = channel.new(
         1)
-    let (ready, started): (Sender[()], Receiver[()]) = channel.new(1)
+    let (ready, started): (Sender[Option[Shared[units.AllocationRoute]]], Receiver[Option[Shared[
+        units.AllocationRoute]]]) = channel.new(1)
     let config = result.unwrap(signal.relay_config(plan()))
     let relay_bytes = turn_runtime.reserve_bytes(sockets, config.streams)
     let job = turn_runtime.Start(net, clock: test_clock, random: provide.random(1), tasks, out,
@@ -478,7 +479,7 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
     if clock.idle(mut time) != Some(until) {
         fail("idle relay registered a wake before shutdown")
     }
-    let Ok(()) = channel.try_receive(started) else {
+    let Ok(None) = channel.try_receive(started) else {
         fail("the relay did not become ready")
     }
     if binds != 65 || list.len(pending) != 2 {
@@ -624,7 +625,8 @@ fn relay_net_start(tasks: Tasks, out: Stdout) -> (RelayNet, ClockHand, Random, S
         slow_read_closed: false, slow_write_closed: false)
     let (revoke, revokes): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) = channel.new(
         1)
-    let (ready, started): (Sender[()], Receiver[()]) = channel.new(1)
+    let (ready, started): (Sender[Option[Shared[units.AllocationRoute]]], Receiver[Option[Shared[
+        units.AllocationRoute]]]) = channel.new(1)
     let rnd = provide.random(11)
     let config = result.unwrap(signal.relay_config(plan()))
     let relay_bytes = turn_runtime.reserve_bytes(sockets, config.streams)

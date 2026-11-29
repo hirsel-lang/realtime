@@ -51,9 +51,18 @@ pub type Pool[M] {
 /// What signaling shares with the relay place (TURN-11): the master it mints with (it
 /// needs `mac`), the plan both places were configured from, and where revokes go.
 pub type RelayLink {
+    allocations: Option[Shared[units.AllocationRoute]],
     master: Secret,
     plan: RelayPlan,
     revokes: Sender[RelayRevoke]
+}
+
+fn share_allocations(route: Option[Shared[units.AllocationRoute]]) -> Option[Shared[
+    units.AllocationRoute]] {
+    match route {
+        Some(r) => Some(shared.share(r)),
+        None => None,
+    }
 }
 
 pub type ServeError: cross + send = Router(router.RouterError) | Bind(NetError) | Identity | Spawn
@@ -64,6 +73,7 @@ pub type ServeError: cross + send = Router(router.RouterError) | Bind(NetError) 
 type Start: cross {
     index: u16,
     units: u16,
+    allocations: Option[Shared[units.AllocationRoute]],
     endpoint: Endpoint,
     net: Net,
     clock: Clock,
@@ -180,9 +190,10 @@ fn wait_until(wake: Option[u64], now: u64, tick_ns: u64, until: u64) -> u64 {
 // Unit `s.index` (not 0): bind, report, take the roster, then turn and build until
 // `s.until`.
 fn unit_task(take s: Start) -> Result[(), ServeError] waits {
-    let Start(index: index, units: n, endpoint: endpoint, net: net, clock: clock, random: random,
-        hello: take hello, policy: take policy, session: session, plane: plane, funding: funding,
-        rates: rates, pool: bounds, timing: timing, queues: queues, until: until) = take s
+    let Start(index: index, units: n, allocations: take allocations, endpoint: endpoint, net: net,
+        clock: clock, random: random, hello: take hello, policy: take policy, session: session,
+        plane: plane, funding: funding, rates: rates, pool: bounds, timing: timing, queues: queues,
+        until: until) = take s
     let Some(options) = units.udp_options(queues.socket_slots, queues.datagram_bytes) else {
         return Error(Queues)
     }
@@ -214,6 +225,7 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     }
     let mut u = units.unit_with(random, clock, index, all, take control, take media, queues,
         plane) ?=> |take e| Router(e)
+    units.set_allocation_route(mut u, take allocations)
     units.reserve_pool(mut u, bounds)
     units.set_timing(mut u, timing.udp)
     units.set_speaker(mut u, timing.speaker)
@@ -478,13 +490,18 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     let dc: Result[(Client[Finished], Inbox[Finished]), Capacity] = conn.new(1024,
         bytes limits.funding.finished_bytes)
     let (done, take finished) = dc ?=> |c| Router(Capacity(c))
+    let allocations = match linked {
+        Some(link) => share_allocations(link.allocations),
+        None => None,
+    }
     let mut running: List[Task[Result[(), ServeError]]] = list.new()
     for k in 1u16 .. n {
         let terms: sdp.Policy = clone(policy)
-        let start = Start(index: k, units: total, endpoint: endpoints[int.widen(k)], net: net,
-            clock: clock, random: random, hello: conn.client(hello), policy: take terms,
-            session: session, plane: plane, funding: limits.funding, rates: rates, pool: bounds,
-            timing: timing, queues: queues, until: until)
+        let start = Start(index: k, units: total, allocations: share_allocations(allocations),
+            endpoint: endpoints[int.widen(k)], net: net, clock: clock, random: random,
+            hello: conn.client(hello), policy: take terms, session: session, plane: plane,
+            funding: limits.funding, rates: rates, pool: bounds, timing: timing, queues: queues,
+            until: until)
         match task.spawn_unit(tasks, bytes limits.unit_bytes, take start, unit_task) {
             Ok(take t) => list.push(mut running, take t),
             Error(_) => return Error(Spawn),
@@ -546,6 +563,7 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     if let Some(v) = virtual_door {
         units.set_virtual(mut u, v) ?=> |take e| Router(e)
     }
+    units.set_allocation_route(mut u, take allocations)
     units.reserve_pool(mut u, bounds)
     units.set_timing(mut u, timing.udp)
     units.set_speaker(mut u, timing.speaker)
@@ -564,7 +582,8 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     empty_idle(mut pool, timing.empty_idle_ns)
     let mut revokes_to: Option[Sender[RelayRevoke]] = None
     if let Some(take link) = take linked {
-        let RelayLink(master: take master, plan: take plan, revokes: take to) = take link
+        let RelayLink(allocations: _, master: take master, plan: take plan, revokes: take to) =
+            take link
         relay_rooms(mut pool, Relaying(master: take master, plan: take plan, random: random))
         revokes_to = Some(take to)
     }

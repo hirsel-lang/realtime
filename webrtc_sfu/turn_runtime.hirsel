@@ -35,7 +35,7 @@ pub type Start: send {
     sockets: signal.RelaySocketPlan,
     revokes: Receiver[signal.RelayRevoke],
     // Signals that the UDP and TCP listeners, allocation pool and relay are ready.
-    ready: Sender[()],
+    ready: Sender[Option[Shared[units.AllocationRoute]]],
     until: u64
 }
 
@@ -43,9 +43,9 @@ pub type Start: send {
 pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
     let udp_readers = signal.relay_allocation_limit(sockets) + 1u64
     let tcp_readers: u64 = int.widen(streams)
-    RELAY_WORK_BYTES + signal.relay_socket_bytes(sockets) + udp_readers * (datagram_reader_bytes(
-        signal.relay_udp_options(sockets)) + DATAGRAM_FORWARD_BYTES) + tcp_readers *
-        STREAM_TASK_BYTES
+    RELAY_WORK_BYTES + units.allocation_route_bytes() + signal.relay_socket_bytes(sockets) +
+        udp_readers * (datagram_reader_bytes(signal.relay_udp_options(sockets)) +
+        DATAGRAM_FORWARD_BYTES) + tcp_readers * STREAM_TASK_BYTES
 }
 
 fn say(out: Stdout, line: String) waits {
@@ -386,11 +386,17 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         say(out, "relay cannot listen on its TCP port")
         return Error(Config)
     }
-    let Ok((take bound_sockets, take pool_addrs)) = signal.bind_relay_pool(n, endpoint,
+    let mut allocation_endpoint = endpoint
+    if endpoint.bind.ip == V4(0) || endpoint.bind.ip == V6(0, 0) {
+        allocation_endpoint.bind.ip = media.local
+    }
+    let Ok((take bound_sockets, take pool_addrs)) = signal.bind_relay_pool(n, allocation_endpoint,
         sockets) else {
         say(out, "relay cannot bind the requested allocation sockets")
         return Error(Config)
     }
+    let public_ip = option.unwrap(signal.advertised(endpoint, 0)).ip
+    let route = units.allocation_route(allocation_endpoint.bind.ip, public_ip, pool_addrs)
     let mut spare: Map[Addr, DatagramSocket] = map.new()
     let mut i = 0u64
     for take socket in take bound_sockets {
@@ -410,7 +416,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         streams: list.new(), next_conn: 1, next_allocation: 1, allocation_revision: 0, live: 0,
         stream_drops: 0)
     say_number(out, "turn listening", int.widen(local.port))
-    if let Error(_) = channel.send(ready, ()) {
+    if let Error(_) = channel.send(ready, take route) {
         return Ok(0)
     }
     while host.mono_ns(clock) < until {
