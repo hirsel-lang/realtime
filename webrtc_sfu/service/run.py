@@ -18,14 +18,13 @@ PROGRAM = Path(__file__).resolve().parent
 N_PLACE = "1048576"
 
 
-def build(compiler, work, web):
+def build(compiler, work, web, net_grant):
     work.mkdir(parents=True, exist_ok=True)
     executable = work / "sfu"
     subprocess.run([
         compiler, "build", PROGRAM, "--store", work / "compiler-store", "--dir", web,
         "--grant", "Tasks", "--grant", "Clock", "--grant", "Random", "--grant", "Stdout",
-        "--grant", "Net=Listen 127.0.0.1/32 0-65535;UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535;"
-                   "Connect 127.0.0.1/32 1-65535",
+        "--grant", f"Net={net_grant}",
         "--set", f"build.root_limit={4 << 30}", "-o", executable,
     ], check=True, cwd=PROGRAM)
     return executable
@@ -95,6 +94,10 @@ def main():
     parser.add_argument("--hirsel", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--listen", default="127.0.0.1:7800")
+    parser.add_argument("--net-grant", default=(
+        "Listen 127.0.0.1/32 0-65535;UdpBind 127.0.0.1/32 0-65535;"
+        "UdpSend 127.0.0.1/32 1-65535;Connect 127.0.0.1/32 1-65535"),
+        help="Net rules to grant the built service")
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("service_args", nargs=argparse.REMAINDER,
                         help="after --: --rooms N --participants N --unit-bytes N --down-tracks N, then optional service flags (local TURN allocation default: 16)")
@@ -102,7 +105,7 @@ def main():
     compiler, work = args.hirsel.resolve(), args.work.resolve()
     web = work / "web"
     web.mkdir(parents=True, exist_ok=True)
-    executable = build(compiler, work, web)
+    executable = build(compiler, work, web, args.net_grant)
     prepare_web(compiler, executable, web)
     if args.build_only:
         print(executable)

@@ -3,6 +3,22 @@ const RELAY_WORK_BYTES: u64 = 67108864
 
 const STREAM_WRITE_NS: u64 = 20000000
 
+/// Same-host path to the SFU's advertised media ports, without a public NAT hairpin.
+pub type MediaRoute: key + send {
+    local: Ip,
+    public_ip: Ip,
+    lo: u16,
+    hi: u16
+}
+
+fn routed(peer: Addr, from: Ip, to: Ip, route: MediaRoute) -> Addr {
+    if peer.ip == from && peer.port >= route.lo && peer.port <= route.hi {
+        Addr(ip: to, port: peer.port)
+    } else {
+        peer
+    }
+}
+
 /// The sockets, policy and channels for one TURN relay task.
 pub type Start: send {
     net: Net,
@@ -10,7 +26,9 @@ pub type Start: send {
     random: Random,
     tasks: Tasks,
     out: Stdout,
-    listen: Addr,
+    endpoint: signal.Endpoint,
+    tcp_ip: Ip,
+    media: MediaRoute,
     master: Secret,
     nonce: Secret,
     config: turn.RelayConfig,
@@ -77,6 +95,7 @@ type Runtime {
     tasks: Tasks,
     out: Stdout,
     local: Addr,
+    media: MediaRoute,
     options: UdpOptions,
     relay: turn.Relay,
     inbox: Sender[RelayEvent],
@@ -238,7 +257,9 @@ fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(
     match action {
         Ok(Reply(to, k)) => to_client(mut s, to, list.slice(reply, 0, k))?,
         Ok(ToPeer(relayed, to, range)) => if let Some(i) = allocation_index(s, relayed) {
-            send_datagram(mut s.active[i].port, to, list.slice(packet, range.lo, range.hi))?
+            let destination = routed(to, s.media.public_ip, s.media.local, s.media)
+            send_datagram(mut s.active[i].port, destination, list.slice(packet, range.lo,
+                range.hi))?
         },
         _ => (),
     }
@@ -324,7 +345,8 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
             list.append(mut slot, list.slice(batch.data, start, start + size))
             list.append(mut slot, b"\x00\x00\x00")
             let now = now_of(s.clock)
-            if let Ok(ToClient(o, range)) = turn.from_peer(mut s.relay, now, addr, from, mut slot,
+            let peer = routed(from, s.media.local, s.media.public_ip, s.media)
+            if let Ok(ToClient(o, range)) = turn.from_peer(mut s.relay, now, addr, peer, mut slot,
                 lo, lo + size) {
                 to_client(mut s, o, list.slice(slot, range.lo, range.hi))?
             }
@@ -348,19 +370,24 @@ fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
 /// Runs UDP and TCP TURN until the monotonic deadline in Start, returning the count of
 /// stream messages dropped before their first byte due to back-pressure.
 pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
-    let Start(net: n, clock, random, tasks, out, listen: at, master: take master, nonce: take nonce,
-        config: take config, sockets, revokes: take revokes, ready: take ready, until) = take s
+    let Start(net: n, clock, random, tasks, out, endpoint, tcp_ip, media, master: take master,
+        nonce: take nonce, config: take config, sockets, revokes: take revokes, ready: take ready,
+        until) = take s
     turn.check_relay(config)?
+    if let None = signal.advertised(endpoint, endpoint.bind.port) {
+        return Error(Config)
+    }
     let options = signal.relay_udp_options(sockets)
-    let Ok((take server_socket, local)) = host.udp_bind(n, at, options) else {
+    let Ok((take server_socket, local)) = host.udp_bind(n, endpoint.bind, options) else {
         say(out, "relay cannot bind its UDP port")
         return Error(Config)
     }
-    let Ok((take listener, _)) = host.listen(n, local, 16) else {
+    let Ok((take listener, _)) = host.listen(n, Addr(ip: tcp_ip, port: local.port), 16) else {
         say(out, "relay cannot listen on its TCP port")
         return Error(Config)
     }
-    let Ok((take bound_sockets, take pool_addrs)) = signal.bind_relay_pool(n, at.ip, sockets) else {
+    let Ok((take bound_sockets, take pool_addrs)) = signal.bind_relay_pool(n, endpoint,
+        sockets) else {
         say(out, "relay cannot bind the requested allocation sockets")
         return Error(Config)
     }
@@ -378,7 +405,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         _)| Capacity(cap)
     let revoking = task.try_spawn(tasks, bytes 8192, (take revokes, channel.sender(to)),
         forward_revokes) ?=> |(cap, _)| Capacity(cap)
-    let mut state = Runtime(clock, random, tasks, out, local, options, relay: take relay,
+    let mut state = Runtime(clock, random, tasks, out, local, media, options, relay: take relay,
         inbox: take to, server: take server, spare: take spare, active: list.new(),
         streams: list.new(), next_conn: 1, next_allocation: 1, allocation_revision: 0, live: 0,
         stream_drops: 0)

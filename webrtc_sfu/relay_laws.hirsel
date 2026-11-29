@@ -22,8 +22,8 @@ fn plan() -> signal.RelayPlan {
     let mut host: List[Ip] = list.new()
     // Co-located: the SFU's own address is one of the relay host's addresses.
     list.push(mut host, V4(0xc0000201))
-    signal.RelayPlan(realm: b"sfu.example", lifetime_s: 3600, media: take ranges, host: take host,
-        settings: None)
+    signal.RelayPlan(server: RELAY_LISTEN, realm: b"sfu.example", lifetime_s: 3600,
+        media: take ranges, host: take host, settings: None)
 }
 
 /// The SFU's local end, with the ICE credentials minted beside the TURN ones.
@@ -32,6 +32,11 @@ fn sfu_local(creds: signal.SessionCredentials) -> sdp.LocalEnd {
     local.ice_ufrag = copy_of(creds.ice_ufrag)
     local.ice_pwd = copy_of(creds.ice_pwd)
     local
+}
+
+fn relay_media_route() -> turn_runtime.MediaRoute {
+    turn_runtime.MediaRoute(local: SFU_MEDIA.ip, public_ip: SFU_MEDIA.ip, lo: SFU_MEDIA.port,
+        hi: SFU_MEDIA.port)
 }
 
 fn master(uses: String) -> Secret {
@@ -158,8 +163,8 @@ fn relayed_of(l: Leg) -> Addr {
 @test
 fn relay_plan_binds_the_seventeenth_allocation(network: Net) -> Result[(), turn.TurnError] waits {
     let sockets_plan = option.unwrap(signal.relay_socket_plan(17, 1500, 2500))
-    let (take sockets, take addresses) = signal.bind_relay_pool(network, LOOPBACK.ip,
-        sockets_plan) ?=> |_| Config
+    let (take sockets, take addresses) = signal.bind_relay_pool(network, signal.Endpoint(
+        bind: LOOPBACK, advertise: Some(RELAY_LISTEN.ip)), sockets_plan) ?=> |_| Config
     let terms = signal.relay_config(plan())?
     let rnd = provide.random(6017)
     let mut rl = turn.relay(take terms, rnd, master("kdf"), master("mac"), clone(addresses))?
@@ -174,9 +179,13 @@ fn relay_plan_binds_the_seventeenth_allocation(network: Net) -> Result[(), turn.
         let mut leg = relay_leg(mut rl, now, false, origin, 0, creds)
         pump(mut rl, mut leg, now, rnd)
         let relayed = relayed_of(leg)
+        if relayed.ip != RELAY_LISTEN.ip {
+            fail("Allocate returned the socket bind IP instead of the advertised IP")
+        }
         let mut found = false
-        for address in addresses {
-            if address == relayed {
+        for k in 0u64 .. list.len(sockets) {
+            let local = host.udp_local_addr(sockets[k]) ?=> |_| Config
+            if local.ip == LOOPBACK.ip && local.port == relayed.port {
                 found = true
             }
         }
@@ -441,8 +450,9 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
     let config = result.unwrap(signal.relay_config(plan()))
     let relay_bytes = turn_runtime.reserve_bytes(sockets, config.streams)
     let job = turn_runtime.Start(net, clock: test_clock, random: provide.random(1), tasks, out,
-        listen, master: master("mac kdf"), nonce: master("mac"), config: take config, sockets,
-        revokes: take revokes, ready: take ready, until)
+        endpoint: signal.Endpoint(bind: listen, advertise: None), tcp_ip: listen.ip,
+        media: relay_media_route(), master: master("mac kdf"), nonce: master("mac"),
+        config: take config, sockets, revokes: take revokes, ready: take ready, until)
     let relay = task.spawn(tasks, bytes relay_bytes, take job, turn_runtime.run)
     let mut binds = 0u64
     let mut pending: List[Call[NetOp]] = list.new()
@@ -619,8 +629,10 @@ fn relay_net_start(tasks: Tasks, out: Stdout) -> (RelayNet, ClockHand, Random, S
     let config = result.unwrap(signal.relay_config(plan()))
     let relay_bytes = turn_runtime.reserve_bytes(sockets, config.streams)
     let job = turn_runtime.Start(net, clock: test_clock, random: rnd, tasks, out,
-        listen: RELAY_LISTEN, master: master("mac kdf"), nonce: master("mac"), config: take config,
-        sockets, revokes: take revokes, ready: take ready, until: RELAY_NET_UNTIL)
+        endpoint: signal.Endpoint(bind: RELAY_LISTEN, advertise: None), tcp_ip: RELAY_LISTEN.ip,
+        media: relay_media_route(), master: master("mac kdf"), nonce: master("mac"),
+        config: take config, sockets, revokes: take revokes, ready: take ready,
+        until: RELAY_NET_UNTIL)
     let relay = task.spawn(tasks, bytes relay_bytes, take job, turn_runtime.run)
     relay_net_drain(mut served)
     result.unwrap(channel.try_receive(started))

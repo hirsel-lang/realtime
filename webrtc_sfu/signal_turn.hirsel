@@ -5,6 +5,7 @@
 /// host the relay host's other addresses (TURN-7 `local`). lifetime_s is every minted
 /// credential's lifetime, from its mint.
 pub type RelayPlan: send {
+    server: Addr,
     realm: Bytes,
     lifetime_s: u32,
     media: List[turn.Allow],
@@ -65,16 +66,20 @@ pub fn relay_socket_bytes(p: RelaySocketPlan) -> u64 {
 }
 
 /// Bind each allocatable address before the relay starts receiving requests.
-pub fn bind_relay_pool(network: Net, ip: Ip, p: RelaySocketPlan) -> Result[(List[UdpSocket], List[
-    Addr]), NetError] waits {
+pub fn bind_relay_pool(network: Net, endpoint: Endpoint, p: RelaySocketPlan) -> Result[(List[
+    UdpSocket], List[Addr]), NetError] waits {
+    let Some(public) = advertised(endpoint, 0) else {
+        return Error(Refused)
+    }
     let count: u64 = int.widen(p.allocations)
     let mut sockets: List[UdpSocket] = list.with_capacity(count)
     let mut addresses: List[Addr] = list.with_capacity(count)
     let options = relay_udp_options(p)
     for _ in 0u64 .. count {
-        let (take socket, address) = host.udp_bind(network, Addr(ip: ip, port: 0), options)?
+        let (take socket, address) = host.udp_bind(network, Addr(ip: endpoint.bind.ip, port: 0),
+            options)?
         list.push(mut sockets, take socket)
-        list.push(mut addresses, address)
+        list.push(mut addresses, Addr(ip: public.ip, port: address.port))
     }
     Ok((take sockets, take addresses))
 }
@@ -199,4 +204,18 @@ fn put_decimal(mut out: Bytes, v: u64) {
         list.push(mut out, b'0' + int.truncate((v / p) % 10))
         p = p / 10
     }
+}
+
+fn turn_uri(server: Addr) -> String {
+    let mut uri = string.from("turn:")
+    if let V6(_, _) = server.ip {
+        string.push(mut uri, "[")
+    }
+    std.net.push_ip(mut uri, server.ip)
+    if let V6(_, _) = server.ip {
+        string.push(mut uri, "]")
+    }
+    string.push(mut uri, ":")
+    string.push_u64(mut uri, int.widen(server.port))
+    take uri
 }

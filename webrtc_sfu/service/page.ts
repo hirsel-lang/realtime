@@ -17,7 +17,6 @@ export interface Start {
   peers: number;
   // 'udp' or 'tcp' for a relay-only session over TURN on that transport; absent for direct.
   relay?: 'udp' | 'tcp';
-  turn?: string;
   audio?: boolean;
   video?: boolean;
   // Sections the page receives on: one per subscription it may make.
@@ -35,7 +34,7 @@ let room: any;
 let pc: RTCPeerConnection | undefined;
 let service: number | undefined;
 let held: MediaStream | undefined;
-let servers: {username: string; credential: string} | undefined;
+let servers: {urls: string; username: string; credential: string} | undefined;
 const initialVersion = 1n;
 let answered = false;
 let applyingAnswer = false;
@@ -82,8 +81,9 @@ async function onSignal(from: number, s: Signal, direct: boolean) {
   note(`<- ${from}${direct ? '' : ' (room)'} ${s.tag}`);
   switch (s.tag) {
     case 'Servers': {
+      if (!direct || (service !== undefined && from !== service)) break;
       service = from;
-      servers = {username: dec.decode(values[0] as Uint8Array), credential: dec.decode(values[1] as Uint8Array)};
+      servers = {urls: values[0] as string, username: dec.decode(values[1] as Uint8Array), credential: dec.decode(values[2] as Uint8Array)};
       break;
     }
     case 'Answer': {
@@ -206,7 +206,7 @@ async function start(o: Start) {
   note(`self ${room.self}, service ${service}, ${room.peers().size} peers`);
   const config: RTCConfiguration = {bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'};
   if (o.relay) {
-    config.iceServers = [{urls: `turn:${o.turn}?transport=${o.relay}`, ...servers!}];
+    config.iceServers = [{...servers!, urls: `${servers!.urls}?transport=${o.relay}`}];
     config.iceTransportPolicy = 'relay';
   }
   // Firefox offers loopback and private host candidates only to a page that is capturing
@@ -308,7 +308,7 @@ async function stats() {
   report.forEach((s: any) => byId.set(s.id, s));
   report.forEach((s: any) => {
     if (s.type === 'inbound-rtp') {
-      inbound.push({mid: s.mid ?? null, kind: s.kind, ssrc: s.ssrc, bytes: s.bytesReceived, packets: s.packetsReceived,
+      inbound.push({mid: s.mid ?? null, kind: s.kind, codec: byId.get(s.codecId)?.mimeType, ssrc: s.ssrc, bytes: s.bytesReceived, packets: s.packetsReceived,
         frames: s.framesDecoded ?? null, width: s.frameWidth ?? null, height: s.frameHeight ?? null,
         lost: s.packetsLost ?? null, nacks: s.nackCount ?? null, plis: s.pliCount ?? null, firs: s.firCount ?? null, dropped: s.framesDropped ?? null, keyframes: s.keyFramesDecoded ?? null,
         fec: s.fecPacketsReceived ?? null, fecDiscarded: s.fecPacketsDiscarded ?? null});
@@ -320,7 +320,7 @@ async function stats() {
       const local = byId.get(s.localCandidateId);
       const remote = byId.get(s.remoteCandidateId);
       pair = {local: local?.candidateType, relayProtocol: local?.relayProtocol ?? null, protocol: local?.protocol,
-        remote: remote?.candidateType, remoteAddress: `${remote?.address}:${remote?.port}`};
+        localAddress: `${local?.address}:${local?.port}`, remote: remote?.candidateType, remoteAddress: `${remote?.address}:${remote?.port}`};
     }
   });
   // Transport-level selected pair (Chromium reports it on the transport).
@@ -330,7 +330,7 @@ async function stats() {
       const local = p && byId.get(p.localCandidateId);
       const remote = p && byId.get(p.remoteCandidateId);
       if (local) pair = {local: local.candidateType, relayProtocol: local.relayProtocol ?? null, protocol: local.protocol,
-        remote: remote?.candidateType, remoteAddress: `${remote?.address}:${remote?.port}`};
+        localAddress: `${local?.address}:${local?.port}`, remote: remote?.candidateType, remoteAddress: `${remote?.address}:${remote?.port}`};
     }
   });
   const candidates: string[] = [];
@@ -361,8 +361,7 @@ function state() {
 // By hand: Join publishes a tone and the camera and subscribes to every publication.
 document.querySelector('#join')?.addEventListener('click', async () => {
   const relay = (document.querySelector('#relay') as HTMLSelectElement).value as '' | 'udp' | 'tcp';
-  await start({peers: 1, audio: true, video: true, receiveAudio: 4, receiveVideo: 4, relay: relay || undefined,
-    turn: `${location.hostname}:${(document.querySelector('#turn') as HTMLInputElement).value}`});
+  await start({peers: 1, audio: true, video: true, receiveAudio: 4, receiveVideo: 4, relay: relay || undefined});
   setInterval(() => {
     for (const p of published) {
       if (p.peer !== room.self && !pending.has(p.id) && !subs.some(s => s.id === p.id)) {

@@ -197,7 +197,7 @@ async function check(name, fn) {
 // Two pages, each publishing Opus and three-encoding VP8 and subscribing to the other's.
 async function pair(kinds, relay) {
   const [a, b] = [await page(kinds[0], `${kinds[0]}-a`), await page(kinds[1], `${kinds[1]}-b`)];
-  const o = {peers: 2, audio: true, video: true, receiveAudio: 2, receiveVideo: 2, relay, turn: `127.0.0.1:${turnPort}`};
+  const o = {peers: 2, audio: true, video: true, receiveAudio: 2, receiveVideo: 2, relay};
   await Promise.all([a.start(o), b.start(o)]);
   if (process.env.N1_SDP) for (const x of [a, b]) {
     const st = await x.state();
@@ -231,12 +231,13 @@ async function flowing(x, pairType) {
 }
 
 async function scenarioCall() {
+  const relay = option('call-relay', undefined);
   const svc = await service();
   let a, b;
   try {
     // N1_CALL=chromium,chromium (or any two kinds) swaps the call's browsers, to tell a
     // browser's behaviour from the SFU's.
-    await check('connect', async () => { [a, b] = await pair((process.env.N1_CALL ?? 'chromium,firefox').split(',')); });
+    await check('connect', async () => { [a, b] = await pair((process.env.N1_CALL ?? 'chromium,firefox').split(','), relay); });
     if (!a) return;
     // A quiet room link stays up: the service's room client pings after its idle window
     // (runner's wire_client), so after N1_QUIET_S quiet seconds it is still the same peer.
@@ -250,8 +251,14 @@ async function scenarioCall() {
       }
     });
     await check('publish_subscribe_both_directions', async () => {
-      await flowing(a);
-      await flowing(b);
+      for (const x of [a, b]) {
+        const stats = await flowing(x, relay);
+        const video = inboundOf(stats, videoOf(x).id);
+        assert.equal(video.codec?.toLowerCase(), 'video/vp8');
+        if (relay && stats.pair.relayProtocol) assert.equal(stats.pair.relayProtocol, relay);
+        if (!relay) assert.notEqual(stats.pair.local, 'relay');
+      }
+      if (relay) await svc.until(l => /^allocations ([2-9]|\d\d)/.test(l), 5000, 'two allocations');
     });
     // RTP-14: a Chromium subscriber keeps flexfec-03 (page.ts preferVp8), takes the
     // service's re-offer with an `a=ssrc-group:FEC-FR` pair for its video section, and
@@ -329,6 +336,13 @@ async function scenarioCall() {
       await sleep(2000);
       const b2 = [await bytesOf(b, audioOf(b).id), await bytesOf(b, videoOf(b).id)];
       assert.deepEqual(b2, b1, `the revoked page still receives: ${b1} -> ${b2}`);
+      await a.leave();
+      if (relay) {
+        await svc.until(l => l === 'allocations 0', 10000, 'released allocations');
+        assert(svc.lines.some(l => l.startsWith(`turn ${relay} `)), 'no requests on the selected TURN transport');
+      } else {
+        assert(!svc.lines.some(l => /^allocations [1-9]/.test(l)), 'direct call allocated a relay');
+      }
     });
   } finally {
     await a?.close(); await b?.close();
@@ -372,7 +386,7 @@ async function scenarioAudioForward(subscriberKind) {
       const quiet = await page('firefox', 'quiet');
       const sub = await page(subscriberKind, `${subscriberKind}-listener`);
       pages.push(loud, quiet, sub);
-      const all = {peers: 3, turn: `127.0.0.1:${turnPort}`};
+      const all = {peers: 3};
       await Promise.all([
         loud.start({...all, audio: true, level: 0.8}),
         quiet.start({...all, audio: true, level: 0}),

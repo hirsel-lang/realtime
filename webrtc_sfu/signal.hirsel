@@ -7,8 +7,8 @@
 pub type Signal: codec + send = Offer(u64, Bytes) | Answer(u64, Bytes) | Candidate(Bytes)
     | EndOfCandidates | Glare(u64) | Subscribe(u64, router.Target) | Target(u64, router.Target)
     | Unsubscribe(u64) | Published(u64, u64, u8, u8) | Unpublished(u64) | Layers(u64, u8)
-    | Speakers(List[u64], u8) | Fenced(u64, u64) | Refused(u32, Request) | Servers(Bytes, Bytes)
-    | Subscribed(u64, u8, Bytes, u64)
+    | Speakers(List[u64], u8) | Fenced(u64, u64) | Refused(u32, Request) | Servers(String, Bytes,
+    Bytes) | Subscribed(u64, u8, Bytes, u64)
 
 /// The request a refusal answers. Publication operations carry their publication ID.
 pub type Request: key + codec + send = ForJoin | ForOffer(u64) | ForAnswer(u64) | ForSubscribe(u64)
@@ -213,7 +213,7 @@ pub fn adapter[M: codec](room: peer.RoomId, limits: router.RoomLimits, take embe
 }
 
 /// Give the adapter a relay: from now on each admission is minted TURN credentials and
-/// ICE ones together (TURN-5), sent `Servers(username, password)` before any offer, and
+/// ICE ones together (TURN-5), sent `Servers(turn_uri, username, password)` before any offer, and
 /// answered with those ICE credentials; each admission that ends is revoked at the relay.
 pub fn relay[M](mut a: Adapter[M], take r: Relaying) {
     a.relaying = Some(take r)
@@ -477,7 +477,8 @@ fn admit_new[M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut out
                         turn_username: take username, turn_password: take password,
                         expiry_unix_s: _) = take c
                     ice = Some((take ufrag, take pwd))
-                    to_peer(a, peer, Servers(take username, take password), mut out)
+                    to_peer(a, peer, Servers(turn_uri(r.plan.server), take username, take password),
+                        mut out)
                 },
                 Error(_) => (),
             }

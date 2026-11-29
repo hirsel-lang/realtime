@@ -6,10 +6,10 @@ pub const ROOM_ARG_BYTES: u64 = 4u64
 
 pub type Config {
     listen: Addr,
-    media_ip: u32,
-    media_lo: u16,
+    media: webrtc_sfu.signal.Endpoint,
     media_hi: u16,
-    turn: Addr,
+    turn: webrtc_sfu.signal.Endpoint,
+    turn_tcp_ip: Ip,
     seconds: u64,
     owners: u64,
     relay_bytes: u64,
@@ -22,12 +22,15 @@ pub type Config {
 
 pub type ConfigError = UnknownFlag(String) | MissingValue(String) | InvalidAddress(String)
     | InvalidInteger(String, ParseError) | RequiredPositive(String) | UnitCount | OwnerLimit
-    | MediaPorts | MediaAddress | RepairWindow | DtlsTransport | RelaySockets | MediaBudget(
-    unit: u16, need: u64, available: u64)
+    | MediaPorts | AdvertisedAddress | TurnPort | MediaAddress | RepairWindow | DtlsTransport
+    | RelaySockets | MediaBudget(unit: u16, need: u64, available: u64)
 
 type Settings {
     listen: Addr,
     media: Addr,
+    media_advertise: Option[Ip],
+    turn_advertise: Option[Ip],
+    turn_tcp_ip: Option[Ip],
     units: u16,
     turn: Addr,
     rooms: u32,
@@ -40,6 +43,13 @@ type Settings {
     relay_allocations: u16,
     audio_forward: u8,
     seconds: u64
+}
+
+fn ip_value(name: String, value: String) -> Result[Ip, ConfigError] {
+    match std.ingress_policy.parse_ip(value) {
+        Some(ip) => Ok(ip),
+        None => Error(InvalidAddress(string.from(name))),
+    }
 }
 
 fn address(name: String, value: String) -> Result[Addr, ConfigError] {
@@ -65,8 +75,9 @@ fn parsed[T](name: String, take r: Result[T, ParseError]) -> Result[T, ConfigErr
 pub fn parse(a: Args) -> Result[Config, ConfigError] {
     let dtls_defaults = webrtc_sfu.peer.DTLS_DEFAULT
     let mut s = Settings(listen: Addr(ip: V4(0x7f000001u32), port: 7800u16), media: Addr(ip: V4(
-        0x7f000001u32), port: 7810u16), units: 2u16, turn: Addr(ip: V4(0x7f000001u32),
-        port: 3478u16), rooms: 0u32, participants: 0u16, unit_bytes: 0u64, down_tracks: 0u16,
+        0x7f000001u32), port: 7810u16), media_advertise: None, turn_advertise: None,
+        turn_tcp_ip: None, units: 2u16, turn: Addr(ip: V4(0x7f000001u32), port: 3478u16),
+        rooms: 0u32, participants: 0u16, unit_bytes: 0u64, down_tracks: 0u16,
         dtls_mtu: dtls_defaults.mtu, dtls_message_bytes: dtls_defaults.max_message,
         repair_pps: webrtc_sfu.peer.DEFAULT_REPAIR.packets_per_second, relay_allocations: 0u16,
         audio_forward: 0u8, seconds: 0u64)
@@ -82,6 +93,12 @@ pub fn parse(a: Args) -> Result[Config, ConfigError] {
             s.media = address(name, value)?
         } else if name == "--turn" {
             s.turn = address(name, value)?
+        } else if name == "--media-advertise" {
+            s.media_advertise = Some(ip_value(name, value)?)
+        } else if name == "--turn-advertise" {
+            s.turn_advertise = Some(ip_value(name, value)?)
+        } else if name == "--turn-tcp-bind" {
+            s.turn_tcp_ip = Some(ip_value(name, value)?)
         } else if name == "--rooms" {
             s.rooms = parsed(name, int.parse(value))?
         } else if name == "--participants" {
@@ -143,7 +160,19 @@ fn plan(s: Settings) -> Result[Config, ConfigError] {
     let Some(last) = int.checked_add(s.media.port, s.units - 1u16) else {
         return Error(MediaPorts)
     }
-    let V4(media_ip) = s.media.ip else {
+    let media = webrtc_sfu.signal.Endpoint(bind: s.media, advertise: s.media_advertise)
+    let turn = webrtc_sfu.signal.Endpoint(bind: s.turn, advertise: s.turn_advertise)
+    let (Some(media_at), Some(_)) = (webrtc_sfu.signal.advertised(media, s.media.port),
+        webrtc_sfu.signal.advertised(turn, s.turn.port)) else {
+        return Error(AdvertisedAddress)
+    }
+    if s.turn.port == 0 {
+        return Error(TurnPort)
+    }
+    if s.media.port == 0 {
+        return Error(MediaPorts)
+    }
+    let (V4(_), V4(_)) = (s.media.ip, media_at.ip) else {
         return Error(MediaAddress)
     }
     let mut repair = webrtc_sfu.peer.DEFAULT_REPAIR
@@ -161,7 +190,11 @@ fn plan(s: Settings) -> Result[Config, ConfigError] {
         return Error(RelaySockets)
     }
     check_media_budget(s, limits, session, pool_limits, queues)?
-    Ok(Config(listen: s.listen, media_ip, media_lo: s.media.port, media_hi: last, turn: s.turn,
+    let tcp_ip = match s.turn_tcp_ip {
+        Some(ip) => ip,
+        None => s.turn.ip,
+    }
+    Ok(Config(listen: s.listen, media, media_hi: last, turn, turn_tcp_ip: tcp_ip,
         seconds: s.seconds, owners, relay_bytes, limits, session, pool: pool_limits, queues,
         relay_sockets))
 }
@@ -222,7 +255,7 @@ fn check_media_budget(s: Settings, limits: webrtc_sfu.router.RoomLimits,
 }
 
 const USAGE: String =
-    "usage: service --rooms N --participants N --unit-bytes N --down-tracks N --relay-allocations N [--listen IP:PORT] [--media IP:PORT] [--units N] [--turn IP:PORT] [--dtls-mtu N] [--dtls-message-bytes N] [--repair-pps N] [--audio-forward N] [--seconds N]"
+    "usage: service --rooms N --participants N --unit-bytes N --down-tracks N --relay-allocations N [--listen IP:PORT] [--media IP:PORT] [--media-advertise IP] [--units N] [--turn IP:PORT] [--turn-advertise IP] [--turn-tcp-bind IP] [--dtls-mtu N] [--dtls-message-bytes N] [--repair-pps N] [--audio-forward N] [--seconds N]"
 
 /// Preserves the command's startup diagnostics for each typed refusal.
 pub fn message(e: ConfigError) -> String {
@@ -238,7 +271,9 @@ pub fn message(e: ConfigError) -> String {
             string.push_u64(mut line, runner.WIRE_OWNER_LIMIT)
             take line
         },
-        MediaPorts => string.from("media ports exceed the UDP port range"),
+        MediaPorts => string.from("media ports must be in 1..65535"),
+        TurnPort => string.from("TURN requires a nonzero port"),
+        AdvertisedAddress => string.from("advertised address must be specified"),
         MediaAddress => string.from("media requires an IPv4 address"),
         RepairWindow => string.from("--repair-pps does not fit the RTP history window"),
         DtlsTransport => string.from("invalid --dtls-mtu or --dtls-message-bytes"),

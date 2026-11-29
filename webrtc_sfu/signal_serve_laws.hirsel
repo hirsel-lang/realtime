@@ -49,7 +49,7 @@ type Browser: send {
 
 // The browser joins, offers to the room once the service is in it, and returns the
 // answer's SDP text.
-fn browse(take b: Browser) -> Option[Bytes] waits {
+fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
     let Browser(tasks: tasks, net: net, clock: clock, random: random, address: address,
         until: until) = take b
     let entry: Result[runner.room_client.Room[signal.Signal], runner.room_client.RoomError] =
@@ -61,6 +61,7 @@ fn browse(take b: Browser) -> Option[Bytes] waits {
     let mut into: List[runner.room_client.RoomIn[signal.Signal]] = list.new()
     let mut offered = false
     let mut answer: Option[Bytes] = None
+    let mut server: Option[String] = None
     let mut answered = false
     while host.mono_ns(clock) < until && !answered {
         match runner.room_client.next(mut room, mut into) {
@@ -74,14 +75,20 @@ fn browse(take b: Browser) -> Option[Bytes] waits {
             offered = true
         }
         for take e in replace(mut into, list.new()) {
-            if let Message(_, Answer(1, take text)) = take e {
-                answer = Some(take text)
-                answered = true
+            match take e {
+                Message(_, Servers(take uri, _, _)) => {
+                    server = Some(take uri)
+                },
+                Message(_, Answer(1, take text)) => {
+                    answer = Some(take text)
+                    answered = true
+                },
+                _ => (),
             }
         }
     }
     let _ = runner.room_client.leave(take room)
-    answer
+    Some((answer?, server?))
 }
 
 fn loopback(port: u16) -> Addr {
@@ -136,11 +143,28 @@ fn bridge_order(take work: BridgeOrders) -> bool waits {
 /// on no unit, or answers with an address or certificate that is not a unit's.
 /// oracle: RTC-8 and RTC-3 by hand: the browser's `Offer(1, sdp)` through the relay is
 /// answered `Answer(1, sdp)`, whose SDP is ICE-Lite, `a=setup:passive`, names a 32-byte
-/// SHA-256 fingerprint other than zero, and one host candidate on 127.0.0.1 at a
-/// nonzero port: a bound unit's, since the binds ask port 0.
+/// SHA-256 fingerprint other than zero, and one host candidate on 192.0.2.44 at a
+/// nonzero bound port. Servers names turn:192.0.2.100:3478.
 @test
 fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Net) -> Result[(),
     u64] waits {
+    let unspecified: Inline[Ip, 2] =[V4(0), V6(0, 0)]
+    for ip in unspecified {
+        let (take pool, take reported) = startup_pool(c, random, tasks, net, Some(ip), None)
+        match signal.serve_pool(take pool) {
+            Error(AdvertisedAddress) => (),
+            _ => fail("the pool must refuse an unspecified advertised IP before binding"),
+        }
+        if let Ok(_) = channel.try_receive(reported) {
+            fail("refused pool emitted a room report")
+        }
+    }
+    answer_case(c, random, tasks, net, None, b"127.0.0.1", b"IN IP4 127.0.0.1")?
+    answer_case(c, random, tasks, net, Some(V4(0xc000022c)), b"192.0.2.44", b"IN IP4 192.0.2.44")
+}
+
+fn answer_case(c: Clock, random: Random, tasks: Tasks, net: Net, advertise: Option[Ip],
+    expected_ip: Bytes, connection: Bytes) -> Result[(), u64] waits {
     let running = runner.fixture.start(sfu_place(c, random, tasks, net), 5000u64) ?=> |_| 1u64
     let address = option.unwrap(runner.fixture.status(running).addr)
     let start = host.mono_ns(c)
@@ -154,9 +178,9 @@ fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Ne
     }, admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
         signal.PeerRights(publish: true)
     })
-    let mut binds: List[Addr] = list.new()
-    list.push(mut binds, loopback(0))
-    list.push(mut binds, loopback(0))
+    let mut endpoints: List[signal.Endpoint] = list.new()
+    list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: advertise))
+    list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: advertise))
     let (order_to, orders): (Sender[signal.PoolOrder[signal.Signal]], Receiver[signal.PoolOrder[
         signal.Signal]]) = channel.new(1u64)
     let (reports, reported): (Sender[signal.PoolReport], Receiver[signal.PoolReport]) = channel.new(
@@ -173,15 +197,18 @@ fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Ne
         endpoint: m12_ep_cfg(), certificate: take certificate, key: take key, algorithm: P256,
         web_origin: None, moq: m12_moq_limits(), links: 4, authority: "sfu.bridge", path: "/room",
         transport_bytes: 8388608)
+    let (revokes, _revoked): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) =
+        channel.new(8u64)
+    let relay = signal.RelayLink(master: master("mac"), plan: plan(), revokes: take revokes)
     let bridge_orders = task.spawn(tasks, bytes 1048576, BridgeOrders(clock: c, until: until,
         orders: take order_to, reports: take reported), bridge_order)
-    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, binds: binds,
+    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,
         policy: sdp.default_policy(), session: peer.PeerLimits(sections: 8, down_tracks: 4,
         rtx_bytes: 1048576, pacer_packets: 64, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
         repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
         session_profile: peer.DEFAULT_SESSION), limits: limits, timing: signal.DEFAULT_TIMING,
         queues: units.DEFAULT_MEDIA_QUEUES, orders: take orders, reports: take reports,
-        until: until, relay: None, bridge: Some(take bridge_link), cascade: None)
+        until: until, relay: Some(take relay), bridge: Some(take bridge_link), cascade: None)
     let served = signal.serve_pool(take pool)
     let answer = result.unwrap(task.join(take browser))
     let bridge_ok = result.unwrap(task.join(take bridge_orders))
@@ -192,7 +219,7 @@ fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Ne
     if !bridge_ok {
         return Error(8u64)
     }
-    let Some(text) = answer else {
+    let Some((text, uri)) = answer else {
         return Error(3u64)
     }
     let mut d = sdp.description()
@@ -206,10 +233,14 @@ fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Ne
     if !d.ice_lite || d.setup != Passive || !printed || list.len(d.candidates) != 1 {
         return Error(5u64)
     }
-    // "1 1 udp 2130706431 127.0.0.1 <port> typ host"
+    if uri != "turn:192.0.2.100:3478" || !same(d.sections[0].connection, connection) {
+        return Error(9u64)
+    }
+    // a=candidate:1 1 udp 2130706431 192.0.2.44 <bound port> typ host
     let words = sdp_words(d.candidates[0])
-    if list.len(words) != 8 || !same(words[4], b"127.0.0.1") || same(words[5], b"0") || !same(
-        words[7], b"host") {
+    if list.len(words) != 8 || !same(words[0], b"1") || !same(words[1], b"1") || !same(words[2],
+        b"udp") || !same(words[3], b"2130706431") || !same(words[6], b"typ") || !same(words[4],
+        expected_ip) || same(words[5], b"0") || !same(words[7], b"host") {
         return Error(6u64)
     }
     Ok(())
@@ -229,15 +260,11 @@ fn sdp_words(b: Bytes) -> List[Bytes] {
     out
 }
 
-/// bug: a serving pool accepts a cascade configuration before a term authority exists,
-/// starting links whose participant fences cannot be committed or revoked.
-/// oracle: docs/spec/sfu_cascade.md CAS-1: only the directory confers the home role;
-/// `signal.Pool` has no directory input, so `cascade: Some(_)` must refuse before it starts.
-@test
-fn pool_cascade_refused_before_configuration(c: Clock, random: Random, tasks: Tasks, net: Net) ->
-    Result[(), u64] waits {
-    let mut binds: List[Addr] = list.new()
-    list.push(mut binds, loopback(0))
+fn startup_pool(c: Clock, random: Random, tasks: Tasks, net: Net, advertise: Option[Ip],
+    take cascade_arg: Option[cascade.CascadeLink]) -> (signal.Pool[signal.Signal], Receiver[
+    signal.PoolReport]) {
+    let mut endpoints: List[signal.Endpoint] = list.new()
+    list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: advertise))
     let (_, orders): (Sender[signal.PoolOrder[signal.Signal]], Receiver[signal.PoolOrder[
         signal.Signal]]) = channel.new(1u64)
     let (reports, reported): (Sender[signal.PoolReport], Receiver[signal.PoolReport]) = channel.new(
@@ -246,18 +273,30 @@ fn pool_cascade_refused_before_configuration(c: Clock, random: Random, tasks: Ta
     funding.inflight = 1
     let limits = signal.PoolLimits(units: 1, unit_bytes: 67108864, rooms: 1, sessions: 1,
         funding: funding, media_take: 1024, room_pps: 1000, open_pps: None)
-    let (take key, take certificate) = signal.unit_certificate(random, c) ?=> |_| 1u64
-    let cascade_link = cascade.CascadeLink(bind: loopback(0), unit: 1, node: cascade.node_id(
-        b"pool-casc"), limits: cascade.default_link_limits(), certificate: take certificate,
-        key: take key, algorithm: P256, cert_pins: list.new(), max_connections: 1,
-        transport_bytes: 8388608)
-    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, binds: binds,
+    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,
         policy: sdp.default_policy(), session: peer.PeerLimits(sections: 1, down_tracks: 1,
         rtx_bytes: 65536, pacer_packets: 8, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
         repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
         session_profile: peer.DEFAULT_SESSION), limits: limits, timing: signal.DEFAULT_TIMING,
         queues: units.DEFAULT_MEDIA_QUEUES, orders: take orders, reports: take reports,
-        until: host.mono_ns(c), relay: None, bridge: None, cascade: Some(take cascade_link))
+        until: host.mono_ns(c), relay: None, bridge: None, cascade: take cascade_arg)
+    (take pool, take reported)
+}
+
+/// bug: a serving pool accepts a cascade configuration before a term authority exists,
+/// starting links whose participant fences cannot be committed or revoked.
+/// oracle: docs/spec/sfu_cascade.md CAS-1: only the directory confers the home role;
+/// `signal.Pool` has no directory input, so `cascade: Some(_)` must refuse before it starts.
+@test
+fn pool_cascade_refused_before_configuration(c: Clock, random: Random, tasks: Tasks, net: Net) ->
+    Result[(), u64] waits {
+    let (take key, take certificate) = signal.unit_certificate(random, c) ?=> |_| 1u64
+    let cascade_link = cascade.CascadeLink(bind: loopback(0), unit: 1, node: cascade.node_id(
+        b"pool-casc"), limits: cascade.default_link_limits(), certificate: take certificate,
+        key: take key, algorithm: P256, cert_pins: list.new(), max_connections: 1,
+        transport_bytes: 8388608)
+    let (take pool, take reported) = startup_pool(c, random, tasks, net, None, Some(
+        take cascade_link))
     match signal.serve_pool(take pool) {
         Error(CascadeUnavailable) => (),
         Ok(()) => fail("serving pool accepted a cascade link without a term authority"),

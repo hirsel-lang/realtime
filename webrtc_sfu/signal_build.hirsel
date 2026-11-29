@@ -3,7 +3,7 @@
 // offer, on fresh ICE credentials and this unit's address and certificate, and the
 // session parked there for its `Admit`.
 /// What one unit builds sessions with: its DTLS identity, shared into each session; the
-/// address its socket is bound to, which is each session's host candidate; and the SDP
+/// advertised address of its socket for each session's host candidate; and the SDP
 /// policy and per-session limits.
 pub type Home {
     id: dtls.Identity,
@@ -33,24 +33,14 @@ fn hex_of(r: Random, n: u64) -> Bytes {
     out
 }
 
-// RFC 8839 section 5.1: the host candidate of the unit's IPv4 address.
-fn host_candidate(at: Addr) -> Result[Bytes, router.RouterError] {
-    let V4(ip) = at.ip else {
-        return Error(Unrepresentable)
-    }
-    let mut c: Bytes = list.new()
-    list.append(mut c, b"1 1 udp 2130706431 ")
-    for k in 0u64 .. 4 {
-        if k > 0 {
-            list.push(mut c, b'.')
-        }
-        let shift: u32 = int.narrow(24 - 8 * k)
-        put_decimal(mut c, int.widen((ip >> shift) & 0xff))
-    }
-    list.push(mut c, b' ')
-    put_decimal(mut c, int.widen(at.port))
-    list.append(mut c, b" typ host")
-    Ok(c)
+// RFC 8839 section 5.1: the unit's advertised host candidate.
+fn host_candidate(at: Addr) -> Bytes {
+    let mut c = string.from("1 1 udp 2130706431 ")
+    std.net.push_ip(mut c, at.ip)
+    string.push(mut c, " ")
+    string.push_u64(mut c, int.widen(at.port))
+    string.push(mut c, " typ host")
+    string.into_bytes(take c)
 }
 
 /// Answer `b`'s offer as this unit and open its session, unparked: the answer's SDP
@@ -77,7 +67,7 @@ pub fn build(h: Home, r: Random, b: Build) -> Result[(peer.PeerSession, Built),
     }
     let local = sdp.LocalEnd(origin_session: origin >> 2, origin_version: 1, port: h.at.port,
         ice_ufrag: take ufrag, ice_pwd: take pwd, fingerprint: fingerprint, tls_id: hex_of(r, 8),
-        candidate: host_candidate(h.at)?)
+        candidate: host_candidate(h.at))
     let mut offer = sdp.description()
     sdp.parse(b.offer, mut offer) ?=> |take e| Peer(Sdp(e))
     let mut reply = sdp.description()
