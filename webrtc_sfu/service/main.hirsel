@@ -252,9 +252,9 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
     let pool = webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: endpoints,
         policy: webrtc_sfu.sdp.default_policy(), session: c.session, limits: c.pool,
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
-        reports: take reports, until: until, relay: Some(webrtc_sfu.signal.RelayLink(
-        allocations: take allocations, master: take signal_master, plan: take plan,
-        revokes: take revoke_to)), bridge: None, cascade: None)
+        reports: take reports, room_log: Some(out), until: until, relay: Some(
+        webrtc_sfu.signal.RelayLink(allocations: take allocations, master: take signal_master,
+        plan: take plan, revokes: take revoke_to)), bridge: None, cascade: None)
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
         Error(Bind(e, addr)) => say(out, std.net.error_text(e, UdpBind, addr)),
