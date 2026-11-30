@@ -540,8 +540,9 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
 }
 
 /// bug: a live browser must reserve receive sections at join, or gets a new admission
-/// when adding one. oracle: at local o= version 2 the same home answers with the
-/// original mids a,c and one new sendonly video section at index 2, MID d.
+/// when adding one.
+/// oracle: at local o= version 2 the same home answers with the original mids a,c
+/// and one new sendonly video section at index 2, MID d.
 @test
 fn live_offer_adds_receive_section(tasks: Tasks) -> Result[(), router.RouterError] waits {
     let (net, clock, take served) = sim_net(tasks, 16000)
