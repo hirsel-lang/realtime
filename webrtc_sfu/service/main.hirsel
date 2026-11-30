@@ -128,7 +128,7 @@ pub fn main(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Task
     })
 }
 
-fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, out: Stdout) ->
+fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, out: Stdout) ->
     Result[(), Exit] waits {
     let c = match config.parse(a) {
         Ok(c) => c,
@@ -137,6 +137,14 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
             return Error(Exit(status: 2u8))
         },
     }
+    let n = match config.narrow(c, parent) {
+        Ok(restricted) => restricted,
+        Error(message) => {
+            say(out, message)
+            return Error(Exit(status: 2u8))
+        },
+    }
+    let endpoints = c.endpoints
     let start = host.mono_ns(clock)
     let until = if c.seconds == 0 {
         0xffffffffffffffffu64
@@ -144,8 +152,8 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         int.saturating_add(start, int.saturating_mul(c.seconds, SECOND))
     }
     // The room place.
-    let room_config = place_config(n, web, clock, random, tasks, c.listen, c.owners, c.relay_bytes,
-        clone(c.origin))
+    let room_config = place_config(n, web, clock, random, tasks, endpoints.listen, c.owners,
+        c.relay_bytes, clone(c.origin))
     let Ok(need) = runner.operate_task_bytes(room_config) else {
         say(out, "the signaling room plan does not fit")
         return Error(Exit(status: 3u8))
@@ -162,18 +170,20 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         return Error(Exit(status: 3u8))
     }
     // The relay place, configured from the plan signaling mints by.
-    let media_at = option.unwrap(webrtc_sfu.signal.advertised(c.media, c.media.bind.port))
-    let turn_at = option.unwrap(webrtc_sfu.signal.advertised(c.turn, c.turn.bind.port))
-    let plan = plan_of(media_at.ip, media_at.port, c.media_hi, turn_at)
-    let local_ip = match c.media.bind.ip {
-        V4(0) => match c.turn.bind.ip {
+    let media_at = option.unwrap(webrtc_sfu.signal.advertised(endpoints.media,
+        endpoints.media.bind.port))
+    let turn_at = option.unwrap(webrtc_sfu.signal.advertised(endpoints.turn,
+        endpoints.turn.bind.port))
+    let plan = plan_of(media_at.ip, media_at.port, endpoints.media_hi, turn_at)
+    let local_ip = match endpoints.media.bind.ip {
+        V4(0) => match endpoints.turn.bind.ip {
             V4(ip) if ip != 0 => V4(ip),
             _ => V4(0x7f000001u32),
         },
         ip => ip,
     }
     let media_route = webrtc_sfu.turn_runtime.MediaRoute(local: local_ip, public_ip: media_at.ip,
-        lo: media_at.port, hi: c.media_hi)
+        lo: media_at.port, hi: endpoints.media_hi)
     let mut master_bytes = zeros(32)
     host.random(random, mut master_bytes)
     let mut nonce_bytes = zeros(32)
@@ -190,8 +200,8 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
     let relay_config = webrtc_sfu.signal.relay_config(plan) ?=> |_| Exit(status: 3u8)
     let relay_need = webrtc_sfu.turn_runtime.reserve_bytes(c.relay_sockets, relay_config.streams)
     let relay_start = webrtc_sfu.turn_runtime.Start(net: n, clock: clock, random: random,
-        tasks: tasks, out: out, endpoint: c.turn, tcp_ip: c.turn_tcp_ip, media: media_route,
-        master: take relay_master, nonce: take nonce, config: take relay_config,
+        tasks: tasks, out: out, endpoint: endpoints.turn, tcp_ip: endpoints.turn_tcp_ip,
+        media: media_route, master: take relay_master, nonce: take nonce, config: take relay_config,
         sockets: c.relay_sockets, revokes: take revoked, ready: take relay_ready, until: until)
     let Ok(relaying) = task.try_spawn(tasks, bytes relay_need, take relay_start,
         webrtc_sfu.turn_runtime.run) else {
@@ -206,29 +216,24 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         let _ = task.join(take running)
         return Error(Exit(status: 3u8))
     }
-    say_number(out, "listening", int.widen(c.listen.port))
+    say_number(out, "listening", int.widen(endpoints.listen.port))
     // The SFU, on this task.
     let keys = match runner.client.entry_keys(code.describe(room)) {
         Ok(take k) => take k,
         Error(_) => return Error(Exit(status: 3u8)),
     }
-    let mut endpoints: List[webrtc_sfu.signal.Endpoint] = list.new()
+    let mut media_endpoints: List[webrtc_sfu.signal.Endpoint] = list.new()
     for k in 0u16 .. c.pool.units {
-        let mut endpoint = c.media
+        let mut endpoint = endpoints.media
         endpoint.bind.port += k
-        list.push(mut endpoints, endpoint)
+        list.push(mut media_endpoints, endpoint)
     }
     let (order_to, orders): (Sender[webrtc_sfu.signal.PoolOrder[webrtc_sfu.signal.Signal]],
         Receiver[webrtc_sfu.signal.PoolOrder[webrtc_sfu.signal.Signal]]) = channel.new(int.widen(
         c.pool.rooms))
     let (reports, _reported): (Sender[webrtc_sfu.signal.PoolReport], Receiver[
         webrtc_sfu.signal.PoolReport]) = channel.new(int.widen(c.pool.rooms))
-    let room_ip = match c.listen.ip {
-        V4(0) => V4(0x7f000001u32),
-        V6(0, 0) => V6(0, 1),
-        ip => ip,
-    }
-    let room_address = Addr(ip: room_ip, port: c.listen.port)
+    let room_address = config.room_address(endpoints.listen)
     // The co-located Room has no Runner binding and admits anonymous sessions.
     for i in 0u32 .. c.pool.rooms {
         let mut arg: Bytes = list.with_capacity(config.ROOM_ARG_BYTES)
@@ -249,7 +254,7 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         let _ = channel.send(order_to, Open(name: name, dial: take dial, limits: c.limits,
             embed: take embed))
     }
-    let pool = webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: endpoints,
+    let pool = webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: media_endpoints,
         policy: webrtc_sfu.sdp.default_policy(), session: c.session, limits: c.pool,
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
         reports: take reports, room_log: Some(out), until: until, relay: Some(

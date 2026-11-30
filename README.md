@@ -50,9 +50,22 @@ UDP ports. The co-located relay sends permitted traffic for the advertised media
 ports directly to the bound media interface. Media units identify the relay's
 bound allocation ports by their advertised addresses in ICE Binding replies.
 The room page uses its own origin for signaling. Set `--origin` to the page's
-serialized origin and repeat it to allow additional origins. The builder's
-`--net-grant` supplies the deployment's listen,
-connect, UDP bind and send authorities.
+serialized origin and repeat it to allow additional origins. Under SPEC-RULE-1128, the service narrows the builder's `--net-grant` after
+parsing its flags and before it passes Net to the Room, TURN or media tasks.
+
+- `--listen` allows TCP Listen and the Room's Connect to that port. A wildcard
+  listener uses loopback as the dial address.
+- `--media` and `--units` allow UDP binds on the consecutive media ports.
+- `--turn` and `--relay-allocations` allow UDP binds on the TURN port and one
+  following port per relay allocation. Allocation skips fixed media ports on
+  the same interface. The service refuses a span that would run past 65535.
+- `--turn-tcp-bind` allows TCP Listen on its IP at the TURN port. It defaults
+  to the TURN bind IP.
+
+A concrete IPv4 bind narrows to /32. A wildcard bind keeps /0 for the specified
+ports. IPv4 UDP send authority stays limited by the parent grant and can cover
+any nonzero peer port because remote ICE and TURN peers choose their addresses
+and ports. An IPv6 `--turn` bind keeps IPv6 UDP send authority the same way. The service uses numeric endpoints and plain local Room signaling.
 
 ### Subscription signaling (RTC-8, SPEC-RULE-1128)
 
