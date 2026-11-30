@@ -12,5 +12,5 @@ hirsel.ai/webtransport@1/laws/refusals src=3979bd07131f2947 sig=6d605a95096ca7a5
 hirsel.ai/webtransport@1/laws/reviewed_qpack src=a7fa8d0cfdd7da3e sig=482ae29215ed141a run=c2c0c6612d4cbb79 bug=fb00c8e4e6e36a99 oracle=a1297070d3a584be rows=pending
 hirsel.ai/webtransport@1/laws/session_close_resets_its_streams_only src=63d0046d3b7e78ee sig=2e0c5f389ff059da run=c2c0c6612d4cbb79 bug=fe337fcdfb7ae9ac oracle=ffb94aca18273b67 rows=pending
 hirsel.ai/webtransport@1/laws/session_flow_control src=21e8f05fb35b10a3 sig=9cb1222c514636d0 run=c2c0c6612d4cbb79 bug=35069726e1940d44 oracle=15147efb11c72879 rows=pending
-hirsel.ai/webtransport@1/laws/upgrade_origin_parity src=85f19a7d7b8f842e sig=e6af25e69ca92906 run=b220d99b184bf6ff bug=- oracle=- rows=pending
+hirsel.ai/webtransport@1/laws/upgrade_origin_parity src=9c89ff12b5cd20e7 sig=23caabba27699378 run=b220d99b184bf6ff bug=- oracle=- rows=pending
 hirsel.ai/webtransport@1/laws/wire_decode_totality_property src=93207374783474a8 sig=4d9d6d71afb9f39b run=c2c0c6612d4cbb79 bug=6cc23aa4581dbc0e oracle=5c7ae2d076d5dec4 rows=pending
