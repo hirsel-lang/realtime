@@ -1,15 +1,16 @@
 hirsel.laws 1
-hirsel.ai/webtransport@1/laws/buffered_streams_bounded src=40ab94d479233f1a sig=5f6df8fd2699cd59 run=c2c0c6612d4cbb79 bug=96282590340bd27c oracle=76b05a6f342fa887 rows=pending
-hirsel.ai/webtransport@1/laws/capsule_totality_property src=c343c2ae7725d911 sig=5e03949968e3402a run=c2c0c6612d4cbb79 bug=2efebd89b12e2f7a oracle=90bbe932424ad9d9 rows=pending
-hirsel.ai/webtransport@1/laws/certificate_rotation_accepts_either src=f5847a2a89a30824 sig=5a051c93cf46284c run=c2c0c6612d4cbb79 bug=06b83303e3d1f78e oracle=81b554894f74dcb1 rows=pending
-hirsel.ai/webtransport@1/laws/codepoints_match_draft src=2db038f63ce3abc3 sig=d0fb68a1e61fda15 run=c2c0c6612d4cbb79 bug=dbd33b71b61e4ef7 oracle=d6234ba3970c4caa rows=pending
-hirsel.ai/webtransport@1/laws/early_stream_settings_deadline src=3713730d8fe55823 sig=3f8332c23f4318d1 run=c2c0c6612d4cbb79 bug=- oracle=- rows=pending
+hirsel.ai/webtransport@1/laws/buffered_streams_bounded src=b4e293b710ae998e sig=aa6675104f73938b run=c2c0c6612d4cbb79 bug=96282590340bd27c oracle=76b05a6f342fa887 rows=pending
+hirsel.ai/webtransport@1/laws/capsule_totality_property src=9730cf42fc98db77 sig=6e22ca69f69db8b2 run=c2c0c6612d4cbb79 bug=2efebd89b12e2f7a oracle=90bbe932424ad9d9 rows=pending
+hirsel.ai/webtransport@1/laws/certificate_rotation_accepts_either src=ea6c08b969332fe5 sig=0c0c638a85fb3dd9 run=c2c0c6612d4cbb79 bug=06b83303e3d1f78e oracle=81b554894f74dcb1 rows=pending
+hirsel.ai/webtransport@1/laws/codepoints_match_draft src=feddc6bb3ff12bfb sig=84c671975df3babe run=c2c0c6612d4cbb79 bug=dbd33b71b61e4ef7 oracle=d6234ba3970c4caa rows=pending
+hirsel.ai/webtransport@1/laws/early_stream_settings_deadline src=6e00f1fb02818678 sig=8604c4adf945c84b run=c2c0c6612d4cbb79 bug=- oracle=- rows=pending
 hirsel.ai/webtransport@1/laws/huffman_round_trip_and_vectors src=7415f7a439c5ed10 sig=131565243a9bcf51 run=c2c0c6612d4cbb79 bug=2099c4d65433dd9e oracle=e3196c115b992313 rows=pending
-hirsel.ai/webtransport@1/laws/pooled_datagrams_stay_with_their_session src=439025db82196935 sig=5bf4da9c242f4188 run=c2c0c6612d4cbb79 bug=7d57224474afafae oracle=1ea01027744cb8dd rows=pending
-hirsel.ai/webtransport@1/laws/pooled_streams_stay_with_their_session src=65b9e6a862b69716 sig=224fb7939910348e run=c2c0c6612d4cbb79 bug=1fc152d586aca469 oracle=de323e17fc736f13 rows=pending
+hirsel.ai/webtransport@1/laws/pooled_datagrams_stay_with_their_session src=7d446a376e999e6a sig=88c5037ff0158314 run=c2c0c6612d4cbb79 bug=7d57224474afafae oracle=1ea01027744cb8dd rows=pending
+hirsel.ai/webtransport@1/laws/pooled_streams_stay_with_their_session src=d7f2fa7e41679491 sig=1a20dc5e6bc8f1d0 run=c2c0c6612d4cbb79 bug=1fc152d586aca469 oracle=de323e17fc736f13 rows=pending
 hirsel.ai/webtransport@1/laws/qpack_static_vectors src=8a9c08fa6eb7ee94 sig=54abde0e693355e3 run=c2c0c6612d4cbb79 bug=8eafda5ca2419c78 oracle=d56e927592378f38 rows=pending
-hirsel.ai/webtransport@1/laws/refusals src=e5b00cf688b702ac sig=2e91f7261d2e5599 run=c2c0c6612d4cbb79 bug=eeaf2246e227b49d oracle=9d77d4929a698335 rows=pending
+hirsel.ai/webtransport@1/laws/refusals src=3979bd07131f2947 sig=6d605a95096ca7a5 run=c2c0c6612d4cbb79 bug=eeaf2246e227b49d oracle=9d77d4929a698335 rows=pending
 hirsel.ai/webtransport@1/laws/reviewed_qpack src=a7fa8d0cfdd7da3e sig=482ae29215ed141a run=c2c0c6612d4cbb79 bug=fb00c8e4e6e36a99 oracle=a1297070d3a584be rows=pending
-hirsel.ai/webtransport@1/laws/session_close_resets_its_streams_only src=8fd33ffdd45f7bef sig=75625f4c804ca5dd run=c2c0c6612d4cbb79 bug=fe337fcdfb7ae9ac oracle=ffb94aca18273b67 rows=pending
-hirsel.ai/webtransport@1/laws/session_flow_control src=47c266235c502d7a sig=46dcff02ccc79a35 run=c2c0c6612d4cbb79 bug=35069726e1940d44 oracle=15147efb11c72879 rows=pending
+hirsel.ai/webtransport@1/laws/session_close_resets_its_streams_only src=63d0046d3b7e78ee sig=2e0c5f389ff059da run=c2c0c6612d4cbb79 bug=fe337fcdfb7ae9ac oracle=ffb94aca18273b67 rows=pending
+hirsel.ai/webtransport@1/laws/session_flow_control src=21e8f05fb35b10a3 sig=9cb1222c514636d0 run=c2c0c6612d4cbb79 bug=35069726e1940d44 oracle=15147efb11c72879 rows=pending
+hirsel.ai/webtransport@1/laws/upgrade_origin_parity src=85f19a7d7b8f842e sig=e6af25e69ca92906 run=b220d99b184bf6ff bug=- oracle=- rows=pending
 hirsel.ai/webtransport@1/laws/wire_decode_totality_property src=93207374783474a8 sig=4d9d6d71afb9f39b run=c2c0c6612d4cbb79 bug=6cc23aa4581dbc0e oracle=5c7ae2d076d5dec4 rows=pending

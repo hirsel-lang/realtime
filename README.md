@@ -49,8 +49,9 @@ service refuses an unspecified advertised IP. External routing must preserve
 UDP ports. The co-located relay sends permitted traffic for the advertised media
 ports directly to the bound media interface. Media units identify the relay's
 bound allocation ports by their advertised addresses in ICE Binding replies.
-The room page uses its own origin
-for signaling. The builder's `--net-grant` supplies the deployment's listen,
+The room page uses its own origin for signaling. Set `--origin` to the page's
+serialized origin and repeat it to allow additional origins. The builder's
+`--net-grant` supplies the deployment's listen,
 connect, UDP bind and send authorities.
 
 ### Subscription signaling (RTC-8, SPEC-RULE-1128)

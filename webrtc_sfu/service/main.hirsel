@@ -88,11 +88,11 @@ fn run_place(take o: Operated) -> Result[runner.Ended, runner.StartError] waits 
 }
 
 fn place_config(n: Net, web: Dir, c: Clock, random: Random, tasks: Tasks, listen: Addr, owners: u64,
-    relay_bytes: u64) -> runner.PlaceConfig[(), (), ()] {
-    let mut session = runner.wire_defaults(262144u64)
+    relay_bytes: u64, take origin: std.http_origin.OriginPolicy) -> runner.PlaceConfig[(), (), ()] {
+    let mut session = runner.wire_defaults(262144u64, take origin)
     session.n_pool = 33554432u64
     session.n_relay = relay_bytes
-    session.site = Some(std.wsock.Site(dir: web, find: asset))
+    session.site = Some(std.wsock.Site(dir: web, find: asset, sdk: false))
     runner.PlaceConfig(backing: runner.memory_backing(), sizes: store.default_settings(),
         selection: Current(0u64), place: code.describe(room), n_place: 1048576u64, on_migrate: None,
         schema: code.describe(schema), session: session, max_sessions: owners, proxies: list.new(),
@@ -146,7 +146,8 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         int.saturating_add(start, int.saturating_mul(c.seconds, SECOND))
     }
     // The room place.
-    let room_config = place_config(n, web, clock, random, tasks, c.listen, c.owners, c.relay_bytes)
+    let room_config = place_config(n, web, clock, random, tasks, c.listen, c.owners, c.relay_bytes,
+        clone(c.origin))
     let Ok(need) = runner.operate_task_bytes(room_config) else {
         say(out, "the signaling room plan does not fit")
         return Error(Exit(status: 3u8))
@@ -238,8 +239,9 @@ fn run(a: Args, n: Net, web: Dir, clock: Clock, random: Random, tasks: Tasks, ou
         std.codec.put_u32(i, mut arg)
         let name = webrtc_sfu.signal.room_name(arg)
         let dial = runner.room_client.Dial(tasks, net: n, address: room_address, clock: clock,
-            random, keys: clone(keys), token: None, socket: runner.wire_defaults(262144u64).socket,
-            entry: 0u32, arg: take arg, within_ms: 5000u64, idle_ms: 10000u64)
+            random, keys: clone(keys), token: None, socket: std.wsock.defaults(
+            std.http_origin.native_origin()), entry: 0u32, arg: take arg, within_ms: 5000u64,
+            idle_ms: 10000u64)
         let embed = webrtc_sfu.signal.Embed(wrap: fn(take m: webrtc_sfu.signal.Signal) ->
             webrtc_sfu.signal.Signal {
             take m
