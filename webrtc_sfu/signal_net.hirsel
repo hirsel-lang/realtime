@@ -1,0 +1,86 @@
+// ---- Service endpoints and their Net rules (SPEC-RULE-1128) ----
+/// The sockets one SFU service opens: its listener, the media UDP span `media`..`media_hi`,
+/// the TURN UDP span `turn`..`turn_hi` and the TURN TCP listener's IP.
+pub type Endpoints {
+    listen: Addr,
+    media: Endpoint,
+    media_hi: u16,
+    turn: Endpoint,
+    turn_hi: u16,
+    turn_tcp_ip: Ip
+}
+
+/// The co-located Room uses loopback to dial a wildcard listener.
+pub fn room_address(listen: Addr) -> Addr {
+    let ip = match listen.ip {
+        V4(0, 0, 0, 0) => V4(127, 0, 0, 1),
+        V6(0, 0, 0, 0, 0, 0, 0, 0) => V6(0, 0, 0, 0, 0, 0, 0, 1),
+        ip => ip,
+    }
+    Addr(ip, port: listen.port)
+}
+
+fn address_rule(dir: NetDirection, addr: Addr, hi: u16) -> Rule {
+    let bits: u8 = match addr.ip {
+        V4(0, 0, 0, 0) => 0,
+        V6(0, 0, 0, 0, 0, 0, 0, 0) => 0,
+        V4(..) => 32,
+        V6(..) => 128,
+    }
+    Rule(dir, prefix: addr.ip, bits, ports: (addr.port, hi), reach: Any)
+}
+
+fn invalid_rule(dir: NetDirection, ip: Ip, bits: u8, lo: u16, hi: u16) -> String {
+    let mut text = string.from("invalid SFU Net rule: ")
+    string.push(mut text, match dir {
+        Listen => "Listen ",
+        Connect => "Connect ",
+        UdpBind => "UdpBind ",
+        UdpSend => "UdpSend ",
+    })
+    std.net.push_ip(mut text, ip)
+    string.push(mut text, "/")
+    string.push_u64(mut text, int.widen(bits))
+    string.push(mut text, " ")
+    string.push_u64(mut text, int.widen(lo))
+    string.push(mut text, "-")
+    string.push_u64(mut text, int.widen(hi))
+    take text
+}
+
+/// Restricts a launch grant to exactly the sockets these endpoints open (SPEC-RULE-1128): the
+/// listener and the Room client's dial to it, the media and TURN UDP spans, the TURN TCP
+/// listener, and UDP sends to any peer. A concrete address narrows to /32 or /128, a wildcard
+/// to /0. The standalone service and every embedder call this before any unit, task or Room
+/// receives the Net. An invalid rule is an error that names it.
+pub fn narrow(e: Endpoints, n: Net) -> Result[Net, String] {
+    let Endpoints(listen, media, media_hi, turn, turn_hi, turn_tcp_ip) = e
+    let mut rules: List[Rule] = list.new()
+    list.push(mut rules, address_rule(Listen, listen, listen.port))
+    list.push(mut rules, address_rule(Connect, room_address(listen), listen.port))
+    list.push(mut rules, address_rule(UdpBind, media.bind, media_hi))
+    list.push(mut rules, address_rule(UdpBind, turn.bind, turn_hi))
+    list.push(mut rules, address_rule(Listen, Addr(ip: turn_tcp_ip, port: turn.bind.port),
+        turn.bind.port))
+    list.push(mut rules, address_rule(UdpSend, Addr(ip: V4(0, 0, 0, 0), port: 1), 65535))
+    if let V6(..) = turn.bind.ip {
+        list.push(mut rules, address_rule(UdpSend, Addr(ip: V6(0, 0, 0, 0, 0, 0, 0, 0), port: 1),
+            65535))
+    }
+    match net.narrow(n, rules) {
+        Ok(restricted) => Ok(restricted),
+        Error(Invalid()) => {
+            // The provider validates each rule independently and reports only Invalid.
+            for rule in rules {
+                if let Rule(dir, prefix, bits, ports: (lo, hi), reach) = rule {
+                    let mut one: List[Rule] = list.new()
+                    list.push(mut one, Rule(dir, prefix, bits, ports: (lo, hi), reach))
+                    if let Error(Invalid()) = net.narrow(n, one) {
+                        return Error(invalid_rule(dir, prefix, bits, lo, hi))
+                    }
+                }
+            }
+            Error("invalid SFU Net rules")
+        },
+    }
+}

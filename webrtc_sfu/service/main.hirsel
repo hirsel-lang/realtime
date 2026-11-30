@@ -62,8 +62,7 @@ fn say(out: Stdout, line: String) waits {
 
 fn say_number(out: Stdout, tag: String, n: u64) waits {
     let mut line = string.from(tag)
-    string.push(mut line, " ")
-    string.push_u64(mut line, n)
+    string.push(mut line, " \(n)")
     say(out, line)
 }
 
@@ -91,12 +90,12 @@ fn place_config(n: Net, web: Dir, c: Clock, random: Random, tasks: Tasks, listen
     session.n_pool = 33554432u64
     session.n_relay = relay_bytes
     session.site = Some(std.wsock.Site(dir: web, find: asset, sdk: false))
-    runner.PlaceConfig(backing: runner.memory_backing(), sizes: store.default_settings(),
-        selection: Current(0u64), place: code.describe(room), n_place: 1048576u64, on_migrate: None,
-        schema: code.describe(schema), session: session, max_sessions: owners, proxies: list.new(),
-        publisher_bytes: Some(4194304u64), listen: Tcp(listen), net: n, tasks: tasks, clock: c,
-        random: random, stop: runner.Stop(lag_ms: 1u64, grace_ms: 1000u64), wire: None,
-        grants: None, triggers: None, idle: None)
+    runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
+        sizes: store.default_settings(), selection: Current(0u64), place: code.describe(room),
+        n_place: 1048576u64, on_migrate: None, schema: code.describe(schema), session: session,
+        max_sessions: owners, proxies: list.new(), publisher_bytes: Some(4194304u64), listen: Tcp(
+        listen), net: n, tasks: tasks, clock: c, random: random, stop: runner.Stop(lag_ms: 1u64,
+        grace_ms: 1000u64), wire: None, grants: None, triggers: None, idle: None)
 }
 
 // The relay-only plan (TURN-7): relay only to the media units' ports, from the TURN host.
@@ -137,7 +136,7 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
             return Error(Exit(status: 2u8))
         },
     }
-    let n = match config.narrow(c, parent) {
+    let n = match webrtc_sfu.signal.narrow(c.endpoints, parent) {
         Ok(restricted) => restricted,
         Error(message) => {
             say(out, message)
@@ -176,9 +175,10 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
         endpoints.turn.bind.port))
     let plan = plan_of(media_at.ip, media_at.port, endpoints.media_hi, turn_at)
     let local_ip = match endpoints.media.bind.ip {
-        V4(0) => match endpoints.turn.bind.ip {
-            V4(ip) if ip != 0 => V4(ip),
-            _ => V4(0x7f000001u32),
+        V4(0, 0, 0, 0) => match endpoints.turn.bind.ip {
+            V4(0, 0, 0, 0) => std.net.LOCALHOST_V4,
+            V4(o1, o2, o3, o4) => V4(o1, o2, o3, o4),
+            _ => std.net.LOCALHOST_V4,
         },
         ip => ip,
     }
@@ -233,7 +233,7 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
         c.pool.rooms))
     let (reports, _reported): (Sender[webrtc_sfu.signal.PoolReport], Receiver[
         webrtc_sfu.signal.PoolReport]) = channel.new(int.widen(c.pool.rooms))
-    let room_address = config.room_address(endpoints.listen)
+    let room_address = webrtc_sfu.signal.room_address(endpoints.listen)
     // The co-located Room has no Runner binding and admits anonymous sessions.
     for i in 0u32 .. c.pool.rooms {
         let mut arg: Bytes = list.with_capacity(config.ROOM_ARG_BYTES)

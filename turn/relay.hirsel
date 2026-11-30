@@ -97,7 +97,7 @@ pub type RelaySettingsError: key = Lifetime | LifetimeMax | NonceLifetime | Cred
     | IdleTimeout | IdleTimeoutBelowLifetimeMax
 
 pub fn read_relay_settings(input: Bytes, limits: std.data.Limits) -> Result[RelaySettings,
-    std.data.DataError] {
+    std.data.Report] {
     let witness: std.data.Witness[RelaySettings] = std.data.witness("turn")
     std.data.decode(witness, input, limits)
 }
@@ -253,8 +253,8 @@ pub fn check_relay(c: RelayConfig) -> Result[(), TurnError] {
 
 fn family_of(a: Addr) -> Family {
     match a.ip {
-        V4(_) => V4,
-        V6(_, _) => V6,
+        V4(_, _, _, _) => V4,
+        V6(_, _, _, _, _, _, _, _) => V6,
     }
 }
 

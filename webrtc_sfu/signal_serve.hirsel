@@ -17,8 +17,8 @@ pub fn advertised(e: Endpoint, port: u16) -> Option[Addr] {
         None => e.bind.ip,
     }
     match ip {
-        V4(0) => None,
-        V6(0, 0) => None,
+        V4(0, 0, 0, 0) => None,
+        V6(0, 0, 0, 0, 0, 0, 0, 0) => None,
         _ => Some(Addr(ip: ip, port: port)),
     }
 }

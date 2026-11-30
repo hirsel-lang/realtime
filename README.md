@@ -67,6 +67,11 @@ ports. IPv4 UDP send authority stays limited by the parent grant and can cover
 any nonzero peer port because remote ICE and TURN peers choose their addresses
 and ports. An IPv6 `--turn` bind keeps IPv6 UDP send authority the same way. The service uses numeric endpoints and plain local Room signaling.
 
+The rules come from one exported function, `webrtc_sfu.signal.narrow(endpoints, net)`, over
+the `webrtc_sfu.signal.Endpoints` the service parses. An application that embeds the pool
+and TURN entry points calls it with its own endpoints before any worker receives the Net,
+so it and the service share one source of rules.
+
 ### Subscription signaling (RTC-8, SPEC-RULE-1128)
 
 `Subscribe(publication, target)` succeeds with one private

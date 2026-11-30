@@ -56,8 +56,7 @@ fn say(out: Stdout, line: String) waits {
 
 fn say_number(out: Stdout, tag: String, n: u64) waits {
     let mut line = string.from(tag)
-    string.push(mut line, " ")
-    string.push_u64(mut line, n)
+    string.push(mut line, " \(n)")
     say(out, line)
 }
 
@@ -451,15 +450,15 @@ fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnE
         return Ok(n)
     }
     let wildcard = match ip {
-        V4(_) => V4(0),
-        V6(_, _) => V6(0, 0)
+        V4(..) => V4(0, 0, 0, 0),
+        V6(..) => V6(0, 0, 0, 0, 0, 0, 0, 0)
     }
     let bits: u8 = if ip == wildcard {
         0
     } else {
         match ip {
-            V4(_) => 32,
-            V6(_, _) => 128
+            V4(..) => 32,
+            V6(..) => 128
         }
     }
     let mut rules: List[Rule] = list.new()
@@ -505,7 +504,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         },
     }
     let mut allocation_endpoint = endpoint
-    if endpoint.bind.ip == V4(0) || endpoint.bind.ip == V6(0, 0) {
+    if endpoint.bind.ip == V4(0, 0, 0, 0) || endpoint.bind.ip == V6(0, 0, 0, 0, 0, 0, 0, 0) {
         allocation_endpoint.bind.ip = media.local
     }
     let allocation_net = allocation_grant(n, allocation_endpoint.bind.ip, media)?

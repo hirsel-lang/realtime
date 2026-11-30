@@ -1,21 +1,21 @@
 @test
 fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(), String] waits {
     let mut s = defaults()
-    s.listen = Addr(ip: V4(0x7f000001u32), port: 45130)
-    s.media = Addr(ip: V4(0x7f000001u32), port: 45137)
-    s.turn = Addr(ip: V4(0x7f000001u32), port: 45136)
-    s.turn_tcp_ip = Some(V4(0))
+    s.listen = Addr(ip: V4(127, 0, 0, 1), port: 45130)
+    s.media = Addr(ip: V4(127, 0, 0, 1), port: 45137)
+    s.turn = Addr(ip: V4(127, 0, 0, 1), port: 45136)
+    s.turn_tcp_ip = Some(V4(0, 0, 0, 0))
     s.rooms = 1
     s.participants = 2
     s.unit_bytes = 268435456
     s.down_tracks = 4
     s.relay_allocations = 2
     let c = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
-    let n = narrow(c, parent)?
+    let n = webrtc_sfu.signal.narrow(c.endpoints, parent)?
     let options = UdpOptions(slots: 1, slot_bytes: 2048)
-    let media_a = Addr(ip: V4(0x7f000001u32), port: 45137)
-    let media_b = Addr(ip: V4(0x7f000001u32), port: 45138)
-    let alternate = Addr(ip: V4(0x7f000002u32), port: 45137)
+    let media_a = Addr(ip: V4(127, 0, 0, 1), port: 45137)
+    let media_b = Addr(ip: V4(127, 0, 0, 1), port: 45138)
+    let alternate = Addr(ip: V4(127, 0, 0, 2), port: 45137)
     let (take send_socket, _) = host.udp_bind(n, media_a, options) ?=> |e| std.net.error_text(e,
         UdpBind, media_a)
     let (take recv_socket, _) = host.udp_bind(n, media_b, options) ?=> |e| std.net.error_text(e,
@@ -46,36 +46,36 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     if data != b"a" {
         return Error("the local media peer received different bytes")
     }
-    let turn_udp = Addr(ip: V4(0x7f000001u32), port: 45136)
+    let turn_udp = Addr(ip: V4(127, 0, 0, 1), port: 45136)
     let (take _turn_udp, _) = host.udp_bind(n, turn_udp, options) ?=> |e| std.net.error_text(e,
         UdpBind, turn_udp)
     for port in 45139u16 .. 45141u16 {
-        let relay = Addr(ip: V4(0x7f000001u32), port)
+        let relay = Addr(ip: V4(127, 0, 0, 1), port)
         let (take _relay, _) = host.udp_bind(n, relay, options) ?=> |e| std.net.error_text(e,
             UdpBind, relay)
     }
-    let beyond = Addr(ip: V4(0x7f000001u32), port: 45141)
+    let beyond = Addr(ip: V4(127, 0, 0, 1), port: 45141)
     let Error(Denied) = host.udp_bind(n, beyond, options) else {
         return Error("the SFU retained a UDP port beyond the relay span")
     }
-    let room = Addr(ip: V4(0x7f000001u32), port: 45130)
+    let room = Addr(ip: V4(127, 0, 0, 1), port: 45130)
     let (take _room_listener, _) = host.listen(n, room, 1) ?=> |e| std.net.error_text(e, Listen,
         room)
     let take _client = host.connect(n, room, Never) ?=> |e| std.net.error_text(e, Connect, room)
-    let turn_tcp = Addr(ip: V4(0), port: 45136)
+    let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: 45136)
     let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| std.net.error_text(e, Listen,
         turn_tcp)
-    s.media = Addr(ip: V4(0), port: 45141)
-    s.media_advertise = Some(V4(0x7f000001u32))
+    s.media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
+    s.media_advertise = Some(V4(127, 0, 0, 1))
     s.units = 1
     let wildcard = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
-    let wildcard_net = narrow(wildcard, parent)?
-    let wildcard_media = Addr(ip: V4(0), port: 45141)
+    let wildcard_net = webrtc_sfu.signal.narrow(wildcard.endpoints, parent)?
+    let wildcard_media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
     let (take _wildcard, _) = host.udp_bind(wildcard_net, wildcard_media,
         options) ?=> |e| std.net.error_text(e, UdpBind, wildcard_media)
     s.listen.port = 0
     let invalid = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
-    match narrow(invalid, parent) {
+    match webrtc_sfu.signal.narrow(invalid.endpoints, parent) {
         Error(text) if text == "invalid SFU Net rule: Listen 127.0.0.1/32 0-0" => (),
         Error(text) => return Error(text),
         Ok(_) => return Error("the SFU accepted an invalid Listen rule"),

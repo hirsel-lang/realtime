@@ -67,19 +67,6 @@ fn say(out: Stdout, text: String) waits {
     let _ = stdout.write(out, line)
 }
 
-fn parse_addr(text: String) -> Option[Addr] {
-    let Some((ip_s, port_s)) = std.string.split_once(text, ":") else {
-        return None
-    }
-    let Some(ip) = std.ingress_policy.parse_ip(ip_s) else {
-        return None
-    }
-    let Ok(port) = (int.parse(port_s) : Result[u16, ParseError]) else {
-        return None
-    }
-    Some(Addr(ip: ip, port: port))
-}
-
 fn parse_u64_arg(a: Args, idx: u64) -> u64 {
     let Some(v) = args.get(a, idx) else {
         fail("missing integer argument")
@@ -379,47 +366,35 @@ fn emit_json(out: Stdout, name: String, m: NodeMetrics, sr_rx: u64,
     let a_pairs = count_true(m.audio_seen)
     let v_pairs = count_true(m.video_seen)
     let (_, exp_drop, stale_ign, late_ign) = fs
-    let mut s = string.from("K10_NODE_JSON {\"node\":\"")
-    string.push(mut s, name)
-    string.push(mut s, "\",\"expected_pairs\":")
-    string.push_u64(mut s, expected)
-    string.push(mut s, ",\"audio_pairs\":")
-    string.push_u64(mut s, a_pairs)
-    string.push(mut s, ",\"video_pairs\":")
-    string.push_u64(mut s, v_pairs)
-    string.push(mut s, ",\"audio_pkts\":")
-    string.push_u64(mut s, m.audio_pkts)
-    string.push(mut s, ",\"video_pkts\":")
-    string.push_u64(mut s, m.video_pkts)
-    string.push(mut s, ",\"sr_received\":")
-    string.push_u64(mut s, sr_rx)
-    string.push(mut s, ",\"dgram_tx\":")
-    string.push_u64(mut s, lc.datagrams_sent)
-    string.push(mut s, ",\"dgram_rx\":")
-    string.push_u64(mut s, lc.datagrams_received)
-    string.push(mut s, ",\"mtu_refused\":")
-    string.push_u64(mut s, lc.mtu_refused)
-    string.push(mut s, ",\"expired_drop\":")
-    string.push_u64(mut s, exp_drop)
-    string.push(mut s, ",\"stale_ign\":")
-    string.push_u64(mut s, stale_ign)
-    string.push(mut s, ",\"late_ign\":")
-    string.push_u64(mut s, late_ign)
-    string.push(mut s, ",\"samples\":")
-    string.push_u64(mut s, m.all_hist.count)
-    string.push(mut s, ",\"remote_samples\":")
-    string.push_u64(mut s, m.remote_hist.count)
-    string.push(mut s, ",\"p50_us\":")
-    string.push_u64(mut s, hist_quantile_us(m.all_hist, 50, 100))
-    string.push(mut s, ",\"p95_us\":")
-    string.push_u64(mut s, hist_quantile_us(m.all_hist, 95, 100))
-    string.push(mut s, ",\"p99_us\":")
-    string.push_u64(mut s, hist_quantile_us(m.all_hist, 99, 100))
-    string.push(mut s, ",\"max_us\":")
-    string.push_u64(mut s, m.all_hist.max_us)
-    string.push(mut s, ",\"remote_p95_us\":")
-    string.push_u64(mut s, hist_quantile_us(m.remote_hist, 95, 100))
-    string.push(mut s, "}")
+    let mut s = string.from("K10_NODE_JSON ")
+    std.json.write(mut s, false, fn(w, mut text) {
+        std.json.object(w, mut text, 0, fn(obj, mut members, mut items) {
+            std.json.field_string(obj, mut members, mut items, "node", name)
+            std.json.field_u64(obj, mut members, mut items, "expected_pairs", expected)
+            std.json.field_u64(obj, mut members, mut items, "audio_pairs", a_pairs)
+            std.json.field_u64(obj, mut members, mut items, "video_pairs", v_pairs)
+            std.json.field_u64(obj, mut members, mut items, "audio_pkts", m.audio_pkts)
+            std.json.field_u64(obj, mut members, mut items, "video_pkts", m.video_pkts)
+            std.json.field_u64(obj, mut members, mut items, "sr_received", sr_rx)
+            std.json.field_u64(obj, mut members, mut items, "dgram_tx", lc.datagrams_sent)
+            std.json.field_u64(obj, mut members, mut items, "dgram_rx", lc.datagrams_received)
+            std.json.field_u64(obj, mut members, mut items, "mtu_refused", lc.mtu_refused)
+            std.json.field_u64(obj, mut members, mut items, "expired_drop", exp_drop)
+            std.json.field_u64(obj, mut members, mut items, "stale_ign", stale_ign)
+            std.json.field_u64(obj, mut members, mut items, "late_ign", late_ign)
+            std.json.field_u64(obj, mut members, mut items, "samples", m.all_hist.count)
+            std.json.field_u64(obj, mut members, mut items, "remote_samples", m.remote_hist.count)
+            std.json.field_u64(obj, mut members, mut items, "p50_us", hist_quantile_us(m.all_hist,
+                50, 100))
+            std.json.field_u64(obj, mut members, mut items, "p95_us", hist_quantile_us(m.all_hist,
+                95, 100))
+            std.json.field_u64(obj, mut members, mut items, "p99_us", hist_quantile_us(m.all_hist,
+                99, 100))
+            std.json.field_u64(obj, mut members, mut items, "max_us", m.all_hist.max_us)
+            std.json.field_u64(obj, mut members, mut items, "remote_p95_us", hist_quantile_us(
+                m.remote_hist, 95, 100))
+        })
+    })
     say(out, s)
 }
 
@@ -550,7 +525,7 @@ fn run_single(a: Args, dir: Dir, clock: Clock, random: Random, out: Stdout) -> R
 
 fn run_home(a: Args, net: Net, dir: Dir, clock: Clock, random: Random, out: Stdout) -> Result[(),
     Exit] waits {
-    let Some(bind_addr) = parse_addr(str_arg(a, 1)) else {
+    let Ok(bind_addr) = std.net.parse_addr(str_arg(a, 1)) else {
         say(out, "invalid bind address")
         return Error(Exit(status: 2u8))
     }
@@ -645,11 +620,11 @@ fn run_home(a: Args, net: Net, dir: Dir, clock: Clock, random: Random, out: Stdo
 
 fn run_edge(a: Args, net: Net, dir: Dir, clock: Clock, random: Random, out: Stdout) -> Result[(),
     Exit] waits {
-    let Some(bind_addr) = parse_addr(str_arg(a, 1)) else {
+    let Ok(bind_addr) = std.net.parse_addr(str_arg(a, 1)) else {
         say(out, "invalid bind address")
         return Error(Exit(status: 2u8))
     }
-    let Some(home_addr) = parse_addr(str_arg(a, 2)) else {
+    let Ok(home_addr) = std.net.parse_addr(str_arg(a, 2)) else {
         say(out, "invalid home address")
         return Error(Exit(status: 2u8))
     }

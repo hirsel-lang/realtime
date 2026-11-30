@@ -4,17 +4,8 @@ pub const WIRE_PEERS: u32 = int.narrow(runner.WIRE_OWNER_LIMIT)
 
 pub const ROOM_ARG_BYTES: u64 = 4u64
 
-pub type Endpoints {
-    listen: Addr,
-    media: webrtc_sfu.signal.Endpoint,
-    media_hi: u16,
-    turn: webrtc_sfu.signal.Endpoint,
-    turn_hi: u16,
-    turn_tcp_ip: Ip
-}
-
 pub type Config {
-    endpoints: Endpoints,
+    endpoints: webrtc_sfu.signal.Endpoints,
     origin: std.http_origin.OriginPolicy,
     seconds: u64,
     owners: u64,
@@ -60,14 +51,10 @@ fn ip_value(name: String, value: String) -> Result[Ip, ConfigError] {
 }
 
 fn address(name: String, value: String) -> Result[Addr, ConfigError] {
-    let Some((ip_text, port_text)) = std.string.split_once(value, ":") else {
-        return Error(InvalidAddress(string.from(name)))
+    match std.net.parse_addr(value) {
+        Ok(at) => Ok(at),
+        Error(_) => Error(InvalidAddress(string.from(name))),
     }
-    let Some(ip) = std.ingress_policy.parse_ip(ip_text) else {
-        return Error(InvalidAddress(string.from(name)))
-    }
-    let port: u16 = parsed(name, int.parse(port_text))?
-    Ok(Addr(ip: ip, port: port))
 }
 
 fn parsed[T](name: String, take r: Result[T, ParseError]) -> Result[T, ConfigError] {
@@ -79,9 +66,9 @@ fn parsed[T](name: String, take r: Result[T, ParseError]) -> Result[T, ConfigErr
 
 fn defaults() -> Settings {
     let dtls_defaults = webrtc_sfu.peer.DTLS_DEFAULT
-    Settings(listen: Addr(ip: V4(0x7f000001u32), port: 7800u16), media: Addr(ip: V4(0x7f000001u32),
+    Settings(listen: Addr(ip: V4(127, 0, 0, 1), port: 7800u16), media: Addr(ip: V4(127, 0, 0, 1),
         port: 7810u16), media_advertise: None, turn_advertise: None, turn_tcp_ip: None, units: 2u16,
-        turn: Addr(ip: V4(0x7f000001u32), port: 3478u16), rooms: 0u32, participants: 0u16,
+        turn: Addr(ip: V4(127, 0, 0, 1), port: 3478u16), rooms: 0u32, participants: 0u16,
         unit_bytes: 0u64, down_tracks: 0u16, dtls_mtu: dtls_defaults.mtu,
         dtls_message_bytes: dtls_defaults.max_message,
         repair_pps: webrtc_sfu.peer.DEFAULT_REPAIR.packets_per_second, relay_allocations: 0u16,
@@ -191,7 +178,7 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
     if s.media.port == 0 {
         return Error(MediaPorts)
     }
-    let (V4(_), V4(_)) = (s.media.ip, media_at.ip) else {
+    let (V4(..), V4(..)) = (s.media.ip, media_at.ip) else {
         return Error(MediaAddress)
     }
     let mut repair = webrtc_sfu.peer.DEFAULT_REPAIR
@@ -215,8 +202,8 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
     }
     let turn_hi = relay_end(s.turn, s.media, last, webrtc_sfu.signal.relay_allocation_limit(
         relay_sockets))?
-    let endpoints = Endpoints(listen: s.listen, media, media_hi: last, turn, turn_hi,
-        turn_tcp_ip: tcp_ip)
+    let endpoints = webrtc_sfu.signal.Endpoints(listen: s.listen, media, media_hi: last, turn,
+        turn_hi, turn_tcp_ip: tcp_ip)
     Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, relay_bytes, limits,
         session, pool: pool_limits, queues, relay_sockets))
 }
@@ -224,7 +211,7 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
 fn relay_end(turn: Addr, media: Addr, media_hi: u16, count: u64) -> Result[u16, ConfigError] {
     let first: u64 = int.widen(turn.port)
     let mut last = first + count
-    if turn.ip == media.ip || turn.ip == V4(0) || media.ip == V4(0) {
+    if turn.ip == media.ip || turn.ip == V4(0, 0, 0, 0) || media.ip == V4(0, 0, 0, 0) {
         if turn.port >= media.port && turn.port <= media_hi {
             return Error(TurnMediaPorts)
         }
@@ -325,82 +312,9 @@ pub fn message(e: ConfigError) -> String {
         RelaySockets => string.from("invalid TURN relay socket plan"),
         MediaBudget(unit, need, available) => {
             let mut line = string.from("media unit ")
-            string.push_u64(mut line, int.widen(unit))
-            string.push(mut line, " needs ")
-            string.push_u64(mut line, need)
-            string.push(mut line, " bytes for the room plan, --unit-bytes provides ")
-            string.push_u64(mut line, available)
+            string.push(mut line,
+                "\(unit) needs \(need) bytes for the room plan, --unit-bytes provides \(available)")
             take line
-        },
-    }
-}
-
-/// The co-located Room uses loopback to dial a wildcard listener.
-pub fn room_address(listen: Addr) -> Addr {
-    let ip = match listen.ip {
-        V4(0) => V4(0x7f000001u32),
-        V6(0, 0) => V6(0, 1),
-        ip => ip,
-    }
-    Addr(ip, port: listen.port)
-}
-
-fn address_rule(dir: NetDirection, addr: Addr, hi: u16) -> Rule {
-    let bits: u8 = match addr.ip {
-        V4(0) => 0,
-        V6(0, 0) => 0,
-        V4(_) => 32,
-        V6(_, _) => 128,
-    }
-    Rule(dir, prefix: addr.ip, bits, ports: (addr.port, hi), reach: Any)
-}
-
-fn invalid_rule(dir: NetDirection, ip: Ip, bits: u8, lo: u16, hi: u16) -> String {
-    let mut text = string.from("invalid SFU Net rule: ")
-    string.push(mut text, match dir {
-        Listen => "Listen ",
-        Connect => "Connect ",
-        UdpBind => "UdpBind ",
-        UdpSend => "UdpSend ",
-    })
-    std.net.push_ip(mut text, ip)
-    string.push(mut text, "/")
-    string.push_u64(mut text, int.widen(bits))
-    string.push(mut text, " ")
-    string.push_u64(mut text, int.widen(lo))
-    string.push(mut text, "-")
-    string.push_u64(mut text, int.widen(hi))
-    take text
-}
-
-/// Restricts the launch grant to this service's configured endpoints.
-pub fn narrow(c: Config, n: Net) -> Result[Net, String] {
-    let Endpoints(listen, media, media_hi, turn, turn_hi, turn_tcp_ip) = c.endpoints
-    let mut rules: List[Rule] = list.new()
-    list.push(mut rules, address_rule(Listen, listen, listen.port))
-    list.push(mut rules, address_rule(Connect, room_address(listen), listen.port))
-    list.push(mut rules, address_rule(UdpBind, media.bind, media_hi))
-    list.push(mut rules, address_rule(UdpBind, turn.bind, turn_hi))
-    list.push(mut rules, address_rule(Listen, Addr(ip: turn_tcp_ip, port: turn.bind.port),
-        turn.bind.port))
-    list.push(mut rules, address_rule(UdpSend, Addr(ip: V4(0), port: 1), 65535))
-    if let V6(_, _) = turn.bind.ip {
-        list.push(mut rules, address_rule(UdpSend, Addr(ip: V6(0, 0), port: 1), 65535))
-    }
-    match net.narrow(n, rules) {
-        Ok(restricted) => Ok(restricted),
-        Error(Invalid()) => {
-            // The provider validates each rule independently and reports only Invalid.
-            for rule in rules {
-                if let Rule(dir, prefix, bits, ports: (lo, hi), reach) = rule {
-                    let mut one: List[Rule] = list.new()
-                    list.push(mut one, Rule(dir, prefix, bits, ports: (lo, hi), reach))
-                    if let Error(Invalid()) = net.narrow(n, one) {
-                        return Error(invalid_rule(dir, prefix, bits, lo, hi))
-                    }
-                }
-            }
-            Error("invalid SFU Net rules")
         },
     }
 }

@@ -34,6 +34,7 @@ pkg_v1.Package(
         ("turn_readers.hirsel", "turn_runtime"),
         ("signal_build.hirsel", "signal"),
         ("signal_serve.hirsel", "signal"),
+        ("signal_net.hirsel", "signal"),
         ("signal_funding.hirsel", "signal"),
         ("signal_timing.hirsel", "signal"),
         ("signal_pool.hirsel", "signal"),

@@ -22,11 +22,11 @@ fn sfu_place(c: Clock, random: Random, tasks: Tasks, net: Net) -> runner.PlaceCo
     let mut config = runner.wire_defaults(262144u64, std.http_origin.native_origin())
     config.n_pool = 33554432u64
     config.n_relay = 4194304u64
-    runner.PlaceConfig(backing: runner.memory_backing(), sizes: store.default_settings(),
-        selection: Current(0u64), place: code.describe(sfu_room), n_place: 1048576u64,
-        on_migrate: None, schema: code.describe(sfu_schema), session: config, max_sessions: 4u64,
-        proxies: list.new(), publisher_bytes: Some(4194304u64), listen: Tcp(Addr(ip: V4(
-        0x7f000001u32), port: 0u16)), net, tasks, clock: c, random, stop: runner.Stop(lag_ms: 1u64,
+    runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
+        sizes: store.default_settings(), selection: Current(0u64), place: code.describe(sfu_room),
+        n_place: 1048576u64, on_migrate: None, schema: code.describe(sfu_schema), session: config,
+        max_sessions: 4u64, proxies: list.new(), publisher_bytes: Some(4194304u64), listen: Tcp(
+        std.net.localhost(0u16)), net, tasks, clock: c, random, stop: runner.Stop(lag_ms: 1u64,
         grace_ms: 1000u64), wire: None, grants: None, triggers: None, idle: None)
 }
 
@@ -94,7 +94,7 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
 }
 
 fn loopback(port: u16) -> Addr {
-    Addr(ip: V4(0x7f000001u32), port: port)
+    std.net.localhost(port)
 }
 
 type BridgeOrders: send {
@@ -153,7 +153,7 @@ fn bridge_order(take work: BridgeOrders) -> bool waits {
 @test
 fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Net) -> Result[(),
     u64] waits {
-    let unspecified: Inline[Ip, 2] =[V4(0), V6(0, 0)]
+    let unspecified: Inline[Ip, 2] =[V4(0, 0, 0, 0), V6(0, 0, 0, 0, 0, 0, 0, 0)]
     for ip in unspecified {
         let (take pool, take reported) = startup_pool(c, random, tasks, net, Some(ip), None)
         match signal.serve_pool(take pool) {
@@ -165,7 +165,8 @@ fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Ne
         }
     }
     answer_case(c, random, tasks, net, None, b"127.0.0.1", b"IN IP4 127.0.0.1")?
-    answer_case(c, random, tasks, net, Some(V4(0xc000022c)), b"192.0.2.44", b"IN IP4 192.0.2.44")?
+    answer_case(c, random, tasks, net, Some(V4(192, 0, 2, 44)), b"192.0.2.44",
+        b"IN IP4 192.0.2.44")?
     oversized_room_subject(c, random, tasks, net)
 }
 
