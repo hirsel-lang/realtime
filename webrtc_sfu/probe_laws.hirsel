@@ -179,6 +179,14 @@ fn run(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, until
 // The same, with f silent from `quiet` ms until `back` ms.
 fn run_gap(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, until: u64,
     quiet: u64, back: u64) {
+    run_late(mut w, shape, target, feedback, until, quiet, back, 0, None)
+}
+
+// The same, on a host that serves each wake the router asks for `late` ns after it
+// was due (the publisher's packets and the feedback still arrive on time), and with
+// `far`, when given, subscribing to q beside the subscriber.
+fn run_late(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, until: u64,
+    quiet: u64, back: u64, late: u64, far: Option[peer.Gen]) {
     let room = room_id()
     let pa = result.unwrap(router.publish(mut w.r, room, w.p.who, 0))
     let sub = SUBSCRIBE_AT * MS
@@ -203,6 +211,10 @@ fn run_gap(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, u
             next_pub += 10 * MS
         }
         if !subscribed && now == sub {
+            if let Some(who) = far {
+                result.unwrap(router.subscribe(mut w.r, room, who, pa, 0, Layer(encoding: 0,
+                    spatial: 0, temporal: 0), now, mut w.out))
+            }
             result.unwrap(router.subscribe(mut w.r, room, w.s.who, pa, 0, target, now, mut w.out))
             subscribed = true
         }
@@ -227,8 +239,8 @@ fn run_gap(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, u
             next = next_pub
         }
         if let Some(t) = wake {
-            if t > now && t < next {
-                next = t
+            if t > now && t + late < next {
+                next = t + late
             }
         }
         now = next
@@ -274,6 +286,30 @@ fn probe_ramps_to_top_layer() -> Result[(), router.RouterError] {
     for x in w.heard {
         if x.at > f_at + 20 * MS && x.fill != 0 && x.fill != FILL_F {
             fail("the down-track left f after reaching it")
+        }
+    }
+    Ok(())
+}
+
+/// bug: time each probe of a cluster from the probe before it, so every wake a busy host serves late stretches the cluster, its result reads under the rate it asked for, and the estimate stops below the top layer's rate: with a far viewer keeping q published, the near viewer's first step is q and it sits on h for good (4124).
+/// oracle: RTC-6, RTP-9 and libwebrtc's BitrateProber (a cluster's next probe is due at its start plus the time its sent bytes take at its rate) by hand. Rates from packet sizes as `probe_ramps_to_top_layer`: q 120,000, h 500,000, f 1,000,000 bit/s, so the near viewer needs 120,000 + 380,000 + 500,000 = 1,000,000 and asks for 1,250,000; the far viewer takes q, the first step, and never asks. Every wake is served 1 ms late. On the fixed schedule a cluster of span T (at least 15 ms) ends at most 1 ms late, so it reads at least T / (T + 1 ms) = 15/16 of its rate, less TWCC's 250 us quantum (0.98): round 1 at 600,000 reads at least 551,000, so h fits (551,000 - 120,000 >= 380,000); round 2 at min(1,250,000, 2 x 551,000) = 1,102,000 reads at least 1,012,000 and round 3 at 1,250,000 at least 1,148,000, so f's step fits by round 3. Each round is read at a 50 ms feedback and every f packet is a keyframe. Bound: 3 x 50 ms + 10 ms + one 50 ms feedback of slack + the 1 ms = 211 ms after subscribe; after the switch the down-track forwards f only. Timed from the probe before, a 200-byte probe at 1,250,000 leaves every 1.28 + 1 ms and reads 200 x 8 / 2.28 ms = 701,754, as does every later round: under 1,000,000, f is never heard.
+@test
+fn late_wakes_keep_the_probe_rate() -> Result[(), router.RouterError] {
+    let mut w = probe_room(2695, room_limits(), b"97")
+    let mut far_offer = minimal_head(b" e")
+    recv_section(mut far_offer, b"e", b"96", b"97", b"1", b"3")
+    let far = admit(mut w.r, 2699, far_offer, 3)
+    run_late(mut w, shape_ramp(), top_f(), true, SUBSCRIBE_AT + 600, 0, 0, MS, Some(far.who))
+    let sub = SUBSCRIBE_AT * MS
+    let Some(f_at) = first_of(w, FILL_F) else {
+        fail("the near viewer never reached f: late wakes held its probes under their rate")
+    }
+    if f_at > sub + 211 * MS {
+        fail("the near viewer reached f later than three probe rounds and a keyframe")
+    }
+    for x in w.heard {
+        if x.at > f_at + 20 * MS && x.fill != 0 && x.fill != FILL_F {
+            fail("the near viewer left f after reaching it")
         }
     }
     Ok(())

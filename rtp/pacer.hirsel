@@ -3,7 +3,8 @@ pub type Class: key = Audio | Retransmit | Video | Padding
 pub type Next[Q] = Send(Q) | Probe(u32, u8) | Pad(u8) | Wait(u64) | Idle
 
 // The cluster the pacer is running: its id and rate, how many probes it has
-// sent, when the first left, and the probe size in bytes.
+// sent, when the first left, the probe size in bytes, and the bytes let out
+// since the first probe, that probe included.
 type Active {
     id: u32,
     rate: u64,
@@ -11,7 +12,8 @@ type Active {
     min_ns: u64,
     sent: u32,
     first_ns: u64,
-    size: u32
+    size: u32,
+    octets: u64
 }
 
 // Queued entries live in slots, linked per class in push order. A free slot
@@ -126,7 +128,40 @@ fn probe_size(rate_bps: u64, header: u32) -> u32 {
 pub fn probe[Q](mut p: Pacer[Q], c: bwe.Cluster, now_ns: u64) {
     // A new cluster replaces one still running.
     p.cluster = Some(Active(id: c.id, rate: c.rate_bps, packets: c.packets, min_ns: c.min_ns,
-        sent: 0, first_ns: now_ns, size: probe_size(c.rate_bps, p.header)))
+        sent: 0, first_ns: now_ns, size: probe_size(c.rate_bps, p.header), octets: 0))
+}
+
+// When a started cluster lets out its next probe: its first probe's time plus
+// the time its bytes so far, media included, take at its rate, rounded up to the
+// ns. The schedule is fixed at the first probe, as libwebrtc's BitrateProber fixes
+// it at the cluster's start, so a poll that comes late is followed at once by the
+// probes that were due meanwhile and the cluster still leaves at its rate. Were
+// each probe timed from the one before it, every late poll would stretch the
+// cluster, and its result (`bwe` measures the send rate) would read under the rate
+// asked. Media keeps to the debt, whose rate rises with the queue.
+fn slot(c: Active) -> u64 {
+    if c.rate == 0 {
+        return 0xffffffffffffffff
+    }
+    let bits = int.saturating_mul(c.octets, 8000000000u64)
+    let whole = bits / c.rate
+    let wait = if bits % c.rate == 0 {
+        whole
+    } else {
+        whole + 1
+    }
+    int.saturating_add(c.first_ns, wait)
+}
+
+// Count a packet of `size` bytes let out while a started cluster runs.
+fn tally[Q](mut p: Pacer[Q], size: u32) {
+    if let Some(c) = p.cluster {
+        if c.sent > 0 {
+            let wide: u64 = int.widen(size)
+            p.cluster = Some(Active(id: c.id, rate: c.rate, packets: c.packets, min_ns: c.min_ns,
+                sent: c.sent, first_ns: c.first_ns, size: c.size, octets: c.octets + wide))
+        }
+    }
 }
 
 // The id of the cluster the pacer is running, if one is: every packet it lets out
@@ -319,6 +354,7 @@ pub fn poll[Q](mut p: Pacer[Q], now_ns: u64) -> Next[Q] {
         let size = p.entries.size[int.widen(p.ends.head[0])]
         let q = take_head(mut p, 0)
         charge(mut p, size, r)
+        tally(mut p, size)
         return Send(q)
     }
     if stopped {
@@ -334,13 +370,23 @@ pub fn poll[Q](mut p: Pacer[Q], now_ns: u64) -> Next[Q] {
             let size = p.entries.size[int.widen(p.ends.head[k])]
             let q = take_head(mut p, k)
             charge(mut p, size, r)
+            tally(mut p, size)
             return Send(q)
         }
         k += 1
     }
     if let Some(c) = p.cluster {
-        if !free {
-            return Wait(due(now_ns, p.debt, r))
+        // The first probe waits for the debt; the rest keep the cluster's schedule,
+        // which the media let out meanwhile has moved on, whatever the debt says.
+        if c.sent == 0 {
+            if !free {
+                return Wait(due(now_ns, p.debt, r))
+            }
+        } else {
+            let next = slot(c)
+            if now_ns < next {
+                return Wait(next)
+            }
         }
         let first_ns = if c.sent == 0 {
             now_ns
@@ -351,8 +397,13 @@ pub fn poll[Q](mut p: Pacer[Q], now_ns: u64) -> Next[Q] {
         if sent >= c.packets && now_ns >= first_ns && now_ns - first_ns >= c.min_ns {
             p.cluster = None
         } else {
+            let wide: u64 = int.widen(c.size)
             p.cluster = Some(Active(id: c.id, rate: c.rate, packets: c.packets, min_ns: c.min_ns,
-                sent: sent, first_ns: first_ns, size: c.size))
+                sent: sent, first_ns: first_ns, size: c.size, octets: if c.sent == 0 {
+                wide
+            } else {
+                c.octets + wide
+            }))
         }
         charge(mut p, c.size, r)
         return Probe(c.id, int.narrow(c.size - p.header))
