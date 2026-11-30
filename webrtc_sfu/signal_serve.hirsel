@@ -315,6 +315,7 @@ fn room_stop_reason(e: runner.room_client.RoomError) -> Option[String] {
         Unbound => Some("Unbound"),
         CallerChanged => Some("CallerChanged"),
         SubjectTooLong(_, _) => Some("SubjectTooLong"),
+        Underfunded(_) => Some("Underfunded"),
         Connect(Protocol(4403u16)) => Some("ConnectDenied"),
         Connect(Http(403u16)) => Some("ConnectDenied"),
         Connect(Configuration) => Some("Connect(Configuration)"),
@@ -331,7 +332,10 @@ fn room_stop_reason(e: runner.room_client.RoomError) -> Option[String] {
     }
 }
 
-fn report_room_stop(out: Stdout, room: peer.RoomId, reason: String) waits {
+fn report_room_stop(sink: Option[Stdout], room: peer.RoomId, reason: String) waits {
+    let Some(out) = sink else {
+        return
+    }
     let peer.RoomId(id) = room
     let mut line = string.from("sfu room stopped: ")
     string.push(mut line, reason)
@@ -347,8 +351,17 @@ fn report_room_stop(out: Stdout, room: peer.RoomId, reason: String) waits {
 fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
     let ClientStart(room: room, dial: take dial, entries: take entries, ready: take ready,
         outs: take outs, clock: clock, timing: timing, room_log: room_log, until: until) = take s
-    let mut member: runner.room_client.Membership[List[Bytes], M] = runner.room_client.membership(
-        take dial)
+    let made: Result[runner.room_client.Membership[List[Bytes], M], runner.room_client.RoomError] =
+        runner.room_client.membership(take dial)
+    let mut member = match take made {
+        Ok(take joined) => take joined,
+        Error(e) => {
+            if let Some(reason) = room_stop_reason(e) {
+                report_room_stop(room_log, room, reason)
+            }
+            return
+        },
+    }
     let mut down = true
     let mut retry_at = 0u64
     let mut retry_ns = timing.rejoin_initial_ns
@@ -405,9 +418,7 @@ fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
             }
         }
         if let Some(reason) = stop {
-            if let Some(out) = room_log {
-                report_room_stop(out, room, reason)
-            }
+            report_room_stop(room_log, room, reason)
             break
         }
         while let Ok(o) = channel.try_receive(outs) {

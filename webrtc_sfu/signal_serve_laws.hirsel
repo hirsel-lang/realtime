@@ -33,9 +33,10 @@ fn sfu_place(c: Clock, random: Random, tasks: Tasks, net: Net) -> runner.PlaceCo
 fn sfu_dial(tasks: Tasks, net: Net, c: Clock, random: Random, address: Addr) ->
     runner.room_client.Dial {
     let keys = result.unwrap(runner.fixture.entry_keys(code.describe(sfu_room)))
-    runner.room_client.Dial(tasks, net, address, clock: c, random, keys, credential: Anonymous,
-        socket: std.wsock.defaults(std.http_origin.native_origin()), entry: 0u32, arg: list.new(),
-        within_ms: 5000u64, idle_ms: 3000u64)
+    runner.room_client.Dial(tasks, budget: runner.client.worker_cost(SocketWorkers), net, address,
+        clock: c, random, keys, credential: Anonymous, socket: std.wsock.defaults(
+        std.http_origin.native_origin()), entry: 0u32, arg: list.new(), within_ms: 5000u64,
+        idle_ms: 3000u64)
 }
 
 type Browser: send {
@@ -284,7 +285,8 @@ fn oversized_room_subject(c: Clock, random: Random, tasks: Tasks, net: Net) -> R
     let running = runner.fixture.start(take setting, 5000u64) ?=> |_| 10u64
     let address = option.unwrap(runner.fixture.status(running).addr)
     let (to, attempts): (Sender[()], Receiver[()]) = channel.new(2u64)
-    let (handle, credential_task) = runner.credential.source(tasks, take to, count_room_hello)
+    let (handle, credential_task) = runner.credential.source(tasks, runner.client.worker_cost(
+        CredentialSource), take to, count_room_hello) ?=> |_| 12u64
     let mut dial = sfu_dial(tasks, net, c, random, address)
     dial.credential = runner.credential.shared(handle)
     drop(take handle)
