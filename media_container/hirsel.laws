@@ -5,11 +5,11 @@ hirsel.ai/media_container@1/tests/media_container_corrupt_box_size src=b88285883
 hirsel.ai/media_container@1/tests/media_container_hostile_inputs src=aea37279231085fd sig=ee7672b1fee95e4c run=acdd7fe37d41c86f bug=409b474f29447880 oracle=204acad0f4700f3d rows=pending
 hirsel.ai/media_container@1/tests/media_container_invalid_vint src=b47de0512ea096b5 sig=b11c8525b8ed4f2c run=acdd7fe37d41c86f bug=e4bc355e178a8087 oracle=ce97bdb715e0424b rows=pending
 hirsel.ai/media_container@1/tests/media_container_probe_limits src=f1e124f1337cf261 sig=1dc8af45c197f271 run=acdd7fe37d41c86f bug=bf2b850a7a430090 oracle=9c0ce4e4820e6009 rows=pending
-hirsel.ai/media_container@1/tests/mp4_reference src=383668506cceec33 sig=e5dc6a5f6691fe26 run=acdd7fe37d41c86f bug=1a732253f0d237f9 oracle=b40d52f9191927bc rows=pending
+hirsel.ai/media_container@1/tests/mp4_reference src=383668506cceec33 sig=fd4b938d3467b283 run=acdd7fe37d41c86f bug=1a732253f0d237f9 oracle=b40d52f9191927bc rows=pending
 hirsel.ai/media_container@1/tests/ogg_opus_reference src=e4572fbff97e445b sig=a159513cae6716c6 run=acdd7fe37d41c86f bug=415f8297895782c1 oracle=716febb4034de0ce rows=pending
 hirsel.ai/media_container@1/tests/relocate_vod_and_segment_index src=031fbd1d48f25f18 sig=2a685adbd44d3edc run=acdd7fe37d41c86f bug=0530b3a80303e6ca oracle=cdfe91416364399e rows=pending
 hirsel.ai/media_container@1/tests/sparse_vod_sample_tables src=c81781096d91b539 sig=fb8874cb6c709efc run=acdd7fe37d41c86f bug=697898387531a25b oracle=8a2531a56a9946c3 rows=pending
 hirsel.ai/media_container@1/tests/tkhd_display_rotation src=e17c9d8c943fe9a3 sig=f9e58eae7aded323 run=acdd7fe37d41c86f bug=cf96d6cfc348ea49 oracle=830e5c25af7e2601 rows=pending
 hirsel.ai/media_container@1/tests/vod_presentation_duration_uses_track_clock src=c522702fe7aeb52c sig=88b4c8eeb9489b90 run=acdd7fe37d41c86f bug=ae7eaca6c33a753c oracle=29fa1fb63af4880c rows=pending
-hirsel.ai/media_container@1/tests/webm_reference src=122fec87683e5101 sig=3539a962e938b7b7 run=acdd7fe37d41c86f bug=d9f52971a6032d8a oracle=363b61e86a1b3022 rows=pending
+hirsel.ai/media_container@1/tests/webm_reference src=122fec87683e5101 sig=84fd261a22f60b5a run=acdd7fe37d41c86f bug=d9f52971a6032d8a oracle=363b61e86a1b3022 rows=pending
 hirsel.ai/media_container@1/tests/write_vod_sample_tables src=bda55d5f2dd18c79 sig=a39b8f22b2dc1972 run=acdd7fe37d41c86f bug=372fb53c067ac6a4 oracle=e9ac9b3bc2e897a9 rows=pending

@@ -44,11 +44,11 @@ hirsel.ai/rtp@1/laws/twcc_chunks src=2e134a74642fca52 sig=1c1c6a9c6d361f39 run=c
 hirsel.ai/rtp@1/laws/twcc_report_bytes src=83637654030c9c71 sig=e8428d4e99551a3f run=c2c0c6612d4cbb79 bug=7ad8cd5ac94e9d69 oracle=31c9563c2e41242b rows=pending
 hirsel.ai/rtp@1/laws/video_extension_values src=bc036c15769fff69 sig=ef56c97790863656 run=c2c0c6612d4cbb79 bug=60745600416b7623 oracle=f4ed2b24664a8f83 rows=pending
 hirsel.ai/rtp@1/laws/zero_rate_holds_video src=719f2a54e156b19f sig=bef4c14513949cf1 run=c2c0c6612d4cbb79 bug=763f49ee899fcb5d oracle=b088f5feeffb16d4 rows=pending
-hirsel.ai/rtp@1/net/congestion_backoff src=4f55dfb42d124b32 sig=e610949ca2ba44aa run=c7b2a52baff70a63 bug=df3fe147860eaa9f oracle=f81128d7e2680dad rows=pending
+hirsel.ai/rtp@1/net/congestion_backoff src=4f55dfb42d124b32 sig=98c1fa1e7afa774e run=c7b2a52baff70a63 bug=df3fe147860eaa9f oracle=f81128d7e2680dad rows=pending
 hirsel.ai/rtp@1/net/duplicate_loss_twcc_feedback_is_inert src=89c25f0bd3d9f91a sig=b5245f003b6ccd15 run=c2c0c6612d4cbb79 bug=08ee6eff94e2f03a oracle=6f2eb585f1cd41e6 rows=pending
 hirsel.ai/rtp@1/net/duplicate_recovery_twcc_feedback_is_inert src=faed588f68f534b1 sig=b5245f003b6ccd15 run=c2c0c6612d4cbb79 bug=0df686630d1767d3 oracle=869b0a7e872325b9 rows=pending
 hirsel.ai/rtp@1/net/empty_first_twcc_feedback_is_inert src=b7ef17dc2cc0ede7 sig=b5245f003b6ccd15 run=c2c0c6612d4cbb79 bug=ccf85d00bb7918a5 oracle=078fbb643268409a rows=pending
 hirsel.ai/rtp@1/net/expired_twcc_feedback_is_inert src=e1f392e6827697b5 sig=b5245f003b6ccd15 run=c2c0c6612d4cbb79 bug=999fcce0aa7816f1 oracle=bf3256928c762460 rows=pending
-hirsel.ai/rtp@1/net/inherent_loss_does_not_collapse src=ab0ecd387e15a007 sig=bb0c9e9eedcd0856 run=c7b2a52baff70a63 bug=00216c77c2454291 oracle=792f976da61fc557 rows=pending
+hirsel.ai/rtp@1/net/inherent_loss_does_not_collapse src=ab0ecd387e15a007 sig=868cc1b96d519f50 run=c7b2a52baff70a63 bug=00216c77c2454291 oracle=792f976da61fc557 rows=pending
 hirsel.ai/rtp@1/net/nack_recovery_under_loss src=2c53e0dc0db22ee1 sig=47834ee4d8735755 run=c7b2a52baff70a63 bug=3f81871bad776d65 oracle=b9967398ff74d81c rows=pending
-hirsel.ai/rtp@1/net/policer_converges_to_policed_rate src=9ff205ad4eb469a6 sig=6c11da47b30efb9e run=c7b2a52baff70a63 bug=49b4ae918a4f979b oracle=6a752119d7b325c5 rows=pending
+hirsel.ai/rtp@1/net/policer_converges_to_policed_rate src=9ff205ad4eb469a6 sig=64b7bed5e3358d5e run=c7b2a52baff70a63 bug=49b4ae918a4f979b oracle=6a752119d7b325c5 rows=pending

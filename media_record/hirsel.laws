@@ -1,7 +1,7 @@
 hirsel.laws 1
-hirsel.ai/media_record@1/laws/audio_and_video_line_up_by_sender_reports src=a1ce740312409c92 sig=ee5d704d95a6adcb run=1ddd99282e86b5b8 bug=1faa569417200600 oracle=df1ded64d4838b5c rows=pending
-hirsel.ai/media_record@1/laws/late_recorder_discards_frames_from_the_previous_target src=b26b1dce3d0d5202 sig=b9cbf6d55446bd67 run=1ddd99282e86b5b8 bug=a877c1625a05f36a oracle=1561a2bd12567aa2 rows=pending
-hirsel.ai/media_record@1/laws/loss_asks_a_key_frame_and_skips_to_it src=0aac53dab57d7619 sig=ee5d704d95a6adcb run=1ddd99282e86b5b8 bug=37f2d7c27b3dd300 oracle=881698d2c0ce3a6c rows=pending
-hirsel.ai/media_record@1/laws/recording_keeps_every_frame_on_the_sender_clock src=28b9ffe2f2a7212d sig=e263133402e39887 run=1ddd99282e86b5b8 bug=d317a0bc920be6e3 oracle=9a4e55e2332f6941 rows=pending
-hirsel.ai/media_record@1/laws/revoke_fences_buffered_media src=56444b1ebbb9c677 sig=ee5d704d95a6adcb run=1ddd99282e86b5b8 bug=d5f037013dcc8f93 oracle=254ad75c93bd772e rows=pending
-hirsel.ai/media_record@1/laws/suspend_drops_buffered_media src=a8236dfd8e4b927b sig=d9fc18a524660914 run=1ddd99282e86b5b8 bug=12e1d495be2768da oracle=7d7f63573ba24ebc rows=pending
+hirsel.ai/media_record@1/laws/audio_and_video_line_up_by_sender_reports src=a1ce740312409c92 sig=f4018bcb238b19bb run=1ddd99282e86b5b8 bug=1faa569417200600 oracle=df1ded64d4838b5c rows=pending
+hirsel.ai/media_record@1/laws/late_recorder_discards_frames_from_the_previous_target src=b26b1dce3d0d5202 sig=10a8d729230ec8df run=1ddd99282e86b5b8 bug=a877c1625a05f36a oracle=1561a2bd12567aa2 rows=pending
+hirsel.ai/media_record@1/laws/loss_asks_a_key_frame_and_skips_to_it src=0aac53dab57d7619 sig=7283fe14fb39381d run=1ddd99282e86b5b8 bug=37f2d7c27b3dd300 oracle=881698d2c0ce3a6c rows=pending
+hirsel.ai/media_record@1/laws/recording_keeps_every_frame_on_the_sender_clock src=28b9ffe2f2a7212d sig=22159c2e1019046b run=1ddd99282e86b5b8 bug=d317a0bc920be6e3 oracle=9a4e55e2332f6941 rows=pending
+hirsel.ai/media_record@1/laws/revoke_fences_buffered_media src=56444b1ebbb9c677 sig=f4018bcb238b19bb run=1ddd99282e86b5b8 bug=d5f037013dcc8f93 oracle=254ad75c93bd772e rows=pending
+hirsel.ai/media_record@1/laws/suspend_drops_buffered_media src=a8236dfd8e4b927b sig=f8521b6d74a219ee run=1ddd99282e86b5b8 bug=12e1d495be2768da oracle=7d7f63573ba24ebc rows=pending
