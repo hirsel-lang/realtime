@@ -434,14 +434,9 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
 }
 
 fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
-    let deleted = match signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
-        Ok(k) => k,
-        Error(e) => {
-            report_error(s.out, e)
-            return
-        },
+    if let Error(e) = signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
+        report_error(s.out, e)
     }
-    say_number(s.out, "revoked", deleted)
 }
 
 // The SFU opens these fixed media ports after TURN has reserved its allocation sockets.
