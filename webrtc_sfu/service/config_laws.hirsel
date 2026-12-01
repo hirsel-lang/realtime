@@ -1,9 +1,10 @@
 // A free loopback port the OS picks, lowered so `base + 5` stays a port: the law's
 // TURN, media and relay ports are `base` through `base + 5`.
+// The probe is a wildcard TCP listener because the TURN TCP listener takes `base` on 0.0.0.0.
 fn free_base(parent: Net) -> Result[u16, String] waits {
-    let probe = Addr(ip: V4(127, 0, 0, 1), port: 0)
-    let (take _probe, at) = host.udp_bind(parent, probe, UdpOptions(slots: 1,
-        slot_bytes: 2048)) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, probe)
+    let probe = Addr(ip: V4(0, 0, 0, 0), port: 0)
+    let (take _probe, at) = host.listen(parent, probe, 1) ?=> |e| webrtc_sfu.signal.net_error(e,
+        Listen, probe)
     if at.port > 65530u16 {
         return Ok(at.port - 8u16)
     }
@@ -81,14 +82,14 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     let Error(Denied) = host.udp_bind(n, beyond, options) else {
         return Error("the SFU retained a UDP port beyond the relay span")
     }
+    let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: base)
+    let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| webrtc_sfu.signal.net_error(
+        e, Listen, turn_tcp)
     let room = Addr(ip: V4(127, 0, 0, 1), port: listen)
     let (take _room_listener, _) = host.listen(n, room, 1) ?=> |e| webrtc_sfu.signal.net_error(e,
         Listen, room)
     let take _client = host.connect(n, room, Never) ?=> |e| webrtc_sfu.signal.net_error(e, Connect,
         room)
-    let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: base)
-    let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| webrtc_sfu.signal.net_error(
-        e, Listen, turn_tcp)
     s.media = Addr(ip: V4(0, 0, 0, 0), port: base + 5u16)
     s.media_advertise = Some(V4(127, 0, 0, 1))
     s.units = 1
