@@ -1,9 +1,31 @@
+// A free loopback port the OS picks, lowered so `base + 5` stays a port: the law's
+// TURN, media and relay ports are `base` through `base + 5`.
+fn free_base(parent: Net) -> Result[u16, String] waits {
+    let probe = Addr(ip: V4(127, 0, 0, 1), port: 0)
+    let (take _probe, at) = host.udp_bind(parent, probe, UdpOptions(slots: 1,
+        slot_bytes: 2048)) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, probe)
+    if at.port > 65530u16 {
+        return Ok(at.port - 8u16)
+    }
+    Ok(at.port)
+}
+
+// The room listener's port, picked by the OS.
+fn free_listen(parent: Net) -> Result[u16, String] waits {
+    let probe = Addr(ip: V4(127, 0, 0, 1), port: 0)
+    let (take _probe, at) = host.listen(parent, probe, 1) ?=> |e| webrtc_sfu.signal.net_error(e,
+        Listen, probe)
+    Ok(at.port)
+}
+
 @test
 fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(), String] waits {
+    let base = free_base(parent)?
+    let listen = free_listen(parent)?
     let mut s = defaults()
-    s.listen = Addr(ip: V4(127, 0, 0, 1), port: 45130)
-    s.media = Addr(ip: V4(127, 0, 0, 1), port: 45137)
-    s.turn = Addr(ip: V4(127, 0, 0, 1), port: 45136)
+    s.listen = Addr(ip: V4(127, 0, 0, 1), port: listen)
+    s.media = Addr(ip: V4(127, 0, 0, 1), port: base + 1u16)
+    s.turn = Addr(ip: V4(127, 0, 0, 1), port: base)
     s.turn_tcp_ip = Some(V4(0, 0, 0, 0))
     s.rooms = 1
     s.participants = 2
@@ -13,9 +35,9 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     let c = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
     let n = webrtc_sfu.signal.narrow(c.endpoints, parent)?
     let options = UdpOptions(slots: 1, slot_bytes: 2048)
-    let media_a = Addr(ip: V4(127, 0, 0, 1), port: 45137)
-    let media_b = Addr(ip: V4(127, 0, 0, 1), port: 45138)
-    let alternate = Addr(ip: V4(127, 0, 0, 2), port: 45137)
+    let media_a = Addr(ip: V4(127, 0, 0, 1), port: base + 1u16)
+    let media_b = Addr(ip: V4(127, 0, 0, 1), port: base + 2u16)
+    let alternate = Addr(ip: V4(127, 0, 0, 2), port: base + 1u16)
     let (take send_socket, _) = host.udp_bind(n, media_a,
         options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, media_a)
     let (take recv_socket, _) = host.udp_bind(n, media_b,
@@ -23,8 +45,9 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     match host.udp_bind(n, alternate, options) {
         Ok(take _unexpected) => return Error("the SFU could bind media on an unconfigured address"),
         Error(Denied) => {
-            if webrtc_sfu.signal.net_error(Denied, UdpBind, alternate) !=
-                "Denied: UdpBind IPv4 127.0.0.2 port 45137" {
+            let mut expected = "Denied: UdpBind IPv4 127.0.0.2 port "
+            string.push_uint(mut expected, int.widen(base + 1u16), 10, 0, '0')
+            if webrtc_sfu.signal.net_error(Denied, UdpBind, alternate) != expected {
                 return Error("the denial omitted the unconfigured media rule")
             }
         },
@@ -46,32 +69,32 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     if data != b"a" {
         return Error("the local media peer received different bytes")
     }
-    let turn_udp = Addr(ip: V4(127, 0, 0, 1), port: 45136)
+    let turn_udp = Addr(ip: V4(127, 0, 0, 1), port: base)
     let (take _turn_udp, _) = host.udp_bind(n, turn_udp,
         options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, turn_udp)
-    for port in 45139u16 .. 45141u16 {
+    for port in base + 3u16 .. base + 5u16 {
         let relay = Addr(ip: V4(127, 0, 0, 1), port)
         let (take _relay, _) = host.udp_bind(n, relay, options) ?=> |e| webrtc_sfu.signal.net_error(
             e, UdpBind, relay)
     }
-    let beyond = Addr(ip: V4(127, 0, 0, 1), port: 45141)
+    let beyond = Addr(ip: V4(127, 0, 0, 1), port: base + 5u16)
     let Error(Denied) = host.udp_bind(n, beyond, options) else {
         return Error("the SFU retained a UDP port beyond the relay span")
     }
-    let room = Addr(ip: V4(127, 0, 0, 1), port: 45130)
+    let room = Addr(ip: V4(127, 0, 0, 1), port: listen)
     let (take _room_listener, _) = host.listen(n, room, 1) ?=> |e| webrtc_sfu.signal.net_error(e,
         Listen, room)
     let take _client = host.connect(n, room, Never) ?=> |e| webrtc_sfu.signal.net_error(e, Connect,
         room)
-    let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: 45136)
+    let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: base)
     let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| webrtc_sfu.signal.net_error(
         e, Listen, turn_tcp)
-    s.media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
+    s.media = Addr(ip: V4(0, 0, 0, 0), port: base + 5u16)
     s.media_advertise = Some(V4(127, 0, 0, 1))
     s.units = 1
     let wildcard = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
     let wildcard_net = webrtc_sfu.signal.narrow(wildcard.endpoints, parent)?
-    let wildcard_media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
+    let wildcard_media = Addr(ip: V4(0, 0, 0, 0), port: base + 5u16)
     let (take _wildcard, _) = host.udp_bind(wildcard_net, wildcard_media,
         options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, wildcard_media)
     s.listen.port = 0

@@ -6,7 +6,7 @@ LossBasedBweV2 in f64. This script clones str0m at that commit into /tmp
 crates/proto/src/bandwidth.rs, test modules removed and log macros shimmed,
 runs the phases below and prints the three tables. Needs git and cargo.
 
-    python3 core/programs/rtp/vectors/loss_vector.py
+    python3 rtp/vectors/loss_vector.py
 """
 
 import subprocess

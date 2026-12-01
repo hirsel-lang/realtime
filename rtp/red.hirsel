@@ -166,7 +166,11 @@ fn past(r: Ring, index: u64, ts: u32, back: u64, since: u64) -> Option[u64] noal
 /// is short, and nothing is appended.
 pub fn write(mut out: Bytes, pt: u8, r: Ring, index: u64, ts: u32, pkt: Bytes, from: u64, len: u64,
     most: u8, since: u64) -> Result[(), WriteError] noalloc {
-    let d: u64 = int.widen(if most < MAX_DISTANCE { most } else { MAX_DISTANCE })
+    let d: u64 = int.widen(if most < MAX_DISTANCE {
+        most
+    } else {
+        MAX_DISTANCE
+    })
     let mut size = 1 + len
     let mut back = d
     while back > 0 {

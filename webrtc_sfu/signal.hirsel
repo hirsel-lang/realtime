@@ -200,11 +200,12 @@ pub fn adapter[M: codec](room: peer.RoomId, limits: router.RoomLimits, take embe
     Adapter[M] {
     let mut jobs: List[Job] = list.new()
     list.push(mut jobs, Job(change: Open(room: room, limits: limits), after: Opening))
-    Adapter(room: room, limits: limits, offer_max: OFFER_MAX, embed: take embed, you: None, former: list.new(),
-        incarnation: None, applied: 0, seats: list.new(), epoch: 0, pubs: list.new(), bridge: None,
-        bridge_serial: 0, bridge_events: list.new(), signaling: Live, calling: None,
-        jobs: take jobs, fencing: list.new(), gone: list.new(), builds: list.new(), relaying: None,
-        unix_s: 0, revokes: list.new(), life: Serving, opening: None, refused: false)
+    Adapter(room: room, limits: limits, offer_max: OFFER_MAX, embed: take embed, you: None,
+        former: list.new(), incarnation: None, applied: 0, seats: list.new(), epoch: 0,
+        pubs: list.new(), bridge: None, bridge_serial: 0, bridge_events: list.new(),
+        signaling: Live, calling: None, jobs: take jobs, fencing: list.new(), gone: list.new(),
+        builds: list.new(), relaying: None, unix_s: 0, revokes: list.new(), life: Serving,
+        opening: None, refused: false)
 }
 
 /// Bind the session profile's `sdp_limit`: a longer offer is refused with code 11

@@ -417,8 +417,8 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     }
     let Pool(tasks: tasks, net: net, clock: clock, random: random, endpoints: endpoints,
         policy: policy, session: session, limits: limits, timing: timing, queues: queues,
-        orders: take orders, reports: take reports, until: until,
-        relay: take linked, bridge: take bridge_link, cascade: _) = take p
+        orders: take orders, reports: take reports, until: until, relay: take linked,
+        bridge: take bridge_link, cascade: _) = take p
     let message: Option[M] = None
     let client = client_reservation(limits.funding, message)?
     let n = limits.units

@@ -132,15 +132,16 @@ fn place_config(n: Net, web: Dir, c: Clock, random: Random, tasks: Tasks, listen
     session.site = Some(std.wsock.Site(dir: web, find: asset, sdk: false))
     let minting = runner.Mint(seed: Door(random: random), mint: knock, mint_bytes: 4096u64,
         mint_steps: runner.DEFAULT_STEPS)
+    let grants: runner.Grants[Knock, (), Door] = runner.Grants(attempt: None, call: None,
+        claim: None, bind: Some(take minting))
     let mut place = runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
         sizes: store.default_settings(), selection: Current(0u64), place: code.describe(room),
         n_place: 1048576u64, schema: code.describe(schema), session: session, max_sessions: owners,
         proxies: list.new(), publisher_bytes: Some(4194304u64), listen: Tcp(listen), net: n,
         tasks: tasks, clock: c, random: random, stop: runner.Stop(lag_ms: 1u64, grace_ms: 1000u64),
         wire: Some(runner.wire(code.describe(bind_caller), 4096u64, 65536u64)), grants: Some(
-        runner.Grants(attempt: None, call: None, claim: None, bind: Some(take minting))),
-        triggers: None, idle: None, http: None, members: Some(runner.local_members(store.Caller(
-        issuer: SERVICE_ISSUER, subject: list.new()), take seats)))
+        take grants), triggers: None, idle: None, http: None, members: Some(runner.local_members(
+        store.Caller(issuer: SERVICE_ISSUER, subject: list.new()), take seats)))
     // config.plan refused an owner count above the Wire limit, and the argument bound is
     // ROOM_ARG_BYTES, so the relay is always sized.
     place.session.n_relay = option.unwrap(runner.room_relay_bytes(place, rooms,
@@ -312,9 +313,9 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
     let pool = webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: media_endpoints,
         policy: webrtc_sfu.sdp.default_policy(), session: c.session, limits: c.pool,
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
-        reports: take reports, until: until, relay: Some(
-        webrtc_sfu.signal.RelayLink(allocations: take allocations, master: take signal_master,
-        plan: take plan, revokes: take revoke_to)), bridge: None, cascade: None)
+        reports: take reports, until: until, relay: Some(webrtc_sfu.signal.RelayLink(
+        allocations: take allocations, master: take signal_master, plan: take plan,
+        revokes: take revoke_to)), bridge: None, cascade: None)
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
         Error(Bind(e, addr)) => say(out, webrtc_sfu.signal.net_error(e, UdpBind, addr)),

@@ -61,8 +61,8 @@ fn sender_report(mut r: router.Router, now: u64, mut p: Client, ssrc: u32, ntp: 
     mut out: peer.Outbox) {
     let mut b: Bytes = list.with_capacity(1500)
     let empty: List[rtp.rtcp.Block] = list.new()
-    let _ = result.unwrap(rtp.rtcp.write_sr(mut b, rtp.rtcp.SenderInfo(ssrc: ssrc, ntp: ntp, rtp: at,
-        packets: 1, octets: 1), view empty))
+    let _ = result.unwrap(rtp.rtcp.write_sr(mut b, rtp.rtcp.SenderInfo(ssrc: ssrc, ntp: ntp,
+        rtp: at, packets: 1, octets: 1), view empty))
     let _ = result.unwrap(rtp.rtcp.write_cname(mut b, ssrc, b"browser"))
     feed(mut r, now, p.who, p.at, sealed_rtcp(mut p.cs, take b), mut out)
 }

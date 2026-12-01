@@ -321,8 +321,8 @@ fn huffman_round_trip_and_vectors() -> Result[(), ()] {
     huffman_refused(hex(b"18"))
     // A decode that would pass its limit stops there.
     let mut short: Bytes = list.new()
-    if let Error(TooLong) = field_coding.huffman_decode(hex(b"f1e3c2e5f23a6ba0ab90f4ff"), 0, 12,
-        14, mut short) {} else {
+    if let Error(TooLong) = field_coding.huffman_decode(hex(b"f1e3c2e5f23a6ba0ab90f4ff"), 0, 12, 14,
+        mut short) {} else {
         fail("a Huffman decode ran past its limit")
     }
     same(list.len(short), 14, "the decode stopped at its limit")

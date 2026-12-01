@@ -484,8 +484,8 @@ pub fn write_sr(mut out: Bytes, info: SenderInfo, blocks: View[List[Block]]) -> 
     write_reports(mut out, Some(info), info.ssrc, blocks)
 }
 
-pub fn write_rr(mut out: Bytes, ssrc: u32, blocks: View[List[Block]]) -> Result[(), WriteError]
-    noalloc {
+pub fn write_rr(mut out: Bytes, ssrc: u32, blocks: View[List[Block]]) -> Result[(),
+    WriteError] noalloc {
     write_reports(mut out, None, ssrc, blocks)
 }
 
@@ -544,8 +544,8 @@ pub fn write_pli(mut out: Bytes, sender: u32, media: u32) -> Result[(), WriteErr
     Ok(())
 }
 
-pub fn write_fir(mut out: Bytes, sender: u32, target: u32, seq: u8) -> Result[(), WriteError]
-    noalloc {
+pub fn write_fir(mut out: Bytes, sender: u32, target: u32, seq: u8) -> Result[(),
+    WriteError] noalloc {
     let at = claim(mut out, 20)?
     put_head(mut out, at, 4, PSFB, 20)
     list.set_word_be(mut out, at + 4, sender)

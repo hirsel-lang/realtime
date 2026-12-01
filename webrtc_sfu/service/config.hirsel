@@ -167,8 +167,19 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
     let Some(last) = int.checked_add(s.media.port, s.units - 1u16) else {
         return Error(MediaPorts)
     }
-    let media_ip = s.media.ip
-    if let V6(_, _, _, _, _, _, _, _) = media_ip {
+    let media = webrtc_sfu.signal.Endpoint(bind: s.media, advertise: s.media_advertise)
+    let turn = webrtc_sfu.signal.Endpoint(bind: s.turn, advertise: s.turn_advertise)
+    let (Some(media_at), Some(_)) = (webrtc_sfu.signal.advertised(media, s.media.port),
+        webrtc_sfu.signal.advertised(turn, s.turn.port)) else {
+        return Error(AdvertisedAddress)
+    }
+    if s.turn.port == 0 {
+        return Error(TurnPort)
+    }
+    if s.media.port == 0 {
+        return Error(MediaPorts)
+    }
+    let (V4(..), V4(..)) = (s.media.ip, media_at.ip) else {
         return Error(MediaAddress)
     }
     let mut repair = webrtc_sfu.peer.DEFAULT_REPAIR
@@ -194,8 +205,8 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         relay_sockets))?
     let endpoints = webrtc_sfu.signal.Endpoints(listen: s.listen, media, media_hi: last, turn,
         turn_hi, turn_tcp_ip: tcp_ip)
-    Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, limits,
-        session, pool: pool_limits, queues, relay_sockets))
+    Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, limits, session,
+        pool: pool_limits, queues, relay_sockets))
 }
 
 fn relay_end(turn: Addr, media: Addr, media_hi: u16, count: u64) -> Result[u16, ConfigError] {

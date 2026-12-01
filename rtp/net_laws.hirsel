@@ -471,7 +471,8 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     let w = numbered(m, number)
                     let mut out: Bytes = list.with_capacity(PACKET)
                     result.unwrap(header.write(mut out, header.Fields(marker: false, pt: 96,
-                        seq: int.truncate(index), ts: int.truncate(index * 3000), ssrc: MEDIA_SSRC), view w))
+                        seq: int.truncate(index), ts: int.truncate(index * 3000), ssrc: MEDIA_SSRC),
+                        view w))
                     list.fill(mut out, PACKET - list.len(out), 0u8)
                     send_one(mut socket, to, out)
                 },
@@ -482,8 +483,8 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     sent += 1
                     let w = numbered(m, number)
                     let mut out: Bytes = list.with_capacity(size)
-                    let _ = result.unwrap(rtx.write_probe(mut out, header.Fields(marker: false, pt: 97,
-                        seq: rtx_seq, ts: 0, ssrc: RTX_SSRC), view w, pad))
+                    let _ = result.unwrap(rtx.write_probe(mut out, header.Fields(marker: false,
+                        pt: 97, seq: rtx_seq, ts: 0, ssrc: RTX_SSRC), view w, pad))
                     rtx_seq += 1
                     send_one(mut socket, to, out)
                 },
@@ -504,7 +505,8 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     let mut cursor = 0u64
                     while let Some(fb) = result.unwrap(rtcp.next(pkt, mut cursor)) {
                         if let Twcc(_, _) = fb.item {
-                            let _ = result.unwrap(twcc.on_feedback(mut log, mut acked, pkt, fb, slots))
+                            let _ = result.unwrap(twcc.on_feedback(mut log, mut acked, pkt, fb,
+                                slots))
                             result.unwrap(bwe.on_acked(mut b, view acked, at, None))
                             list.clear(mut acked)
                             pacer.set_rate(mut p, bwe.target(b), 0)

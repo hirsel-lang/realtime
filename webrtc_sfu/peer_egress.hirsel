@@ -757,7 +757,8 @@ pub fn live_tracks(p: PeerSession) -> u64 {
 pub fn unpace(mut p: PeerSession, track: u16) {
     list.clear(mut p.unpaced)
     // Both the queue and the reserved output have pacer_packets slots.
-    drop(result.unwrap(rtp.pacer.remove(mut p.pacer, mut p.unpaced, int.widen(track), p.limits.pacer_packets)))
+    drop(result.unwrap(rtp.pacer.remove(mut p.pacer, mut p.unpaced, int.widen(track),
+        p.limits.pacer_packets)))
     for i in 0u64 .. list.len(p.unpaced) {
         let slot = p.unpaced[i].slot
         list.push(mut p.free, slot)

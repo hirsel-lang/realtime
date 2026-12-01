@@ -1,6 +1,6 @@
 // N1 browser_room (webrtc.md): real Chromium and Firefox against the SFU deployment.
 //
-//   node core/programs/webrtc_sfu/service/n1.mjs --sfu <work>/sfu --web <work>/web [--case NAME]...
+//   node webrtc_sfu/service/n1.mjs --sfu <work>/sfu --web <work>/web [--case NAME]...
 //
 // Each scenario starts its own service (`run.py --build-only` builds it), opens pages with fake
 // devices, and judges by getStats (inbound bytes and frames, the selected pair's candidate

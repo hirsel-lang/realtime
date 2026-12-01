@@ -1,4 +1,4 @@
-// The P-256 test identity of core/programs/quic (authentication_vectors.hirsel), copied: the
+// The P-256 test identity of quic (authentication_vectors.hirsel), copied: the
 // certificate and its SHA-256 pin, made with Python cryptography (OpenSSL) and hashlib.
 fn cert_old() -> Bytes {
     hex_bytes(

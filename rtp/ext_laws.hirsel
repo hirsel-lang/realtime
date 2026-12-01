@@ -109,7 +109,8 @@ fn video_extension_values() -> Result[(), ()] {
     result.unwrap(ext.put_playout_delay(mut w, m, 10, 100))
     result.unwrap(ext.put_abs_capture_time(mut w, m, 0x0123456789abcdef, Some(-6442450944)))
     let mut out: Bytes = list.with_capacity(64)
-    result.unwrap(header.write(mut out, header.Fields(marker: false, pt: 0, seq: 0, ts: 0, ssrc: 0), view w))
+    result.unwrap(header.write(mut out, header.Fields(marker: false, pt: 0, seq: 0, ts: 0, ssrc: 0),
+        view w))
     if out != pkt {
         fail("CVO, playout delay and abs-capture-time egress bytes")
     }
