@@ -20,6 +20,6 @@ loopback_udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'
     --grant Random --grant Clock --grant Stdout --grant "Net=$loopback_udp"
 mkdir -p "$RUNNER_TEMP/web"
 "$HIRSEL" build webrtc_sfu/service --frozen --target "$target" -o "$RUNNER_TEMP/webrtc_sfu-service" \
-    --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random --grant Stdout \
+    --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random --grant Telemetry --grant Stdout \
     --grant "Net=Listen 127.0.0.1/32 0-65535;$loopback_udp;Connect 127.0.0.1/32 1-65535"
 exit "$status"
