@@ -3,10 +3,9 @@
 // and answers the service's re-offers. Signals travel as `signal.Signal` room messages
 // (RTC-8). `window.n1` is what the N1 harness drives; the buttons drive the same calls.
 // Written by `hirsel sdk ts` (the client SDK and this place's bindings); run.py points esbuild there.
-import {Client} from 'generated/client.js';
-import {BrowserStorage} from 'generated/browser.js';
+import {Client} from 'generated/client/live.js';
+import {BrowserStorage} from 'generated/client/durable-browser.js';
 import {bind, identity, kind, want} from 'generated/entries.js';
-import {Frame} from 'generated/frame.js';
 
 type Signal = any;
 const enc = new TextEncoder();
@@ -219,7 +218,7 @@ async function start(o: Start) {
   const url = new URL('/hirsel', location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const client = await Client.open({
-    url: url.href, frame: Frame, wants: want, kinds: kind, identity, storage: new BrowserStorage(`n1-${crypto.randomUUID()}`),
+    url: url.href, crashDurable: true, wants: want, kinds: kind, identity, storage: new BrowserStorage(`n1-${crypto.randomUUID()}`),
   });
   client.observeState(state => note(`state ${state}`));
   await client.whenReady();
@@ -229,7 +228,11 @@ async function start(o: Start) {
   room = api.room.main.admit(roomNumber, {
     onMessage: (from: number, message: Signal, direct: boolean) => { void onSignal(from, message, direct); },
     onPeers: () => wake(),
-    onEnd: (reason: unknown) => note(`room ended ${JSON.stringify(reason, (_, v) => typeof v === 'bigint' ? String(v) : v)}`),
+  });
+  client.observe(unit => {
+    if (unit.tag === 'Ended' && unit.handle === room.id) {
+      note(`room ended ${JSON.stringify(unit.reason, (_, v) => typeof v === 'bigint' ? String(v) : v)}`);
+    }
   });
   await until(() => room.self !== undefined && servers !== undefined, 20000, 'the room and Servers');
   note(`self ${room.self}, service ${service}`);
@@ -421,7 +424,8 @@ function state() {
 // By hand: Join publishes a tone and the camera and subscribes to every publication.
 document.querySelector('#join')?.addEventListener('click', async () => {
   const relay = (document.querySelector('#relay') as HTMLSelectElement).value as '' | 'udp' | 'tcp';
-  await start({audio: true, video: true, relay: relay || undefined});
+  await start({audio: true, video: true, relay: relay || undefined,
+    turn: `${location.hostname}:${(document.querySelector('#turn') as HTMLInputElement).value}`});
   setInterval(() => {
     for (const p of published) {
       if (p.peer !== room.self && !pending.has(p.id) && !subs.some(s => s.id === p.id)) {

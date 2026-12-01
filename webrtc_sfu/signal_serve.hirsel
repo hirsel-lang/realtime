@@ -28,7 +28,7 @@ pub fn advertised(e: Endpoint, port: u16) -> Option[Addr] {
 /// monotonic time every unit stops at (`u64` max in a service that runs until killed).
 /// `relay` is the sibling TURN relay place, if the deployment runs one (TURN-8): every
 /// room mints its admissions' credentials from it. The application sends `orders` and
-/// reads `reports`. `room_log` receives terminal Room lifecycle messages.
+/// reads `reports`.
 /// A supplied `cascade` link is refused until the pool has a term authority.
 pub type Pool[M] {
     tasks: Tasks,
@@ -43,7 +43,6 @@ pub type Pool[M] {
     queues: units.MediaQueues,
     orders: Receiver[PoolOrder[M]],
     reports: Sender[PoolReport],
-    room_log: Option[Stdout],
     until: u64,
     relay: Option[RelayLink],
     bridge: Option[bridge.BridgeLink],
@@ -149,7 +148,7 @@ fn unit_identity(r: Random, clock: Clock) -> Result[dtls.Identity, ServeError] {
 /// `SEC_ERROR_REUSED_ISSUER_AND_SERIAL` on its second call to another unit).
 pub fn unit_certificate(r: Random, clock: Clock) -> Result[(Secret, Bytes), ServeError] {
     let mut point: Bytes = list.with_capacity(65)
-    let key = secret.p256_key(r, "sign(p256)", mut point) ?=> |_| Identity
+    let key = secret.sign_key(P256, r, "sign(p256)", mut point) ?=> |_| Identity
     let now: i64 = int.narrow(host.wall_ms(clock) / 1000)
     let Some(start) = std.time.from_unix(now - 86400, 0) else {
         return Error(Identity)
@@ -239,6 +238,7 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     units.reserve_pool(mut u, bounds)
     units.set_timing(mut u, timing.udp)
     units.set_speaker(mut u, timing.speaker)
+    units.set_keyframe_min(mut u, timing.keyframe_min_ns)
     units.set_rates(mut u, rates)
     let home = Home(id: unit_identity(random, clock)?, at: option.unwrap(advertised(endpoint,
         at.port)), policy: shared.new(take policy), limits: session)
@@ -276,7 +276,8 @@ type Outgoing[M: send]: send = Say(runner.room_client.RoomOut[List[Bytes], M]) |
 
 type ClientStart[M: send]: send {
     room: peer.RoomId,
-    dial: runner.room_client.Dial,
+    seat: RoomSeat,
+    random: Random,
     entries: Sender[Entry[M]],
     ready: Sender[peer.RoomId],
     outs: Receiver[Outgoing[M]],
@@ -285,7 +286,6 @@ type ClientStart[M: send]: send {
     noting: Sender[u64],
     clock: Clock,
     timing: ServiceTiming,
-    room_log: Option[Stdout],
     until: u64
 }
 
@@ -299,16 +299,15 @@ type RoomClient[M: send] {
     task: Option[Task[()]]
 }
 
-fn room_client_task[M: codec + send](tasks: Tasks, room: peer.RoomId,
-    take dial: runner.room_client.Dial, take ready: Sender[peer.RoomId], clock: Clock,
-    timing: ServiceTiming, client: ClientReservation[M], room_log: Option[Stdout], until: u64) ->
-    Option[RoomClient[M]] {
+fn room_client_task[M: codec + send](tasks: Tasks, room: peer.RoomId, take seat: RoomSeat,
+    random: Random, take ready: Sender[peer.RoomId], clock: Clock, timing: ServiceTiming,
+    client: ClientReservation[M], until: u64) -> Option[RoomClient[M]] {
     let (entries_to, entries): (Sender[Entry[M]], Receiver[Entry[M]]) = channel.new(client.width)
     let (outs, outs_from): (Sender[Outgoing[M]], Receiver[Outgoing[M]]) = channel.new(client.width)
     let (wake, notes): (Sender[u64], Receiver[u64]) = channel.new(1u64)
-    let start = ClientStart(room: room, dial: take dial, entries: take entries_to,
+    let start = ClientStart(room: room, seat: take seat, random, entries: take entries_to,
         ready: take ready, outs: take outs_from, notes: take notes, noting: channel.sender(wake),
-        clock: clock, timing: timing, room_log: room_log, until: until)
+        clock: clock, timing: timing, until: until)
     match task.try_spawn(tasks, bytes client.task_grant, take start, run_room_client) {
         Ok(take t) => Some(RoomClient(room: room, entries: take entries, outs: take outs,
             wake: take wake, quitting: false, task: Some(take t))),
@@ -316,63 +315,19 @@ fn room_client_task[M: codec + send](tasks: Tasks, room: peer.RoomId,
     }
 }
 
-fn room_stop_reason(e: runner.room_client.RoomError) -> Option[String] {
-    match e {
-        Unbound => Some("Unbound"),
-        CallerChanged => Some("CallerChanged"),
-        SubjectTooLong(_, _) => Some("SubjectTooLong"),
-        Underfunded(_) => Some("Underfunded"),
-        BindingRevoked => Some("BindingRevoked"),
-        Connect(Protocol(4403u16)) => Some("ConnectDenied"),
-        Connect(Http(403u16)) => Some("ConnectDenied"),
-        Connect(Configuration) => Some("Connect(Configuration)"),
-        Encode(_) => Some("Encode"),
-        Closed => None,
-        Decode(_) => None,
-        Disorder(_, _) => None,
-        Connect(Allocation(_)) => None,
-        Connect(Network(_)) => None,
-        Connect(Http(_)) => None,
-        Connect(Protocol(_)) => None,
-        Connect(Eof) => None,
-        Connect(Busy) => None,
-    }
-}
-
-fn report_room_stop(sink: Option[Stdout], room: peer.RoomId, reason: String) waits {
-    let Some(out) = sink else {
-        return
-    }
-    let peer.RoomId(id) = room
-    let mut line = string.from("sfu room stopped: ")
-    string.push(mut line, reason)
-    string.push(mut line, " room ")
-    string.push_u64(mut line, id)
-    string.push(mut line, "\n")
-    let _ = stdout.write(out, line)
-}
-
-// Each room owns one Runner membership. Runner reopens a lost transport once;
-// this task backs off when the initial join or a later rejoin needs another try.
-// Room I/O and retry delays stay off unit 0. It waits on its one note channel: the room's
-// reader notes it for each frame, unit 0 after each hand-off, and the deadline is the next
-// rejoin or `until`.
+// One room's client, an in-process member of the service's own Place (RUNNER-SPEC §4
+// "In-process members"): it joins, rejoins after `Lost` with bounded backoff, posts what it
+// receives to unit 0 and marks the room ready, and sends what unit 0 hands it. Every
+// blocking call is here, so a slow relay or a rejoin backoff delays only this room. It
+// waits on its one note channel: the Place notes it for each event, unit 0 after each
+// hand-off, and the deadline is the next rejoin or `until`.
 fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
-    let ClientStart(room: room, dial: take dial, entries: take entries, ready: take ready,
+    let ClientStart(room: room, seat: take seat, random, entries: take entries, ready: take ready,
         outs: take outs, notes: take notes, noting: take noting, clock: clock, timing: timing,
-        room_log: room_log, until: until) = take s
-    let made: Result[runner.room_client.Membership[List[Bytes], M], runner.room_client.RoomError] =
-        runner.room_client.membership(take dial)
-    let mut member = match take made {
-        Ok(take joined) => take joined,
-        Error(e) => {
-            if let Some(reason) = room_stop_reason(e) {
-                report_room_stop(room_log, room, reason)
-            }
-            return
-        },
-    }
-    let _ = runner.room_client.notify(mut member, noting, 0u64)
+        until: until) = take s
+    let RoomSeat(handle: take handle, key: take key, arg: take arg) = take seat
+    let mut c: runner.room_local.Membership[List[Bytes], M] = runner.room_local.membership(Some(
+        take handle), random, take key, take arg, Some((take noting, 0u64)))
     let mut down = true
     let mut retry_at = 0u64
     let mut retry_ns = timing.rejoin_initial_ns
@@ -380,42 +335,33 @@ fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
     while host.mono_ns(clock) < until {
         let now = host.mono_ns(clock)
         let mut moved = false
-        let mut stop: Option[String] = None
-        let mut into: List[runner.room_client.RoomIn[List[Bytes], M]] = list.new()
-        let mut took = false
-        if !down || now >= retry_at {
-            let polled = if down {
-                match runner.room_client.rejoin(mut member) {
-                    Ok(_) => runner.room_client.try_next(mut member, mut into),
-                    Error(e) => Error(e),
-                }
-            } else {
-                runner.room_client.try_next(mut member, mut into)
+        if down && now >= retry_at {
+            if let Ok(()) = runner.room_local.rejoin(mut c) {
+                down = false
             }
-            match polled {
-                Ok(None) => {
-                    down = false
-                    retry_ns = timing.rejoin_initial_ns
-                },
-                Ok(Some(true)) => {
-                    down = false
-                    retry_ns = timing.rejoin_initial_ns
-                    took = true
-                },
-                Ok(Some(false)) => {
-                    down = true
-                },
-                Error(e) => {
-                    down = true
-                    stop = room_stop_reason(e)
-                },
-            }
-            if down && stop == None {
+            if down {
                 retry_at = int.saturating_add(host.mono_ns(clock), retry_ns)
                 retry_ns = order.min(int.saturating_mul(retry_ns, 2u64), timing.rejoin_max_ns)
+            } else {
+                retry_ns = timing.rejoin_initial_ns
             }
         }
-        let me = runner.room_client.member(member).you
+        let mut into: List[runner.room_client.RoomIn[List[Bytes], M]] = list.new()
+        let mut took = false
+        if !down {
+            match runner.room_local.try_next(mut c, mut into) {
+                Ok(None) => (),
+                Ok(Some(true)) => {
+                    took = true
+                },
+                _ => {
+                    down = true
+                    retry_at = int.saturating_add(now, retry_ns)
+                    retry_ns = order.min(int.saturating_mul(retry_ns, 2u64), timing.rejoin_max_ns)
+                },
+            }
+        }
+        let me = runner.room_local.member(c).you
         if me != was {
             was = me
             if let Error(_) = channel.send(entries, You(me)) {
@@ -434,18 +380,14 @@ fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
                 return
             }
         }
-        if let Some(reason) = stop {
-            report_room_stop(room_log, room, reason)
-            break
-        }
         while let Ok(o) = channel.try_receive(outs) {
             moved = true
             match take o {
                 Say(take m) => {
-                    let _ = runner.room_client.send(mut member, take m)
+                    let _ = runner.room_local.send(mut c, take m)
                 },
                 Quit => {
-                    let _ = runner.room_client.leave(take member)
+                    let _ = runner.room_local.leave(take c)
                     return
                 },
             }
@@ -460,7 +402,7 @@ fn run_room_client[M: codec + send](take s: ClientStart[M]) waits {
             let _ = channel.receive_until(notes, At(clock, at))
         }
     }
-    let _ = runner.room_client.leave(take member)
+    let _ = runner.room_local.leave(take c)
 }
 
 /// Run the pool until `p.until` (RTC-10): units 1 and up in unit tasks; unit 0, every
@@ -475,7 +417,7 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     }
     let Pool(tasks: tasks, net: net, clock: clock, random: random, endpoints: endpoints,
         policy: policy, session: session, limits: limits, timing: timing, queues: queues,
-        orders: take orders, reports: take reports, room_log: room_log, until: until,
+        orders: take orders, reports: take reports, until: until,
         relay: take linked, bridge: take bridge_link, cascade: _) = take p
     let message: Option[M] = None
     let client = client_reservation(limits.funding, message)?
@@ -491,9 +433,8 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     if !peer.dtls_transport_fits(session.dtls_transport) {
         return Error(Router(Peer(Dtls(Config))))
     }
-    let Some(slots) = peer.repair_slots(session.repair_profile) else {
-        return Error(Router(Peer(RepairConfig)))
-    }
+    let slots = peer.repair_slots(session.repair_profile) ?=> |which| Router(Peer(RepairConfig(
+        which)))
     peer.check_session(session.session_profile) ?=> |which| Router(Peer(SessionConfig(which)))
     let _ = peer.estimator(session, slots) ?=> |take e| Router(Peer(take e))
     check_timing(timing) ?=> |take e| Timers(take e)
@@ -628,9 +569,10 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
     units.reserve_pool(mut u, bounds)
     units.set_timing(mut u, timing.udp)
     units.set_speaker(mut u, timing.speaker)
+    units.set_keyframe_min(mut u, timing.keyframe_min_ns)
     units.set_rates(mut u, rates)
-    let home = Home(id: unit_identity(random, clock)?, at: option.unwrap(advertised(endpoints[0],
-        at.port)), policy: shared.new(take policy), limits: session)
+    let home = Home(id: unit_identity(random, clock)?, at: at, policy: shared.new(take policy),
+        limits: session)
     let mut free: List[u64] = list.new()
     for k in 0u16 .. n {
         list.push(mut free, limits.unit_bytes - pool_unit_bytes(k, roster_limits, session, queues))
@@ -667,13 +609,13 @@ pub fn serve_pool[M: codec + send](take p: Pool[M]) -> Result[(), ServeError] wa
         // The application's orders.
         while let Ok(o) = channel.try_receive(orders) {
             match take o {
-                Open(name: name, dial: take dial, limits: room_limits, embed: take embed) => {
+                Open(name: name, seat: take seat, limits: room_limits, embed: take embed) => {
                     let Some(room) = open_room(mut pool, mut u, name, room_limits,
                         take embed) else {
                         continue
                     }
-                    let started: Option[RoomClient[M]] = room_client_task(tasks, room, take dial,
-                        channel.sender(ready_to), clock, timing, client, room_log, until)
+                    let started: Option[RoomClient[M]] = room_client_task(tasks, room, take seat,
+                        random, channel.sender(ready_to), clock, timing, client, until)
                     let Some(take c) = take started else {
                         return Error(Spawn)
                     }
@@ -815,7 +757,7 @@ pub type RoomCost {
 /// Price a room from the bounds the router, the sessions and the adapter allocate
 /// with (RTC-10 Sizing). `control` is the adapter and its tables at the room's bounds,
 /// the room client's task, its channels and its output slot buffer. The application
-/// owns the messages' variable contents and supplies the dial and embed.
+/// owns the messages' variable contents and supplies the seat and embed.
 pub fn room_cost[M](limits: router.RoomLimits, session: peer.PeerLimits, client: ClientReservation[
     M]) -> RoomCost {
     let session_bytes = int.saturating_add(peer.session_heap(session), peer.dtls_heap(session))

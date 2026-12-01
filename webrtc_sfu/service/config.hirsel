@@ -13,7 +13,6 @@ pub type Config {
     origin: std.http_origin.OriginPolicy,
     seconds: u64,
     owners: u64,
-    relay_bytes: u64,
     limits: webrtc_sfu.router.RoomLimits,
     session: webrtc_sfu.peer.PeerLimits,
     pool: webrtc_sfu.signal.PoolLimits,
@@ -162,32 +161,19 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
     let rooms: u64 = int.widen(s.rooms)
     let participants: u64 = int.widen(s.participants)
     let owners = rooms * (2u64 * participants + 1u64)
-    let Some(relay_bytes) = runner.room_relay_bytes(runner.wire_defaults(0u64,
-        std.http_origin.native_origin()).room_policy, owners, int.widen(s.rooms), SERVICE_SEATS,
-        WIRE_PEERS, ROOM_ARG_BYTES) else {
+    if owners > runner.WIRE_OWNER_LIMIT {
         return Error(OwnerLimit)
     }
     let Some(last) = int.checked_add(s.media.port, s.units - 1u16) else {
         return Error(MediaPorts)
     }
-    let media = webrtc_sfu.signal.Endpoint(bind: s.media, advertise: s.media_advertise)
-    let turn = webrtc_sfu.signal.Endpoint(bind: s.turn, advertise: s.turn_advertise)
-    let (Some(media_at), Some(_)) = (webrtc_sfu.signal.advertised(media, s.media.port),
-        webrtc_sfu.signal.advertised(turn, s.turn.port)) else {
-        return Error(AdvertisedAddress)
-    }
-    if s.turn.port == 0 {
-        return Error(TurnPort)
-    }
-    if s.media.port == 0 {
-        return Error(MediaPorts)
-    }
-    let (V4(..), V4(..)) = (s.media.ip, media_at.ip) else {
+    let media_ip = s.media.ip
+    if let V6(_, _, _, _, _, _, _, _) = media_ip {
         return Error(MediaAddress)
     }
     let mut repair = webrtc_sfu.peer.DEFAULT_REPAIR
     repair.packets_per_second = s.repair_pps
-    let Some(repair_slots) = webrtc_sfu.peer.repair_slots(repair) else {
+    let Ok(repair_slots) = webrtc_sfu.peer.repair_slots(repair) else {
         return Error(RepairWindow)
     }
     let (limits, session, pool_limits) = media_plan(s, repair, repair_slots)
@@ -208,7 +194,7 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         relay_sockets))?
     let endpoints = webrtc_sfu.signal.Endpoints(listen: s.listen, media, media_hi: last, turn,
         turn_hi, turn_tcp_ip: tcp_ip)
-    Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, relay_bytes, limits,
+    Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, limits,
         session, pool: pool_limits, queues, relay_sockets))
 }
 
@@ -237,7 +223,8 @@ fn media_plan(s: Settings, repair: webrtc_sfu.peer.RepairProfile, repair_slots: 
     let ids = int.saturating_mul(s.participants, 4u16)
     let limits = webrtc_sfu.router.RoomLimits(participants: s.participants, ids: ids,
         publications: 8, down_tracks: tracks, audio_forward: s.audio_forward,
-        pause_delay_ms: webrtc_sfu.router.DEFAULT_PAUSE_DELAY_MS, pause: false)
+        pause_delay_ms: webrtc_sfu.router.DEFAULT_ROOM.pause_delay_ms,
+        pause: webrtc_sfu.router.DEFAULT_ROOM.pause)
     let mut transport = webrtc_sfu.peer.DTLS_DEFAULT
     transport.mtu = s.dtls_mtu
     transport.max_message = s.dtls_message_bytes

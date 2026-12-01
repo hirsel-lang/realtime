@@ -22,7 +22,7 @@ def build(compiler, work, web, net_grant):
     work.mkdir(parents=True, exist_ok=True)
     executable = work / "sfu"
     subprocess.run([
-        compiler, "build", PROGRAM, "--store", work / "compiler-store", "--dir", web,
+        compiler, "build", PROGRAM, "--store", work / "compiler-store", "--grant", f"ReadOnlyDir={web}",
         "--grant", "Tasks", "--grant", "Clock", "--grant", "Random", "--grant", "Stdout",
         "--grant", f"Net={net_grant}",
         "--set", f"build.root_limit={4 << 30}", "-o", executable,

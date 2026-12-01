@@ -185,6 +185,9 @@ pub fn answer_reoffer(mut p: PeerSession, version: u64, text: Bytes) -> Result[(
     if let Failed(reason) = p.phase {
         return Error(Srtp(reason))
     }
+    if list.len(text) > int.widen(p.limits.session_profile.sdp_limit) {
+        return Error(Sdp(TooLarge))
+    }
     let mut agreed = sdp.negotiated(p.agreed.local)
     {
         let Some((v, sent)) = view (p.offered) else {
@@ -195,6 +198,7 @@ pub fn answer_reoffer(mut p: PeerSession, version: u64, text: Bytes) -> Result[(
         }
         let mut remote = sdp.description()
         sdp.parse(text, mut remote) ?=> |take e| Sdp(e)
+        sdp.rids_within(remote, p.limits.session_profile.rid_limit) ?=> |e| Sdp(e)
         sdp.accept_answer(p.agreed, sent, remote, mut agreed) ?=> |take e| Sdp(e)
     }
     renegotiated(mut p, agreed)?
@@ -207,6 +211,7 @@ pub fn renegotiated(mut p: PeerSession, agreed: sdp.Negotiated) -> Result[(), Pe
     if let Failed(reason) = p.phase {
         return Error(Srtp(reason))
     }
+    check_retained(agreed, p.limits)?
     let sections = build_sections(agreed, p.limits)?
     p.sections = take sections
     p.agreed = clone(agreed)
@@ -249,8 +254,12 @@ pub fn decline(mut p: PeerSession, v: u64) -> Result[(), PeerError] {
 /// media contracts. Newly negotiated sections are published or made available by
 /// the signaling adapter only after the home installs the agreement.
 pub fn extend(mut p: PeerSession, text: Bytes, publish: bool) -> Result[OfferAnswer, PeerError] {
+    if list.len(text) > int.widen(p.limits.session_profile.sdp_limit) {
+        return Error(Sdp(TooLarge))
+    }
     let mut remote = sdp.description()
     sdp.parse(text, mut remote) ?=> |e| Sdp(e)
+    sdp.rids_within(remote, p.limits.session_profile.rid_limit) ?=> |e| Sdp(e)
     let mut current = with_sources(p)
     let mut local: sdp.LocalEnd = clone(current.local)
     local.origin_version = p.last_version + 1
