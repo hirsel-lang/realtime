@@ -7,15 +7,62 @@ import struct
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools/toolchain-dist'))
-import hcfg
-
 HERE = Path(__file__).resolve().parent
 SFU = HERE.parent
-sys.path.insert(0, str(SFU))
-from service.run import ROOT, inputs
-
+# Toolchain packages built from source here; std and core come from --hirsel-root too.
+SOURCE_TOOLCHAIN = ("runner", "store")
 DISPATCH = Path("/workspace/code/hirsel-briefs/tools/boat-dispatch")
+
+
+def library(root, name):
+    directory = root / "core" / name
+    return [
+        {"file": str(file), "modules": list(relative.with_suffix("").parts), "signatures": name == "core"}
+        for file in sorted(directory.rglob("*.hirsel"))
+        if (relative := file.relative_to(directory)).parts[0] != "tests"
+    ]
+
+
+def inputs(hcfg, root, compiler, work):
+    """Core, std, webrtc_sfu and its transitive dependencies as --source-core compiler inputs.
+
+    Path dependencies resolve in this checkout; toolchain packages other than std resolve to
+    their sources in the Hirsel checkout at `root`."""
+    core, std = {"name": "core", "version": "1"}, {"name": "std", "version": "1"}
+    packages = [
+        {"package": core, "dependencies": [], "sources": library(root, "core")},
+        {"package": std, "dependencies": [core], "sources": library(root, "std")},
+    ]
+    done = {}
+
+    def visit(directory):
+        directory = directory.resolve()
+        if directory in done:
+            return done[directory]
+        manifest = hcfg.package(directory, compiler)
+        dependencies = [core]
+        for name, dep in manifest["dependencies"].items():
+            if "path" in dep:
+                dependencies.append(visit(directory / dep["path"]))
+            elif dep["package"] == "std":
+                dependencies.append(std)
+            else:
+                dependencies.append(visit(root / "core/programs" / dep["package"]))
+        program = manifest["program"].get("module")
+        package = {"name": manifest["name"], "version": str(manifest["version"].split(".")[0])}
+        toolchain = package["name"] in SOURCE_TOOLCHAIN and directory == (root / "core/programs" / package["name"]).resolve()
+        packages.append({"package": package, "dependencies": dependencies, "toolchain": toolchain, "sources": [
+            {"file": str(directory / file), "modules": module.split("."), "signatures": False}
+            for file, module in manifest["sources"].items()
+            if module != program or directory == SFU
+        ]})
+        done[directory] = package
+        return package
+
+    visit(SFU)
+    path = work / "inputs.json"
+    path.write_text(json.dumps({"core": core, "packages": packages}) + "\n")
+    return path
 
 
 def video_source(path):
@@ -47,10 +94,12 @@ def build(args):
     bundle.mkdir(parents=True, exist_ok=True)
     fixture = args.scratch / "frames.hirsel"
     video_source(fixture)
-    corpus = inputs(args.scratch, SFU)
+    sys.path.insert(0, str(args.hirsel_root / "tools/toolchain-dist"))
+    import hcfg
+    corpus = inputs(hcfg, args.hirsel_root, args.compiler, args.scratch)
     data = json.loads(corpus.read_text())
-    manifest = hcfg.package(SFU)
-    sfu = next(p for p in data["packages"] if p["package"]["name"] == "webrtc_sfu")
+    manifest = hcfg.package(SFU, args.compiler)
+    sfu = next(p for p in data["packages"] if p["package"]["name"] == "hirsel.ai/webrtc_sfu")
     for file, module in manifest["tests"]["sources"].items():
         sfu["sources"].append({"file": str(SFU / file), "modules": module.split("."), "signatures": False})
     for file in (HERE / "pool.hirsel", fixture):
@@ -61,7 +110,7 @@ def build(args):
         "--store", args.scratch / "store", "--entry", "hirsel.ai/webrtc_sfu@1/laws/main",
         "--backend", "llvm", "--release", "--runtime", args.runtime, "--set", f"build.root_limit={1 << 30}",
         "--grant", "Clock", "--grant", "Tasks", "--grant", "Stdout", "-o", bundle / "n3",
-    ], check=True, cwd=ROOT)
+    ], check=True, cwd=args.hirsel_root)
     (bundle / "n3.dwarf").unlink(missing_ok=True)
     (bundle / "n3.dwp").unlink(missing_ok=True)
     print(bundle)
@@ -89,6 +138,8 @@ def main():
         if name == "build":
             sub.add_argument("--compiler", type=Path, required=True)
             sub.add_argument("--runtime", type=Path, required=True)
+            sub.add_argument("--hirsel-root", type=Path, required=True,
+                             help="the Hirsel checkout whose core, std, runner and store sources N3 builds against")
         else:
             sub.add_argument("--dispatch", type=Path, default=DISPATCH)
     args = parser.parse_args()
@@ -96,6 +147,7 @@ def main():
     if args.command is build:
         args.compiler = args.compiler.resolve()
         args.runtime = args.runtime.resolve()
+        args.hirsel_root = args.hirsel_root.resolve()
     args.command(args)
 
 

@@ -15,6 +15,8 @@ env:
   HIRSEL_VERSION: ''
   HIRSEL_LINUX_SHA256: ''
   HIRSEL_DARWIN_SHA256: ''
+  HIRSEL_FIXTURES_LINUX_SHA256: ''
+  HIRSEL_FIXTURES_DARWIN_SHA256: ''
 
 jobs:
   linux:
@@ -24,9 +26,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the Linux release
-        run: ci/install-prefix.sh x86_64-unknown-linux-gnu "$HIRSEL_LINUX_SHA256"
+        run: ci/install-prefix.sh x86_64-unknown-linux-gnu "$HIRSEL_LINUX_SHA256" "$HIRSEL_FIXTURES_LINUX_SHA256"
       - name: Run member laws
         run: ci/member-laws.sh x86_64-unknown-linux-gnu
+      - name: Run fixture suites
+        run: ci/fixture-laws.sh
 
   darwin:
     runs-on: macos-26
@@ -35,6 +39,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the Darwin release
-        run: ci/install-prefix.sh aarch64-apple-darwin "$HIRSEL_DARWIN_SHA256"
+        run: ci/install-prefix.sh aarch64-apple-darwin "$HIRSEL_DARWIN_SHA256" "$HIRSEL_FIXTURES_DARWIN_SHA256"
       - name: Run member laws
         run: ci/member-laws.sh aarch64-apple-darwin
+      - name: Run fixture suites
+        run: ci/fixture-laws.sh
