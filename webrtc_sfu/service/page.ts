@@ -13,8 +13,6 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 export interface Start {
-  // Peers (the service and other browsers) to wait for before offering.
-  peers: number;
   // 'udp' or 'tcp' for a relay-only session over TURN on that transport; absent for direct.
   relay?: 'udp' | 'tcp';
   audio?: boolean;
@@ -222,8 +220,8 @@ async function start(o: Start) {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const client = await Client.open({
     url: url.href, frame: Frame, wants: want, kinds: kind, identity, storage: new BrowserStorage(`n1-${crypto.randomUUID()}`),
-    onDiagnostic: (message: string) => note(`diagnostic ${message}`),
   });
+  client.observeState(state => note(`state ${state}`));
   await client.whenReady();
   const api: any = bind(client);
   const roomNumber = Number(new URLSearchParams(location.search).get('room') ?? '0');
@@ -233,8 +231,8 @@ async function start(o: Start) {
     onPeers: () => wake(),
     onEnd: (reason: unknown) => note(`room ended ${JSON.stringify(reason, (_, v) => typeof v === 'bigint' ? String(v) : v)}`),
   });
-  await until(() => room.self !== undefined && room.peers().size >= o.peers + 1 && servers !== undefined, 20000, 'the room and Servers');
-  note(`self ${room.self}, service ${service}, ${room.peers().size} peers`);
+  await until(() => room.self !== undefined && servers !== undefined, 20000, 'the room and Servers');
+  note(`self ${room.self}, service ${service}`);
   const config: RTCConfiguration = {bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'};
   if (o.relay) {
     config.iceServers = [{...servers!, urls: `${servers!.urls}?transport=${o.relay}`}];
@@ -423,7 +421,7 @@ function state() {
 // By hand: Join publishes a tone and the camera and subscribes to every publication.
 document.querySelector('#join')?.addEventListener('click', async () => {
   const relay = (document.querySelector('#relay') as HTMLSelectElement).value as '' | 'udp' | 'tcp';
-  await start({peers: 1, audio: true, video: true, relay: relay || undefined});
+  await start({audio: true, video: true, relay: relay || undefined});
   setInterval(() => {
     for (const p of published) {
       if (p.peer !== room.self && !pending.has(p.id) && !subs.some(s => s.id === p.id)) {

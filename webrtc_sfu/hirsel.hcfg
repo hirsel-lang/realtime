@@ -1,6 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/webrtc_sfu",
     version: "1.0.0",
+    min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [
         ("sdp.hirsel", "sdp"),
@@ -130,6 +131,7 @@ pkg_v1.Package(
         ],
         runs: [
             ("hirsel.ai/webrtc_sfu@1/laws/service_answers_over_the_room", TestRun(root_limit: Some(1476395008))),
+            ("hirsel.ai/webrtc_sfu@1/laws/spoke_offers_reach_the_service_alone", TestRun(root_limit: Some(1610612736))),
             ("hirsel.ai/webrtc_sfu@1/laws/pool_room_cost_is_exact", TestRun(root_limit: Some(268435456))),
             ("hirsel.ai/webrtc_sfu@1/laws/idle_relay_waits_until_shutdown", TestRun(root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks, Stdout])))),
             ("hirsel.ai/webrtc_sfu@1/laws/stalled_turn_stream_releases_healthy_media", TestRun(root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks, Stdout])))),

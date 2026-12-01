@@ -36,7 +36,7 @@ fn voiced(mut cs: srtp.Session, n: u64, level: u8, v: bool) -> Bytes {
     let f = rtp.header.Fields(marker: false, pt: 111, seq: int.truncate(n), ts: int.truncate(960 *
         n), ssrc: MEDIA_SSRC)
     let mut b: Bytes = list.with_capacity(1500)
-    let _ = result.unwrap(rtp.header.write(f, view w, mut b))
+    let _ = result.unwrap(rtp.header.write(mut b, f, view w))
     list.append(mut b, b"\xfc\xff\xfe")
     let _ = result.unwrap(srtp.protect_rtp(mut cs, mut b))
     b
@@ -505,7 +505,7 @@ fn audio_forward_without_level() -> Result[(), router.RouterError] {
 
 fn profiled(seed: u64, input: Bytes) -> (router.Router, Client, router.PublicationId) {
     let timing = match signal.read_timing(input, std.data.Limits(input_bytes: 1024, depth: 8,
-        nodes: 32, collection: 16, decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1)) {
+        nodes: 32, collection: 16, decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1, validation_steps: 0, validation_bytes: 0)) {
         Ok(t) => t,
         Error(_) => fail("a speaker profile inside its bounds was refused"),
     }

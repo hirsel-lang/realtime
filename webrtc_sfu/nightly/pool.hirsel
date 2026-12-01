@@ -146,7 +146,7 @@ fn n3_packet(mut src: N3Peer, clock: Clock, to: Addr, fields: rtp.header.Fields,
     result.unwrap(rtp.ext.bind(mut map, 1, Mid))
     result.unwrap(rtp.ext.put(mut ext, map, Mid, mid, 0, 1))
     let mut packet: Bytes = list.with_capacity(1536)
-    let _ = result.unwrap(rtp.header.write(fields, view ext, mut packet))
+    let _ = result.unwrap(rtp.header.write(mut packet, fields, view ext))
     if let Some(b) = prefix {
         list.push(mut packet, b)
     }
@@ -321,9 +321,7 @@ pub fn main(tasks: Tasks, wall: Clock, out: Stdout) -> Result[(), Exit] waits {
             }
         }
     }
-    list.sort_stable(mut latency, scoped fn(a: u64, b: u64) -> Order {
-        order.compare(a, b)
-    })
+    list.sort_ordered(mut latency)
     let p99 = latency[(99 * N3_SECONDS + 99) / 100 - 1]
     let mut line = ""
     n3_metric(mut line, "rooms=", N3_ROOMS)

@@ -146,8 +146,10 @@ fn relay_transport_config(lim: moq.Limits) -> quic.TransportConfig {
 
 fn new_relay_rig(seed: u64, lim: moq.Limits, rlim: moq.RelayLimits, max_conns: u32) -> RelayRig {
     let t = relay_transport_config(lim)
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
     let q = result.unwrap(quic.endpoint(provide.random(seed), relay_endpoint_config(max_conns),
-        Some((moq_identity(), take t))))
+        take profiles))
     RelayRig(io: moq.mixed_driver(take q, None, int.widen(max_conns)), r: moq.relay(rlim),
         events: list.new(), raw: list.new(), wt_events: list.new(), peers: list.new(),
         peer_addrs: list.new(), peer_rids: list.new(), limits: lim)
@@ -160,7 +162,7 @@ fn rig_deliver_all(mut rig: RelayRig, now: u64, auto_auth: bool) -> u64 {
     // Relay -> Peers
     list.clear(mut wire)
     list.clear(mut packets)
-    let _ = quic.poll(mut rig.io.driver.q, now, mut wire, mut packets)
+    let _ = quic.poll(mut rig.io.driver.q, mut wire, mut packets, now)
     let mut sent = 0u64
     for o in packets {
         if let Transmit(..) = o {
@@ -175,8 +177,8 @@ fn rig_deliver_all(mut rig: RelayRig, now: u64, auto_auth: bool) -> u64 {
                 for pi in 0u64 .. list.len(rig.peers) {
                     if rig.peer_addrs[pi] == to {
                         let mut qev: List[quic.Event] = list.new()
-                        quic.receive_datagram(mut rig.peers[pi].io.driver.q, now, RELAY_ADDR, 0,
-                            mut wire, at, len, mut qev)
+                        quic.receive_datagram(mut rig.peers[pi].io.driver.q, mut qev, now,
+                            RELAY_ADDR, 0, mut wire, at, len)
                         peer_receive_quic(mut rig.peers[pi], now, qev)
                         break
                     }
@@ -188,7 +190,7 @@ fn rig_deliver_all(mut rig: RelayRig, now: u64, auto_auth: bool) -> u64 {
     for pi in 0u64 .. list.len(rig.peers) {
         list.clear(mut wire)
         list.clear(mut packets)
-        let _ = quic.poll(mut rig.peers[pi].io.driver.q, now, mut wire, mut packets)
+        let _ = quic.poll(mut rig.peers[pi].io.driver.q, mut wire, mut packets, now)
         let mut psent = 0u64
         for o in packets {
             if let Transmit(..) = o {
@@ -202,8 +204,8 @@ fn rig_deliver_all(mut rig: RelayRig, now: u64, auto_auth: bool) -> u64 {
             let pa = rig.peer_addrs[pi]
             for o in packets {
                 if let Transmit(at: at, len: len, ..) = o {
-                    quic.receive_datagram(mut rig.io.driver.q, now, pa, 0, mut wire, at, len,
-                        mut qev)
+                    quic.receive_datagram(mut rig.io.driver.q, mut qev, now, pa, 0, mut wire, at,
+                        len)
                 }
             }
             let mut tevs: List[moq.AddressedEvent] = list.new()
@@ -260,7 +262,7 @@ fn rig_add_peer(mut rig: RelayRig, seed: u64, role: moq.Role, take scope: moq.Sc
     lim: moq.Limits, now: u64) -> u64 {
     let idx = list.len(rig.peers)
     let pa = peer_addr(int.narrow(idx))
-    let q = result.unwrap(quic.endpoint(provide.random(seed), relay_endpoint_config(4), None))
+    let q = result.unwrap(quic.endpoint(provide.random(seed), relay_endpoint_config(4), list.new()))
     let mut p = Peer(io: moq.mixed_driver(take q, None, 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
     let cc = result.unwrap(quic.connect(mut p.io.driver.q, now, RELAY_ADDR, "server", moq_pins(),
@@ -349,15 +351,15 @@ fn relay_preserves_stream_order() -> Result[(), ()] {
             for pi in 0u64 .. list.len(rig.peers) {
                 if rig.peer_addrs[pi] == to {
                     let mut qev: List[quic.Event] = list.new()
-                    quic.receive_datagram(mut rig.peers[pi].io.driver.q, now, RELAY_ADDR, 0,
-                        mut buf, 0, blen, mut qev)
+                    quic.receive_datagram(mut rig.peers[pi].io.driver.q, mut qev, now, RELAY_ADDR,
+                        0, mut buf, 0, blen)
                     peer_receive_quic(mut rig.peers[pi], now, qev)
                     break
                 }
             }
         }
         let mut r_tev: List[quic.Event] = list.new()
-        quic.timeout(mut rig.io.driver.q, now, mut r_tev)
+        quic.timeout(mut rig.io.driver.q, mut r_tev, now)
         if list.len(r_tev) > 0 {
             let mut tevs: List[moq.AddressedEvent] = list.new()
             moq.native_events(mut rig.io.driver, r_tev, mut tevs)
@@ -365,14 +367,14 @@ fn relay_preserves_stream_order() -> Result[(), ()] {
         }
         for pi in 0u64 .. list.len(rig.peers) {
             let mut p_tev: List[quic.Event] = list.new()
-            quic.timeout(mut rig.peers[pi].io.driver.q, now, mut p_tev)
+            quic.timeout(mut rig.peers[pi].io.driver.q, mut p_tev, now)
             if list.len(p_tev) > 0 {
                 peer_receive_quic(mut rig.peers[pi], now, p_tev)
             }
         }
         list.clear(mut wire)
         list.clear(mut packets)
-        let _ = quic.poll(mut rig.io.driver.q, now, mut wire, mut packets)
+        let _ = quic.poll(mut rig.io.driver.q, mut wire, mut packets, now)
         let mut sent = 0u64
         for o in packets {
             if let Transmit(..) = o {
@@ -398,8 +400,8 @@ fn relay_preserves_stream_order() -> Result[(), ()] {
                     for pi in 0u64 .. list.len(rig.peers) {
                         if rig.peer_addrs[pi] == to {
                             let mut qev: List[quic.Event] = list.new()
-                            quic.receive_datagram(mut rig.peers[pi].io.driver.q, now, RELAY_ADDR, 0,
-                                mut wire, at, len, mut qev)
+                            quic.receive_datagram(mut rig.peers[pi].io.driver.q, mut qev, now,
+                                RELAY_ADDR, 0, mut wire, at, len)
                             peer_receive_quic(mut rig.peers[pi], now, qev)
                             break
                         }
@@ -410,7 +412,7 @@ fn relay_preserves_stream_order() -> Result[(), ()] {
         for pi in 0u64 .. list.len(rig.peers) {
             list.clear(mut wire)
             list.clear(mut packets)
-            let _ = quic.poll(mut rig.peers[pi].io.driver.q, now, mut wire, mut packets)
+            let _ = quic.poll(mut rig.peers[pi].io.driver.q, mut wire, mut packets, now)
             let mut psent = 0u64
             for o in packets {
                 if let Transmit(..) = o {
@@ -423,8 +425,8 @@ fn relay_preserves_stream_order() -> Result[(), ()] {
                 let pa = rig.peer_addrs[pi]
                 for o in packets {
                     if let Transmit(at: at, len: len, ..) = o {
-                        quic.receive_datagram(mut rig.io.driver.q, now, pa, 0, mut wire, at, len,
-                            mut qev)
+                        quic.receive_datagram(mut rig.io.driver.q, mut qev, now, pa, 0, mut wire,
+                            at, len)
                     }
                 }
                 let mut tevs: List[moq.AddressedEvent] = list.new()
@@ -653,7 +655,7 @@ fn slow_subscriber_costs_only_itself() -> Result[(), ()] {
                 }
                 list.clear(mut wire)
                 list.clear(mut packets)
-                let _ = quic.poll(mut rig.peers[pi].io.driver.q, now, mut wire, mut packets)
+                let _ = quic.poll(mut rig.peers[pi].io.driver.q, mut wire, mut packets, now)
                 let mut psent = 0u64
                 for o in packets {
                     if let Transmit(..) = o {
@@ -666,8 +668,8 @@ fn slow_subscriber_costs_only_itself() -> Result[(), ()] {
                     let pa = rig.peer_addrs[pi]
                     for o in packets {
                         if let Transmit(at: at, len: len, ..) = o {
-                            quic.receive_datagram(mut rig.io.driver.q, now, pa, 0, mut wire, at,
-                                len, mut qev)
+                            quic.receive_datagram(mut rig.io.driver.q, mut qev, now, pa, 0,
+                                mut wire, at, len)
                         }
                     }
                     let mut tevs: List[moq.AddressedEvent] = list.new()
@@ -677,7 +679,7 @@ fn slow_subscriber_costs_only_itself() -> Result[(), ()] {
             }
             list.clear(mut wire)
             list.clear(mut packets)
-            let _ = quic.poll(mut rig.io.driver.q, now, mut wire, mut packets)
+            let _ = quic.poll(mut rig.io.driver.q, mut wire, mut packets, now)
             let mut sent = 0u64
             for o in packets {
                 if let Transmit(..) = o {
@@ -694,8 +696,8 @@ fn slow_subscriber_costs_only_itself() -> Result[(), ()] {
                         for pi in 0u64 .. list.len(rig.peers) {
                             if rig.peer_addrs[pi] == to {
                                 let mut qev: List[quic.Event] = list.new()
-                                quic.receive_datagram(mut rig.peers[pi].io.driver.q, now,
-                                    RELAY_ADDR, 0, mut wire, at, len, mut qev)
+                                quic.receive_datagram(mut rig.peers[pi].io.driver.q, mut qev, now,
+                                    RELAY_ADDR, 0, mut wire, at, len)
                                 peer_receive_quic(mut rig.peers[pi], now, qev)
                                 break
                             }
@@ -1155,7 +1157,7 @@ fn raw_read(mut p: Peer, st: quic.StreamId) -> (List[codec.Message], bool) {
     let c = first_quic_conn(p.raw)
     let mut buf: Bytes = list.with_capacity(16384)
     let fin = match quic.read(mut p.io.driver.q, c, st, mut buf) {
-        Ok((_, f)) => f,
+        Ok(f) => f,
         Error(_) => fail("the relay reset a request stream"),
     }
     let mut msgs: List[codec.Message] = list.new()

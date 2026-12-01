@@ -320,8 +320,8 @@ const M12_BRIDGE_ADDR: Addr = Addr(ip: V4(192, 0, 2, 1), port: 6103)
 const M12_SUB_ADDR: Addr = Addr(ip: V4(192, 0, 2, 1), port: 6104)
 
 fn m12_cert() -> Bytes {
-    option.unwrap(std.hex.decode(
-        b"308201043081aba003020102020101300a06082a8648ce3d040302300c310a300806035504030c0171301e170d3236313132363030303030305a170d3236313132373030303030305a300c310a300806035504030c01713059301306072a8648ce3d020106082a8648ce3d030107034200045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032300a06082a8648ce3d040302034800304502203ae1fbb72d234a6ce188c8693380ed8526f5b7fc48e3a19f12b3eefc486199a50221009a76d6d74202fdfd262bc39acea04d8d6a9924558f8e0672fbdf1e7bcfc0a537"))
+    hex_bytes(
+        b"308201043081aba003020102020101300a06082a8648ce3d040302300c310a300806035504030c0171301e170d3236313132363030303030305a170d3236313132373030303030305a300c310a300806035504030c01713059301306072a8648ce3d020106082a8648ce3d030107034200045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032300a06082a8648ce3d040302034800304502203ae1fbb72d234a6ce188c8693380ed8526f5b7fc48e3a19f12b3eefc486199a50221009a76d6d74202fdfd262bc39acea04d8d6a9924558f8e0672fbdf1e7bcfc0a537")
 }
 
 fn m12_digest() -> Inline[u8, 32] {
@@ -499,17 +499,17 @@ fn m12_step_sub(mut r: M12Rig) waits {
             let mut pkt: Bytes = list.with_capacity(len)
             list.append(mut pkt, list.slice(rx, at, at + len))
             let mut qev: List[quic.Event] = list.new()
-            quic.receive_datagram(mut r.sub_io.driver.q, now, from, ecn, mut pkt, 0, len, mut qev)
+            quic.receive_datagram(mut r.sub_io.driver.q, mut qev, now, from, ecn, mut pkt, 0, len)
             m12_sub_events(mut r, now, qev)
         }
     }
     let mut timers: List[quic.Event] = list.new()
-    quic.timeout(mut r.sub_io.driver.q, now, mut timers)
+    quic.timeout(mut r.sub_io.driver.q, mut timers, now)
     m12_sub_events(mut r, now, timers)
     let _ = moq.poll(mut r.sub_sess, mut r.sub_io, now)
     let mut wire: Bytes = list.with_capacity(64 * 1200)
     let mut out: List[quic.Output] = list.with_capacity(65)
-    let _ = quic.poll(mut r.sub_io.driver.q, now, mut wire, mut out)
+    let _ = quic.poll(mut r.sub_io.driver.q, mut wire, mut out, now)
     let mut sent = 0u64
     for o in out {
         if let Transmit(to: to, at: at, len: len, ..) = o {
@@ -681,20 +681,22 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let mlim = m12_moq_limits()
     let b_cfg = bridge.BridgeConfig(unit: 3, window: 128, max_wait_us: 15000, max_frame_bytes: 750,
         mode: StreamsAndDatagrams)
-    let (transport, take server_w, take client_w) = if web {
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(2)
+    let (take server_w, take client_w) = if web {
         let server = m12_web_endpoint()
-        let mut wire = webtransport.transport(server)
-        list.push(mut wire.alpn, moq.ALPN)
+        list.push(mut profiles, quic.ListenerProfile(identity: m12_identity(),
+            transport: webtransport.transport(server)))
         let client = m12_web_endpoint()
-        (take wire, Some(take server), Some(take client))
+        (Some(take server), Some(take client))
     } else {
-        (moq.transport_config(mlim), None, None)
+        (None, None)
     }
-    let b_quic = result.unwrap(quic.endpoint(provide.random(8803), m12_ep_cfg(), Some((
-        m12_identity(), take transport))))
+    list.push(mut profiles, quic.ListenerProfile(identity: m12_identity(),
+        transport: moq.transport_config(mlim)))
+    let b_quic = result.unwrap(quic.endpoint(provide.random(8803), m12_ep_cfg(), take profiles))
     let br = result.unwrap(bridge.bridge(clock, b_cfg, take b_quic, take server_w, 1200, mlim, 4,
         "sfu.bridge", "/room"))
-    let sub_q = result.unwrap(quic.endpoint(provide.random(8805), m12_ep_cfg(), None))
+    let sub_q = result.unwrap(quic.endpoint(provide.random(8805), m12_ep_cfg(), list.new()))
     let mut sub_io = moq.mixed_driver(take sub_q, take client_w, 1)
     let web_session = if let Some(mut endpoint) = sub_io.driver.w {
         let mut protocols: List[String] = list.new()
@@ -811,7 +813,8 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     }
     // RFC 9605 Appendix C.3 ciphertext as one marker-clear Opus RTP payload.
     // The bridge has no key and the subscriber must get the exact payload.
-    let cipher = option.unwrap(std.hex.decode(
+    let mut cipher: Bytes = list.new()
+    assert(std.hex.decode(mut cipher,
         b"9901234567b7412c2513a1b66dbb48841bbaf17f598751176ad847681a69c6d0b091c07018ce4adb34eb"))
     m12_carried(mut r, y, py_audio, 1, 960, false, clone(cipher))
     for _ in 0u64 .. 24 {
@@ -1082,4 +1085,10 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     drop(take dpy)
     result.unwrap(task.join(take served))
     Ok(())
+}
+
+fn hex_bytes(text: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    assert(std.hex.decode(mut out, text))
+    out
 }

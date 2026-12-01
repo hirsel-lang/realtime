@@ -11,7 +11,6 @@ members=(
 status=0
 for member in "${members[@]}"; do
     "$HIRSEL" fetch "$member" --locked
-    "$HIRSEL" laws check "$member" --frozen
     "$HIRSEL" test "$member" --frozen --target "$target" --rerun --test-timeout 300 || status=1
 done
 for program in webtransport/browser webrtc_sfu/service; do

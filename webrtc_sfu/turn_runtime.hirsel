@@ -491,7 +491,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
     let (take server_socket, local) = match host.udp_bind(n, endpoint.bind, options) {
         Ok(take opened) => take opened,
         Error(e) => {
-            say(out, std.net.error_text(e, UdpBind, endpoint.bind))
+            say(out, signal.net_error(e, UdpBind, endpoint.bind))
             return Error(Config)
         },
     }
@@ -499,7 +499,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
     let (take listener, tcp_bound) = match host.listen(n, tcp, 16) {
         Ok(take opened) => take opened,
         Error(e) => {
-            say(out, std.net.error_text(e, Listen, tcp))
+            say(out, signal.net_error(e, Listen, tcp))
             return Error(Config)
         },
     }
@@ -512,7 +512,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         allocation_endpoint, sockets) {
         Ok(take opened) => take opened,
         Error(e) => {
-            say(out, std.net.error_text(e, UdpBind, Addr(ip: allocation_endpoint.bind.ip, port: 0)))
+            say(out, signal.net_error(e, UdpBind, Addr(ip: allocation_endpoint.bind.ip, port: 0)))
             return Error(Config)
         },
     }

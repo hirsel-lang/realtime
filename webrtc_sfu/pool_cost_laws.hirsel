@@ -454,7 +454,7 @@ fn topology_room(participants: u16, sections: u8, tracks: u16) -> Result[router.
 
 fn refused_session(text: Bytes, name: String) {
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     match peer.read_session(text, decode) {
         Error(Range(key)) if key == name => {},
         _ => fail("a peer session bound was accepted or refused under another name"),
@@ -480,7 +480,7 @@ fn peer_session_profile() -> Result[(), ()] {
     refused_session(b"peer.SessionSettings(probe_retry_ns: Some(999999999))",
         "place.sfu.probe_initial_retry_ns")
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     let most = result.unwrap(peer.read_session(
         b"peer.SessionSettings(nack_pairs: Some(288), rewrite_ranges: Some(65))", decode))
     if most.nack_pairs != 288 || most.rewrite_ranges != 65 || most.rewrite_frames != 64 ||

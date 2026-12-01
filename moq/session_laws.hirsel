@@ -6,8 +6,8 @@ const MOQ_CLIENT_ADDR: Addr = std.net.localhost(25101)
 const MOQ_SERVER_ADDR: Addr = std.net.localhost(25102)
 
 fn moq_cert() -> Bytes {
-    option.unwrap(std.hex.decode(
-        b"308201043081aba003020102020101300a06082a8648ce3d040302300c310a300806035504030c0171301e170d3236313132363030303030305a170d3236313132373030303030305a300c310a300806035504030c01713059301306072a8648ce3d020106082a8648ce3d030107034200045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032300a06082a8648ce3d040302034800304502203ae1fbb72d234a6ce188c8693380ed8526f5b7fc48e3a19f12b3eefc486199a50221009a76d6d74202fdfd262bc39acea04d8d6a9924558f8e0672fbdf1e7bcfc0a537"))
+    hex_bytes(
+        b"308201043081aba003020102020101300a06082a8648ce3d040302300c310a300806035504030c0171301e170d3236313132363030303030305a170d3236313132373030303030305a300c310a300806035504030c01713059301306072a8648ce3d020106082a8648ce3d030107034200045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032300a06082a8648ce3d040302034800304502203ae1fbb72d234a6ce188c8693380ed8526f5b7fc48e3a19f12b3eefc486199a50221009a76d6d74202fdfd262bc39acea04d8d6a9924558f8e0672fbdf1e7bcfc0a537")
 }
 
 fn moq_digest() -> Inline[u8, 32] {
@@ -89,14 +89,15 @@ fn web_session(mut io: moq.LinkIo[moq.MixedDriver], s: webtransport.SessionHandl
 
 fn native_server(seed: u64, limits: moq.Limits) -> Peer {
     let t = moq.transport_config(limits)
-    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), Some((
-        moq_identity(), take t))))
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
+    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), take profiles))
     Peer(io: moq.mixed_driver(take q, None, 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
 }
 
 fn native_client(seed: u64) -> Peer {
-    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), None))
+    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), list.new()))
     Peer(io: moq.mixed_driver(take q, None, 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
 }
@@ -104,15 +105,16 @@ fn native_client(seed: u64) -> Peer {
 fn wt_server(seed: u64) -> Peer {
     let wt = wt_endpoint()
     let t = webtransport.transport(wt)
-    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), Some((
-        moq_identity(), take t))))
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
+    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), take profiles))
     Peer(io: moq.mixed_driver(take q, Some(take wt), 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
 }
 
 fn wt_client(seed: u64) -> Peer {
     let wt = wt_endpoint()
-    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), None))
+    let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), list.new()))
     Peer(io: moq.mixed_driver(take q, Some(take wt), 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
 }
@@ -121,7 +123,7 @@ fn deliver_peer(mut from: Peer, mut to: Peer, from_addr: Addr, now: u64, mut wir
     mut packets: List[quic.Output]) -> u64 {
     list.clear(mut wire)
     list.clear(mut packets)
-    let _ = quic.poll(mut from.io.driver.q, now, mut wire, mut packets)
+    let _ = quic.poll(mut from.io.driver.q, mut wire, mut packets, now)
     let mut count = 0u64
     for output in packets {
         if let Transmit(..) = output {
@@ -132,8 +134,8 @@ fn deliver_peer(mut from: Peer, mut to: Peer, from_addr: Addr, now: u64, mut wir
     let mut qevents: List[quic.Event] = list.new()
     for output in packets {
         if let Transmit(at: at, len: len, ..) = output {
-            quic.receive_datagram(mut to.io.driver.q, now, from_addr, 0, mut wire, at, len,
-                mut qevents)
+            quic.receive_datagram(mut to.io.driver.q, mut qevents, now, from_addr, 0, mut wire, at,
+                len)
         }
     }
     let has_wt = match to.io.driver.w {
@@ -297,7 +299,7 @@ fn queued_deadline_row(row: u64) -> Result[(), String] {
     let sibling_st: quic.StreamId = StreamId(11)
     let next_st: quic.StreamId = StreamId(15)
     let mut prefix: Bytes = list.with_capacity(64)
-    if let Ok((_, false)) = quic.read(mut client.io.driver.q, c, st, mut prefix) {
+    if let Ok(false) = quic.read(mut client.io.driver.q, c, st, mut prefix) {
         // moqt-23 §11.3.1: Type Flags 0x10 with PROPERTIES and FIRST_OBJECT, alias 0, group 1,
         // priority 10.
         if prefix != b"\x51\x00\x01\x0a" {
@@ -1383,9 +1385,9 @@ fn object_bytes_and_no_preread_reserve() -> Result[(), ()] {
     for step in 0u64 .. 40 {
         let t = 14 + step * 10 * MS_NS
         let mut qev_c: List[quic.Event] = list.new()
-        quic.timeout(mut cc.io.driver.q, t, mut qev_c)
+        quic.timeout(mut cc.io.driver.q, mut qev_c, t)
         let mut qev_s: List[quic.Event] = list.new()
-        quic.timeout(mut sc.io.driver.q, t, mut qev_s)
+        quic.timeout(mut sc.io.driver.q, mut qev_s, t)
         settle_pair(mut cc, mut sc, t)
         if list.len(received_objects(cc.events)) >= 1 {
             break
@@ -1526,7 +1528,7 @@ fn two_sessions_preserve_peer(tasks: Tasks) -> Result[(), ()] waits {
 @test
 fn duplicate_evidence_settings() -> Result[(), ()] {
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     match moq.read_limits(b"moq.SessionSettings(duplicate_entries: Some(0))", decode) {
         Error(Range(key)) if key == "place.moq.duplicate_entries" => {},
         _ => fail("a zero-entry evidence limit was accepted"),
@@ -1585,7 +1587,7 @@ fn duplicate_evidence_settings() -> Result[(), ()] {
 
 fn refused_setting(text: Bytes, name: String) {
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     match moq.read_limits(text, decode) {
         Error(Range(key)) if key == name => {},
         _ => fail("a MoQ session bound was accepted or refused under another name"),
@@ -1597,7 +1599,7 @@ fn refused_setting(text: Bytes, name: String) {
 @test
 fn funded_session() -> Result[(), ()] {
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     refused_setting(b"moq.SessionSettings(tracks: Some(0))", "place.moq.tracks")
     refused_setting(b"moq.SessionSettings(control_bytes: Some(65534))", "place.moq.control_bytes")
     refused_setting(b"moq.SessionSettings(object_bytes: Some(0))", "place.moq.object_bytes")

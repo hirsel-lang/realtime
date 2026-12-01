@@ -251,7 +251,10 @@ pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
     let mtu: u64 = int.widen(cfg.max_mtu)
     let flat_pins = flatten_peer_pins(bindings)
     let transport = cascade_transport(limits, Some(take flat_pins))
-    let ep = quic.endpoint(r, take cfg, Some((take identity, take transport))) ?=> |e| Quic(e)
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(mut profiles, quic.ListenerProfile(identity: take identity,
+        transport: take transport))
+    let ep = quic.endpoint(r, take cfg, take profiles) ?=> |e| Quic(e)
     let send = LinkSendBatch(wire: list.with_capacity(batch * mtu), tx: list.with_capacity(batch),
         outputs: list.with_capacity(batch))
     Ok(LinkHub(node: local_node, limits: limits, ep: take ep, peer_pins: take bindings,
@@ -264,7 +267,8 @@ pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
 /// Update the accepting side's allowed `(NodeId, pins)` bindings (e.g. from `directory.peer_pins`).
 pub fn set_peer_pins(mut hub: LinkHub, take bindings: List[PeerPins]) {
     let flat_pins = flatten_peer_pins(bindings)
-    quic.set_client_pins(mut hub.ep, Some(take flat_pins))
+    // The hub listens with the ALPN profile, so the profile exists.
+    result.unwrap(quic.set_client_pins(mut hub.ep, ALPN, Some(take flat_pins)))
     hub.peer_pins = take bindings
 }
 
@@ -585,11 +589,11 @@ pub fn stage_links(mut hub: LinkHub, now: u64, mut out: List[LinkEvent]) -> Opti
     }
     let mut raw = replace(mut hub.quic_events, list.new())
     list.clear(mut raw)
-    quic.timeout(mut hub.ep, now, mut raw)
+    quic.timeout(mut hub.ep, mut raw, now)
     process_events(mut hub, take raw, mut out)
     list.clear(mut hub.send.outputs)
     list.clear(mut hub.send.wire)
-    let wake = quic.poll(mut hub.ep, now, mut hub.send.wire, mut hub.send.outputs)
+    let wake = quic.poll(mut hub.ep, mut hub.send.wire, mut hub.send.outputs, now)
     for o in hub.send.outputs {
         if let Transmit(to: to, at: at, len: len, ecn: ecn, send_at: _) = o {
             list.push(mut hub.send.tx, UdpTx(to: to, at: at, len: len, ecn: ecn))
@@ -645,7 +649,7 @@ pub fn receive_datagram(mut hub: LinkHub, now: u64, from: Addr, ecn: u8, mut dat
     len: u64, mut out: List[LinkEvent]) {
     let mut raw = replace(mut hub.quic_events, list.new())
     list.clear(mut raw)
-    quic.receive_datagram(mut hub.ep, now, from, ecn, mut data, at, len, mut raw)
+    quic.receive_datagram(mut hub.ep, mut raw, now, from, ecn, mut data, at, len)
     process_events(mut hub, take raw, mut out)
 }
 
@@ -657,7 +661,7 @@ pub fn drive_links(mut hub: LinkHub, clock: Clock, mut sock: UdpSocket, until: u
     }
     let mut raw = replace(mut hub.quic_events, list.new())
     list.clear(mut raw)
-    let res = quic.drive(mut hub.ep, clock, mut sock, until, mut raw)
+    let res = quic.drive(mut hub.ep, clock, mut sock, mut raw, until)
     process_events(mut hub, take raw, mut out)
     res
 }

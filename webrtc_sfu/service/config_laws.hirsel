@@ -16,19 +16,19 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     let media_a = Addr(ip: V4(127, 0, 0, 1), port: 45137)
     let media_b = Addr(ip: V4(127, 0, 0, 1), port: 45138)
     let alternate = Addr(ip: V4(127, 0, 0, 2), port: 45137)
-    let (take send_socket, _) = host.udp_bind(n, media_a, options) ?=> |e| std.net.error_text(e,
-        UdpBind, media_a)
-    let (take recv_socket, _) = host.udp_bind(n, media_b, options) ?=> |e| std.net.error_text(e,
-        UdpBind, media_b)
+    let (take send_socket, _) = host.udp_bind(n, media_a,
+        options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, media_a)
+    let (take recv_socket, _) = host.udp_bind(n, media_b,
+        options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, media_b)
     match host.udp_bind(n, alternate, options) {
         Ok(take _unexpected) => return Error("the SFU could bind media on an unconfigured address"),
         Error(Denied) => {
-            if std.net.error_text(Denied, UdpBind, alternate) !=
+            if webrtc_sfu.signal.net_error(Denied, UdpBind, alternate) !=
                 "Denied: UdpBind IPv4 127.0.0.2 port 45137" {
                 return Error("the denial omitted the unconfigured media rule")
             }
         },
-        Error(e) => return Error(std.net.error_text(e, UdpBind, alternate)),
+        Error(e) => return Error(webrtc_sfu.signal.net_error(e, UdpBind, alternate)),
     }
     let mut sender = take send_socket
     let mut receiver = take recv_socket
@@ -47,24 +47,25 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
         return Error("the local media peer received different bytes")
     }
     let turn_udp = Addr(ip: V4(127, 0, 0, 1), port: 45136)
-    let (take _turn_udp, _) = host.udp_bind(n, turn_udp, options) ?=> |e| std.net.error_text(e,
-        UdpBind, turn_udp)
+    let (take _turn_udp, _) = host.udp_bind(n, turn_udp,
+        options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, turn_udp)
     for port in 45139u16 .. 45141u16 {
         let relay = Addr(ip: V4(127, 0, 0, 1), port)
-        let (take _relay, _) = host.udp_bind(n, relay, options) ?=> |e| std.net.error_text(e,
-            UdpBind, relay)
+        let (take _relay, _) = host.udp_bind(n, relay, options) ?=> |e| webrtc_sfu.signal.net_error(
+            e, UdpBind, relay)
     }
     let beyond = Addr(ip: V4(127, 0, 0, 1), port: 45141)
     let Error(Denied) = host.udp_bind(n, beyond, options) else {
         return Error("the SFU retained a UDP port beyond the relay span")
     }
     let room = Addr(ip: V4(127, 0, 0, 1), port: 45130)
-    let (take _room_listener, _) = host.listen(n, room, 1) ?=> |e| std.net.error_text(e, Listen,
+    let (take _room_listener, _) = host.listen(n, room, 1) ?=> |e| webrtc_sfu.signal.net_error(e,
+        Listen, room)
+    let take _client = host.connect(n, room, Never) ?=> |e| webrtc_sfu.signal.net_error(e, Connect,
         room)
-    let take _client = host.connect(n, room, Never) ?=> |e| std.net.error_text(e, Connect, room)
     let turn_tcp = Addr(ip: V4(0, 0, 0, 0), port: 45136)
-    let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| std.net.error_text(e, Listen,
-        turn_tcp)
+    let (take _turn_listener, _) = host.listen(n, turn_tcp, 1) ?=> |e| webrtc_sfu.signal.net_error(
+        e, Listen, turn_tcp)
     s.media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
     s.media_advertise = Some(V4(127, 0, 0, 1))
     s.units = 1
@@ -72,7 +73,7 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     let wildcard_net = webrtc_sfu.signal.narrow(wildcard.endpoints, parent)?
     let wildcard_media = Addr(ip: V4(0, 0, 0, 0), port: 45141)
     let (take _wildcard, _) = host.udp_bind(wildcard_net, wildcard_media,
-        options) ?=> |e| std.net.error_text(e, UdpBind, wildcard_media)
+        options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, wildcard_media)
     s.listen.port = 0
     let invalid = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
     match webrtc_sfu.signal.narrow(invalid.endpoints, parent) {

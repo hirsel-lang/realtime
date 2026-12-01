@@ -1,6 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/dtls",
     version: "1.0.0",
+    min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [
         ("wire.hirsel", "dtls"),
@@ -13,7 +14,10 @@ pkg_v1.Package(
         ("flights.hirsel", "dtls"),
         ("receive.hirsel", "dtls"),
     ],
-    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("replay", Toolchain(package: "replay", major: 1, authority: [])),
+    ],
     tests: Some(Tests(
         sources: [
             ("laws.hirsel", "laws"),

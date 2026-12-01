@@ -232,8 +232,8 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
             let mut w = rtp.ext.writer()
             let _ = rtp.ext.put_level(mut w, src_map, true, 12)
             let mut raw_rtp: Bytes = list.with_capacity(128)
-            let _ = rtp.header.write(rtp.header.Fields(marker: true, pt: 120, seq: 1, ts: 90000,
-                ssrc: 0x11223344), view w, mut raw_rtp) ?=> |_| "header_write"
+            let _ = rtp.header.write(mut raw_rtp, rtp.header.Fields(marker: true, pt: 120, seq: 1, ts: 90000,
+                ssrc: 0x11223344), view w) ?=> |_| "header_write"
             list.append(mut raw_rtp, b"\x90\x01\x02\x03")
             let mut canon_rtp: Bytes = list.new()
             if let Error(_) = cascade.rewrite_to_canon(raw_rtp, Vp8, src_map, mut canon_rtp) {
@@ -445,7 +445,7 @@ fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
         home_pin: hpin, script: take script, seed: seed) = take cfg
     let mut sock = take given
     let mut ep = result.unwrap(quic.endpoint(provide.random(seed), cascade.cascade_endpoint_config(
-        provide.random(seed + 1), 2), None))
+        provide.random(seed + 1), 2), list.new()))
     let h = result.unwrap(quic.connect(mut ep, host.mono_ns(clock), haddr, "cascade", single_pin(
         hpin), Some(rebuild_id(take k, take c)), cascade.cascade_transport(
         cascade.default_link_limits(), None)))
@@ -455,8 +455,8 @@ fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
     let mut closed = false
     while !closed && host.mono_ns(clock) < K9B_END {
         let now = host.mono_ns(clock)
-        result.unwrap(quic.drive(mut ep, clock, mut sock, order.min(now + 20 * MS, K9B_END),
-            mut events))
+        result.unwrap(quic.drive(mut ep, clock, mut sock, mut events, order.min(now + 20 * MS,
+            K9B_END)))
         for take ev in take events {
             match take ev {
                 Connected(..) => {
@@ -618,7 +618,7 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
 fn cascade_path_floor(tasks: Tasks) -> Result[(), ()] waits {
     let (_, clock) = std.sim.world.new(918, 0, 0)
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     let lower = result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(19))", decode))
     let upper = result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(1441))", decode))
     let node = cascade.node_id(b"unusable")
@@ -642,7 +642,7 @@ fn cascade_path_floor(tasks: Tasks) -> Result[(), ()] waits {
 fn funded_link_hub() -> Result[(), ()] {
     let (_, clock) = std.sim.world.new(919, 0, 0)
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1)
+        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0, validation_bytes: 0)
     let node = cascade.node_id(b"funded")
     let limits = result.unwrap(cascade.read_link(
         b"cascade.LinkSettings(drain_events: Some(3), send_batch: Some(2))", decode))

@@ -85,7 +85,8 @@ fn str_arg(a: Args, idx: u64) -> String {
 }
 
 fn parse_pin(hex_text: String) -> quic.handshake.Pin {
-    let digest = option.unwrap(std.hex.decode(string.as_bytes(hex_text)))
+    let mut digest: Bytes = list.new()
+    assert(std.hex.decode(mut digest, string.as_bytes(hex_text)))
     let mut d: Inline[u8, 32] =[0; 32]
     for i in 0u64 .. 32 {
         d[i] = digest[i]
@@ -94,8 +95,10 @@ fn parse_pin(hex_text: String) -> quic.handshake.Pin {
 }
 
 fn load_identity(dir: Dir) -> quic.handshake.Identity waits {
-    let cert = result.unwrap(std.file.read(dir, "cert.der"))
-    let key_bytes = result.unwrap(std.file.read(dir, "key.der"))
+    let mut cert: Bytes = list.new()
+    result.unwrap(std.file.read(dir, mut cert, "cert.der"))
+    let mut key_bytes: Bytes = list.new()
+    result.unwrap(std.file.read(dir, mut key_bytes, "key.der"))
     let key = result.unwrap(secret.seal(take key_bytes, "sign(p256)"))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, take cert)
@@ -111,8 +114,8 @@ fn make_canon_rtp(codec: webrtc_sfu.sdp.Codec, seq: u16, ts: u32, ssrc: u32, pay
     Bytes {
     let mut out: Bytes = list.with_capacity(12 + payload_len)
     let w = rtp.ext.writer()
-    let _ = result.unwrap(rtp.header.write(rtp.header.Fields(marker: true,
-        pt: webrtc_sfu.cascade.canon_pt(codec), seq: seq, ts: ts, ssrc: ssrc), view w, mut out))
+    let _ = result.unwrap(rtp.header.write(mut out, rtp.header.Fields(marker: true,
+        pt: webrtc_sfu.cascade.canon_pt(codec), seq: seq, ts: ts, ssrc: ssrc), view w))
     list.fill(mut out, payload_len, 0x90u8)
     take out
 }

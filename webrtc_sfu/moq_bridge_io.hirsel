@@ -126,9 +126,8 @@ fn bind(take l: BridgeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueue
     }
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, take leaf)
-    let identity: quic.handshake.Identity = Identity(chain: take chain, key: take signing_key,
-        alg: alg)
-    let (take web, take transport) = match take web_origin {
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(2)
+    let web = match take web_origin {
         Some(take origin) => {
             let mut origins: List[String] = list.with_capacity(1)
             list.push(mut origins, take origin)
@@ -145,14 +144,16 @@ fn bind(take l: BridgeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueue
                 memory_bytes: transport_bytes)
             let wt = webtransport.endpoint(take admission, take web_limits,
                 webtransport.default_settings(), grant) ?=> |e| WebTransport(e)
-            let mut t = webtransport.transport(wt)
-            list.push(mut t.alpn, moq.ALPN)
-            (Some(take wt), take t)
+            list.push(mut profiles, quic.ListenerProfile(identity: Identity(chain: clone(chain),
+                key: secret.share(signing_key), alg: alg), transport: webtransport.transport(wt)))
+            Some(take wt)
         },
-        None => (None, moq.transport_config(limits)),
+        None => None,
     }
+    list.push(mut profiles, quic.ListenerProfile(identity: Identity(chain: take chain,
+        key: take signing_key, alg: alg), transport: moq.transport_config(limits)))
     let mtu = ep.max_mtu
-    let server = quic.endpoint(r, take ep, Some((take identity, take transport))) ?=> |e| Quic(e)
+    let server = quic.endpoint(r, take ep, take profiles) ?=> |e| Quic(e)
     let (take socket, local) = host.udp_bind(n, at, options) ?=> |e| Bind(e)
     let (take doors, take control_in, take media) = units.inboxes_with(local, cfg.unit, total,
         plane, q) ?=> |e| Router(e)
@@ -278,7 +279,7 @@ fn ring(mut socket: UdpSocket, clock: Clock, timeout: u64, doors: List[units.Doo
 
 pub fn receive(mut b: Bridge, now: u64, from: Addr, ecn: u8, mut data: Bytes, at: u64, len: u64) {
     let mut qev: List[quic.Event] = list.new()
-    quic.receive_datagram(mut b.io.driver.q, now, from, ecn, mut data, at, len, mut qev)
+    quic.receive_datagram(mut b.io.driver.q, mut qev, now, from, ecn, mut data, at, len)
     socket_events(mut b, now, qev)
 }
 
@@ -377,7 +378,7 @@ pub fn stage(mut b: Bridge, now: u64) -> Option[u64] {
         return Some(now)
     }
     let mut qev: List[quic.Event] = list.new()
-    quic.timeout(mut b.io.driver.q, now, mut qev)
+    quic.timeout(mut b.io.driver.q, mut qev, now)
     socket_events(mut b, now, qev)
     admit(mut b)
     let mut web: List[webtransport.Event] = list.new()
@@ -389,7 +390,7 @@ pub fn stage(mut b: Bridge, now: u64) -> Option[u64] {
     web_events(mut b, now, web)
     let mq = moq.publisher_poll(mut b.publisher, mut b.io, now)
     list.clear(mut b.send.outputs)
-    let q = quic.poll(mut b.io.driver.q, now, mut b.send.wire, mut b.send.outputs)
+    let q = quic.poll(mut b.io.driver.q, mut b.send.wire, mut b.send.outputs, now)
     for o in b.send.outputs {
         if let Transmit(to: to, at: at, len: len, ecn: ecn, send_at: _) = o {
             list.push(mut b.send.tx, UdpTx(to: to, at: at, len: len, ecn: ecn))

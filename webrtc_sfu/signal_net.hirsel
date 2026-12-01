@@ -84,3 +84,10 @@ pub fn narrow(e: Endpoints, n: Net) -> Result[Net, String] {
         },
     }
 }
+
+/// An address operation's error as one line: its direction, IP family, address and port.
+pub fn net_error(e: NetError, dir: NetDirection, addr: Addr) -> String {
+    let mut text = string.new()
+    std.net.push_error(mut text, e, dir, addr)
+    take text
+}

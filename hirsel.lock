@@ -5,7 +5,7 @@ version = 2
 id = "hirsel.ai/dtls@1"
 version = "1.0.0"
 source = "member:dtls"
-edges = ["std@1"]
+edges = ["replay@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/media_bits@1"
@@ -53,13 +53,13 @@ edges = ["hirsel.ai/media_bits@1", "hirsel.ai/rtp@1", "std@1"]
 id = "hirsel.ai/sframe@1"
 version = "1.0.0"
 source = "member:sframe"
-edges = ["hirsel.ai/media_bits@1", "std@1"]
+edges = ["hirsel.ai/media_bits@1", "replay@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/srtp@1"
 version = "1.0.0"
 source = "member:srtp"
-edges = ["hirsel.ai/rtp@1", "std@1"]
+edges = ["hirsel.ai/rtp@1", "replay@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/stun_ice@1"
@@ -101,6 +101,11 @@ edges = ["hirsel.ai/quic@1", "hirsel.ai/webtransport@1", "std@1"]
 id = "lease_directory@1"
 source = "toolchain"
 edges = ["std@1", "store@1"]
+
+[[package]]
+id = "replay@1"
+source = "toolchain"
+edges = ["std@1"]
 
 [[package]]
 id = "runner@1"

@@ -10,7 +10,9 @@ pub type Admission {
 }
 
 pub type Limits {
-    /// No default. A refused Origin receives 403 before the application is asked.
+    /// No default. Build the policy with an explicit origin allowlist and `require_origin` flag.
+    /// Invalid entries refuse configuration. A refused Origin receives 403 before the application is asked.
+    /// See the [shared upgrade rules](spec/http.md#websocket-origin-policy).
     origin: std.http_origin.OriginPolicy,
     /// No default. Zero disables sessions. A request over the endpoint limit receives 429.
     /// Opening refuses with Budget if the endpoint grant cannot cover all session slots.
@@ -798,11 +800,12 @@ fn read_more(mut e: quic.Endpoint, c: quic.ConnectionHandle, id: quic.StreamId, 
         if list.len(buf) >= list.capacity(buf) {
             return Ok(false)
         }
-        let (n, fin) = quic.read(mut e, c, id, mut buf)?
+        let before = list.len(buf)
+        let fin = quic.read(mut e, c, id, mut buf)?
         if fin {
             return Ok(true)
         }
-        if n == 0 {
+        if list.len(buf) == before {
             return Ok(false)
         }
     }
