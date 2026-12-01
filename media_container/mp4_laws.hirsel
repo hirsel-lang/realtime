@@ -134,5 +134,9 @@ fn avc_fixture() -> Bytes {
     list.append(mut encoded,
         b"QABASBQAQ9wcABASEAAAAAVBmiAgiwAAAAVBmkBSLAAAAENtZnJhAAAAK3RmcmEBAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAC3QEBAQAAABBtZnJv")
     list.append(mut encoded, b"AAAAAAAAAEM=")
-    option.unwrap(std.base64.decode(encoded))
+    let mut data: Bytes = list.new()
+    if !std.base64.decode(mut data, encoded) {
+        fail("invalid fixture base64")
+    }
+    take data
 }
