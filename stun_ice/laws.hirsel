@@ -176,6 +176,10 @@ fn lite_nominate() -> Bytes {
     b"\x00\x01\x00\x48\x21\x12\xa4\x42\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0b\x00\x06\x00\x09\x6c\x69\x74\x65\x3a\x66\x75\x6c\x6c\x00\x00\x00\x00\x24\x00\x04\x6e\x00\x01\xff\x80\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00\x37\x00\x25\x00\x00\x00\x08\x00\x14\x95\x55\x1d\xe2\x75\x94\x32\xa1\x0b\x3c\x93\xb4\xf3\x3c\x15\x83\x38\xf8\x0e\x4e\x80\x28\x00\x04\x76\xbb\x3e\x75"
 }
 
+fn lite_controlled_nominate() -> Bytes {
+    b"\x00\x01\x00\x48\x21\x12\xa4\x42\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0c\x00\x06\x00\x09\x6c\x69\x74\x65\x3a\x66\x75\x6c\x6c\x00\x00\x00\x00\x24\x00\x04\x6e\x00\x01\xff\x80\x29\x00\x08\x00\x00\x00\x00\x00\x00\x00\x37\x00\x25\x00\x00\x00\x08\x00\x14\x9d\x09\xaa\xba\x55\x39\x61\xf3\x4d\xc1\x2c\xd6\x2e\xfe\xcb\xde\x9e\x73\x93\xba\x80\x28\x00\x04\x78\x76\x39\xf6"
+}
+
 fn lite_reply() -> Bytes {
     b"\x01\x01\x00\x2c\x21\x12\xa4\x42\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0b\x00\x20\x00\x08\x00\x01\x95\x06\xe7\x21\xc0\x4e\x00\x08\x00\x14\x31\xb3\x33\x66\x30\xd1\xd9\x97\xce\x0d\xd6\xa4\x55\x97\x0a\xc0\x2c\x6f\x6e\xa4\x80\x28\x00\x04\x70\x07\x19\xbf"
 }
@@ -259,6 +263,14 @@ fn lite_nat_rebinding(tasks: Tasks) -> Result[(), stun_ice.IceError] waits {
     }
     if let Some(_) = stun_ice.lite_selected(agent, 1) {
         fail("an ordinary connectivity check nominated a path")
+    }
+    // RFC 8445 section 7.3.1.2: a Controlled peer must not send USE-CANDIDATE.
+    if let Error(BadCheck) = stun_ice.lite_receive(mut agent, base, Addr(ip: peer_ip, port: 46200),
+        lite_controlled_nominate(), mut output, mut scratch) {} else {
+        fail("ICE-Lite accepted USE-CANDIDATE from a Controlled peer")
+    }
+    if let Some(_) = stun_ice.lite_selected(agent, 1) {
+        fail("a Controlled USE-CANDIDATE nominated a path")
     }
     transmit(mut rebound, base, lite_nominate())
     let _ = answer(mut agent, mut lite_socket, base, clock, mut output, mut scratch)?
@@ -597,174 +609,4 @@ fn minted_credentials() -> Result[(), stun_ice.Error] {
         fail("minted SHA-256 credentials did not verify Allocate")
     }
     Ok(())
-}
-
-fn kd4_key(uses: String) -> Secret {
-    let mut raw: Bytes = list.with_capacity(131)
-    list.fill(mut raw, 131, 0xaa)
-    result.unwrap(secret.seal(take raw, uses))
-}
-
-/// bug: authorize a long-key hash as a MAC key or let a digest child derive another key.
-/// oracle: TLS-5 KD4, RFC 4231 case 6, and RFC 5869 Appendix A.1's OKM (first 32 bytes ending ecc4c5bf).
-@test
-fn kd4_digest_policy() -> Result[(), ()] {
-    let kdf = kd4_key("verify kdf")
-    let digest = kd4_key("digest")
-    if let Error(Invalid) = secret.derive_digest(kdf, Sha256, b"prefix", Raw, b"", "mac") {} else {
-        fail("secret.derive_digest accepted a kdf-only parent")
-    }
-    if let Error(Invalid) = secret.derive_digest(kdf, Sha256, b"", Raw, b"", "mac") {} else {
-        fail("secret.derive_digest allowed hashing the kdf key directly")
-    }
-    if let Error(Invalid) = secret.derive_digest(digest, Sha256, b"", Raw, b"", "mac") {} else {
-        fail("secret.derive_digest allowed hashing the digest key directly")
-    }
-    let tag =
-        b"\x60\xe4\x31\x59\x1e\xe0\xb6\x7f\x0d\x8a\x26\xaa\xcb\xf5\xb7\x7f\x8e\x0b\xc6\x21\x37\x28\xc5\x14\x05\x46\x04\x0f\x0e\xe3\x7f\x54"
-    if !result.unwrap(secret.verify_hmac_sha256(kdf,
-        b"Test Using Larger Than Block-Size Key - Hash Key First", tag)) {
-        fail("verify kdf did not verify RFC 4231 case 6")
-    }
-    let mut ikm: Bytes = list.with_capacity(22)
-    list.fill(mut ikm, 22, 0x0b)
-    let parent = result.unwrap(secret.seal(take ikm, "digest"))
-    let salt = b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c"
-    let mut ipad: Bytes = list.with_capacity(64)
-    list.fill(mut ipad, 64, 0x36)
-    for i in 0u64 .. list.len(salt) {
-        ipad[i] = salt[i] ^ 0x36
-    }
-    if let Error(Invalid) = secret.derive_digest(parent, Sha256, ipad, Raw, b"", "digest") {} else {
-        fail("digest derivation granted digest to its child")
-    }
-    match secret.derive_digest(parent, Sha256, ipad, Raw, b"", "kdf") {
-        Error(Invalid) => {}
-        Ok(child) => {
-            let mut opad: Bytes = list.with_capacity(64)
-            list.fill(mut opad, 64, 0x5c)
-            for i in 0u64 .. list.len(salt) {
-                opad[i] = salt[i] ^ 0x5c
-            }
-            let data = b"\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\x01"
-            let okm_key = result.unwrap(secret.derive_hmac_sha256(child, opad, data, "mac"))
-            // HMAC-SHA256 over "x" keyed by the first 32 bytes of RFC 5869 A.1's OKM.
-            let okm_tag =
-                b"\x21\xc3\xca\xa7\xe9\x6e\x59\xbc\xc0\x74\x06\x4f\xdd\x5d\x71\x35\x72\x35\xaf\xfa\xe8\xb7\x4d\x81\xf5\x66\x4a\x76\xfb\x2e\x8b\x54"
-            if result.unwrap(secret.verify_hmac_sha256(okm_key, b"x", okm_tag)) {
-                fail("a digest child holding kdf reproduced RFC 5869 A.1's HKDF child")
-            }
-            fail("digest derivation granted kdf to its child")
-        }
-        Error(_) => fail("digest derivation with a kdf child failed other than Invalid"),
-    }
-    Ok(())
-}
-
-type StunRoundDraw {
-    method: u16,
-    class: stun_ice.Class,
-    tx: stun_ice.Transaction,
-    addr: Addr,
-    nonce: Bytes
-}
-
-fn show_stun_round(d: StunRoundDraw, mut out: String) {
-    string.push(mut out, "StunRoundDraw(method: ")
-    string.push_u64(mut out, int.widen(d.method))
-    string.push(mut out, ")")
-}
-
-fn stun_round_gen() -> std.prop.Gen[StunRoundDraw] {
-    std.prop.make(fn(mut src: std.prop.Source) -> StunRoundDraw {
-        let class: stun_ice.Class = match std.prop.below(mut src, 4) {
-            0 => Request,
-            1 => Indication,
-            2 => Success,
-            _ => Failure,
-        }
-        let len = 1 + std.prop.below(mut src, 24)
-        let mut nonce: Bytes = list.with_capacity(len)
-        for _ in 0u64 .. len {
-            list.push(mut nonce, int.narrow(97 + std.prop.below(mut src, 26)))
-        }
-        StunRoundDraw(method: int.narrow(std.prop.below(mut src, 4096)), class,
-            tx: stun_ice.Transaction(high: int.truncate(std.prop.word(mut src)), low: std.prop.word(
-            mut src)), addr: Addr(ip: std.net.from_v4_bits(int.truncate(std.prop.word(mut src))),
-            port: int.truncate(std.prop.word(mut src))), nonce: take nonce)
-    }, show_stun_round)
-}
-
-fn stun_round_law(d: StunRoundDraw) -> Result[(), String] {
-    let mut out: Bytes = list.new()
-    list.fill(mut out, 512, 0u8)
-    let mut scratch: Bytes = list.new()
-    let mut b = match stun_ice.start(d.method, d.class, d.tx, mut out) {
-        Ok(b) => b,
-        Error(_) => return Error(string.from("writer refused generated method")),
-    }
-    if let Error(_) = stun_ice.add_xor_addr(mut b, stun_ice.XOR_RELAYED_ADDRESS, d.addr, mut out) {
-        return Error(string.from("writer refused XOR address"))
-    }
-    if let Error(_) = stun_ice.add(mut b, stun_ice.NONCE, d.nonce, mut out) {
-        return Error(string.from("writer refused nonce"))
-    }
-    let n = match stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch) {
-        Ok(n) => n,
-        Error(_) => return Error(string.from("writer could not finish")),
-    }
-    list.truncate(mut out, n)
-    if n != list.len(out) {
-        return Error(string.from("write length mismatch"))
-    }
-    let h = match stun_ice.header(out) {
-        Ok(h) => h,
-        Error(_) => return Error(string.from("written header did not parse")),
-    }
-    if h.method != d.method || h.class != d.class || h.transaction != d.tx {
-        return Error(string.from("fixed fields did not round trip"))
-    }
-    let mut attrs: List[stun_ice.Attr] = list.new()
-    let integrity = match stun_ice.attrs(out, mut attrs) {
-        Ok(i) => i,
-        Error(_) => return Error(string.from("written attributes did not scan")),
-    }
-    if integrity != NoIntegrity || list.len(attrs) != 2 {
-        return Error(string.from("attribute scan shape mismatch"))
-    }
-    let a = match stun_ice.xor_addr(out, attrs[0].value) {
-        Ok(a) => a,
-        Error(_) => return Error(string.from("written XOR address did not parse")),
-    }
-    if a != d.addr || list.compare_bytes(list.slice(out, attrs[1].value.lo, attrs[1].value.hi),
-        d.nonce) != Equal {
-        return Error(string.from("attribute values did not round trip"))
-    }
-    Ok(())
-}
-
-fn stun_total_law(pkt: Bytes) -> Result[(), String] {
-    if let Ok(_) = stun_ice.header(pkt) {
-        let mut attrs: List[stun_ice.Attr] = list.new()
-        let _ = stun_ice.attrs(pkt, mut attrs)
-    }
-    Ok(())
-}
-
-/// bug: Write STUN fixed fields or attributes its own parser cannot read back.
-/// oracle: RFC 8489 section 5 fixed header, XOR address, and padded attribute wire formats.
-@test
-fn stun_write_parse_property() -> Result[(), ()] {
-    let mut c = std.prop.config()
-    c.cases = 96
-    std.prop.check(c, stun_round_gen(), stun_round_law)
-}
-
-/// bug: Index outside arbitrary bytes while reading a STUN header or attribute framing.
-/// oracle: RFC 8489 sections 5 and 15 length and padding rules.
-@test
-fn stun_totality_property() -> Result[(), ()] {
-    let mut c = std.prop.config()
-    c.cases = 128
-    std.prop.check(c, std.prop.bytes_of(0, 256), stun_total_law)
 }

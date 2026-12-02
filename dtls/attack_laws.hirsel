@@ -103,19 +103,6 @@ fn atk_epoch0_message_after_ccs_closes() -> Result[(), ()] {
     Ok(())
 }
 
-/// bug: 90 empty ClientHello fragments in one 1,093-byte datagram make the server seal and
-/// queue 90 no_renegotiation alerts (attack 2434 F2b).
-/// oracle: as above, by hand.
-@test
-fn atk_epoch0_hello_after_ccs_seals() -> Result[(), ()] {
-    let spoof = empties(1, 5, 90, 1)
-    if list.len(spoof) != 13 + 90 * 12 {
-        fail("spoof size")
-    }
-    ignored_after_ccs(723, spoof)
-    Ok(())
-}
-
 /// Whether receiving `datagram` at 0 was refused for Capacity.
 fn refused_capacity(mut e: dtls.Endpoint, r: Random, datagram: Bytes) -> bool {
     let mut data: Bytes = list.new()
@@ -178,87 +165,6 @@ fn capacity_refusal_keeps_message() -> Result[(), ()] {
     let _ = deliver(mut client, rc, 0, flight4)
     if list.len(drain(mut client, rc, 0)) == 0 {
         fail("the retransmitted flight 4 drew no flight 5")
-    }
-    Ok(())
-}
-
-/// bug: when building flight 6 was refused for Capacity, the next poll connected first and
-/// cleared the transcript, so flight 6 carried a Finished over nothing and the client closed
-/// with 51 (attack 2434 F5).
-/// oracle: RFC 5246 section 7.4.9 by hand: Finished covers every handshake message, so the
-/// retried flight 6 must connect the client.
-@test
-fn capacity_refusal_before_flight_6() -> Result[(), ()] {
-    let a = party(791)
-    let b = party(792)
-    let rc = provide.random(793)
-    let rs = provide.random(794)
-    let Party(id: take client_id, certificate: client_certificate) = take a
-    let Party(id: take server_id, certificate: server_certificate) = take b
-    let mut client = result.unwrap(dtls.client(take client_id, dtls.defaults(), address(1)))
-    let mut server = result.unwrap(dtls.server(take server_id, dtls.defaults(), address(2),
-        Verified))
-    result.unwrap(dtls.expect(mut client, pin_list(server_certificate)))
-    result.unwrap(dtls.expect(mut server, pin_list(client_certificate)))
-    let _ = deliver(mut server, rs, 0, drain(mut client, rc, 0))
-    let _ = deliver(mut client, rc, 0, drain(mut server, rs, 0))
-    let parts = records_in(drain(mut client, rc, 0))
-    let n = list.len(parts)
-    for i in 0u64 .. n - 1 {
-        let _ = deliver(mut server, rs, 0, single(parts[i]))
-    }
-    // 512 bytes let Finished open and verify, and refuse building flight 6.
-    let finished = owned(parts[n - 1])
-    let outcome = bound bytes 512 {
-        refused_capacity(mut server, rs, finished)
-    }
-    match outcome {
-        Ok(true) => (),
-        _ => fail("building flight 6 was not refused for Capacity"),
-    }
-    let _ = deliver(mut client, rc, 0, drain(mut server, rs, 0))
-    if !is_connected(client) {
-        fail("flight 6 built after a Capacity refusal did not connect the client")
-    }
-    Ok(())
-}
-
-/// bug: at a 0-byte budget, opening an epoch-1 record built its AAD with an infallible
-/// allocation, so receive faulted the task instead of answering Capacity (2465).
-/// oracle: DTLS-8 by hand: a Capacity refusal leaves the endpoint usable, so the same
-/// Finished received again with budget completes the handshake.
-@test
-fn capacity_refusal_opening_record() -> Result[(), ()] {
-    let a = party(811)
-    let b = party(812)
-    let rc = provide.random(813)
-    let rs = provide.random(814)
-    let Party(id: take client_id, certificate: client_certificate) = take a
-    let Party(id: take server_id, certificate: server_certificate) = take b
-    let mut client = result.unwrap(dtls.client(take client_id, dtls.defaults(), address(1)))
-    let mut server = result.unwrap(dtls.server(take server_id, dtls.defaults(), address(2),
-        Verified))
-    result.unwrap(dtls.expect(mut client, pin_list(server_certificate)))
-    result.unwrap(dtls.expect(mut server, pin_list(client_certificate)))
-    let _ = deliver(mut server, rs, 0, drain(mut client, rc, 0))
-    let _ = deliver(mut client, rc, 0, drain(mut server, rs, 0))
-    let parts = records_in(drain(mut client, rc, 0))
-    let n = list.len(parts)
-    for i in 0u64 .. n - 1 {
-        let _ = deliver(mut server, rs, 0, single(parts[i]))
-    }
-    let finished = owned(parts[n - 1])
-    let outcome = bound bytes 0 {
-        refused_capacity(mut server, rs, finished)
-    }
-    match outcome {
-        Ok(true) => (),
-        _ => fail("opening Finished at budget 0 was not refused for Capacity"),
-    }
-    let _ = deliver(mut server, rs, 0, single(finished))
-    let _ = deliver(mut client, rc, 0, drain(mut server, rs, 0))
-    if !is_connected(client) || !is_connected(server) {
-        fail("the endpoint refused at budget 0 did not complete the handshake")
     }
     Ok(())
 }

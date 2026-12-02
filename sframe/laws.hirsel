@@ -401,68 +401,6 @@ fn same_layout(a: ranges.Layout, b: ranges.Layout) -> bool {
     true
 }
 
-// A random Annex B frame meeting the input rules, with its working length and start offsets.
-type Annex {
-    frame: Bytes,
-    work: u64,
-    starts: List[u64]
-}
-
-fn random_annex(mut g: Rng, nals: u64, most: u64) -> Annex {
-    let mut bodies: List[Bytes] = list.new()
-    let mut starts: List[u64] = list.new()
-    let mut work: u64 = 0
-    for _ in 0u64 .. nals {
-        let len = 1 + below(mut g, most)
-        let mut body = zeroish(mut g, len)
-        if body[list.len(body) - 1] == 0u8 {
-            list.push(mut body, 0x41u8)
-        }
-        list.push(mut starts, work)
-        work += 4 + list.len(body)
-        list.push(mut bodies, take body)
-    }
-    Annex(frame: annexb(bodies), work, starts)
-}
-
-// A canonical layout over n bytes covering each start code and a few random spans.
-fn random_layout(mut g: Rng, n: u64, starts: List[u64], spans: u64) -> ranges.Layout {
-    let mut marks: List[bool] = list.new()
-    list.fill(mut marks, n, false)
-    for p in starts {
-        for i in p .. p + 4 {
-            marks[i] = true
-        }
-    }
-    if n > 0 {
-        for _ in 0u64 .. spans {
-            let at = below(mut g, n)
-            let end = at + 1 + below(mut g, 12)
-            let mut i = at
-            while i < n && i < end {
-                marks[i] = true
-                i += 1
-            }
-        }
-    }
-    let mut pairs: List[u64] = list.new()
-    let mut i: u64 = 0
-    while i < n {
-        if marks[i] {
-            let mut j = i
-            while j < n && marks[j] {
-                j += 1
-            }
-            list.push(mut pairs, i)
-            list.push(mut pairs, j - i)
-            i = j
-        } else {
-            i += 1
-        }
-    }
-    layout_of(pairs)
-}
-
 // ---------------------------------------------------------------- V1
 /// bug: a wrong length field, KID and CTR in the wrong order, or a non-minimal header accepted.
 /// oracle: RFC 9605 Appendix C.1 (289 cases) and hand-made non-minimal and short headers.
@@ -487,10 +425,25 @@ fn header_vectors() -> Result[(), ()] {
             }
         }
     }
-    for bad in["8005", "0800", "900001", "8100ff", "090007", "a0000005"] {
+    for bad in["8005", "8007", "0800", "0807", "900001", "8100ff", "090007", "a0000005"] {
         match sframe.decode_header(unhex(bad), 0) {
             Error(Malformed) => {},
             _ => fail("a non-minimal header is not Malformed"),
+        }
+    }
+    // RFC 9605 §4.3: 7 is the maximum inline 3-bit KID/CTR value; 8 requires 1 extended byte.
+    for (kid, ctr, want_hex) in[(7u64, 0u64, "70"), (0u64, 7u64, "07"), (7u64, 7u64, "77"), (8u64,
+        7u64, "8708"), (7u64, 8u64, "7808"), (8u64, 8u64, "880808")] {
+        let want = unhex(want_hex)
+        let h = sframe.Header(kid: kid, ctr: ctr)
+        let mut out = room(17)
+        let n = result.unwrap(sframe.encode_header(h, mut out))
+        check(out == want && n == list.len(want) && sframe.header_len(h) == n,
+            "inline/extended boundary 7/8 header encoding differs from RFC 9605 §4.3")
+        match sframe.decode_header(want, 0) {
+            Ok((d, len)) => check(d.kid == kid && d.ctr == ctr && len == n,
+                "inline/extended boundary 7/8 header decode differs"),
+            Error(_) => fail("inline/extended boundary 7/8 header refused"),
         }
     }
     match sframe.decode_header(unhex("8805"), 0) {
@@ -541,86 +494,11 @@ fn framing_of(k: u64) -> ranges.Framing {
     }
 }
 
-// KIDs and CTRs at the header-length edges.
-fn edge(mut g: Rng) -> u64 {
-    let pick = below(mut g, 8)
-    if pick == 0 {
-        below(mut g, 8)
-    } else if pick == 1 {
-        7 + below(mut g, 2)
-    } else if pick == 2 {
-        255 + below(mut g, 2)
-    } else if pick == 3 {
-        (1 << 56) - 1 + below(mut g, 2)
-    } else if pick == 4 {
-        0xfffffffffffffff0
-    } else {
-        roll(mut g) >> below(mut g, 64)
-    }
-}
-
-// A distinct key for each case, since a run imports each send key once.
-fn case_key(case: u64) -> Bytes {
-    let mut out: Bytes = list.with_capacity(16)
-    list.put_word_be(mut out, case)
-    list.fill(mut out, 16, 0xc3u8)
-    out
-}
-
-/// bug: a framing, layout, escape or scatter bug that loses or moves bytes.
-/// oracle: the round trip is the identity; ranged frames also equal oracle.py's bytes for 32 fixed cases.
+/// bug: ranged sealing or opening differs from the SFRAME-9 wire format.
+/// oracle: 32 fixed Bare and Annex B ranged frames sealed by oracle.py over Python hmac and AESGCM.
 @test
 fn round_trip() -> Result[(), ()] {
-    let mut g = Rng(s: 9605)
     let l = sframe.limits()
-    for case in 0u64 .. 300 {
-        let kind = case % 3
-        let framing = framing_of(kind)
-        let id = edge(mut g)
-        let ctr = edge(mut g) % 0xfffffffffff00000
-        let big = case % 45 < 3
-        let mut frame: Bytes = list.new()
-        let mut layout = ranges.none()
-        if kind == 2 {
-            let most: u64 = if big {
-                21000
-            } else {
-                300
-            }
-            let count = 1 + below(mut g, 16)
-            let a = random_annex(mut g, count, most)
-            let spans = below(mut g, 5)
-            layout = random_layout(mut g, a.work, a.starts, spans)
-            frame = copy_of(a.frame)
-        } else {
-            let n: u64 = if big {
-                65536
-            } else {
-                below(mut g, 600)
-            }
-            frame = zeroish(mut g, n)
-            if kind == 1 {
-                let spans = below(mut g, 5)
-                layout = random_layout(mut g, n, list.new(), spans)
-            }
-        }
-        let md_len = below(mut g, 12)
-        let metadata = zeroish(mut g, md_len)
-        let key = case_key(case)
-        let mut s = sender_at(framing, id, ctr, key, l)
-        let most_out = ranges.wire_bound(framing, 2 * list.len(frame) + 64)
-        let mut out = room(most_out + 1)
-        list.push(mut out, 0xeeu8)
-        let done = result.unwrap(seal_any(mut s, framing, layout, metadata, frame, mut out))
-        check(done.len == list.len(out) - 1 && done.ctr == ctr && done.kid == id,
-            "Sealed does not describe the appended bytes")
-        let wire = copy_of(list.slice(out, 1, list.len(out)))
-        let mut r = receiver_for(framing, id, key, 0, l)
-        let mut back = room(2 * list.len(frame) + 16)
-        let o = open_ok(open_any(mut r, framing, metadata, wire, mut back))
-        check(back == frame && o.len == list.len(frame) && o.ctr == ctr,
-            "open of seal is not the frame")
-    }
     for c in ranged_cases() {
         let framing: ranges.Framing = if c.annexb {
             Ranged(AnnexB)

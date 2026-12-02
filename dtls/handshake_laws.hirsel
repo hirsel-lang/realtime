@@ -473,6 +473,7 @@ fn fresh_server(seed: u64) -> dtls.Endpoint {
 /// the first poll after a mismatched pin to fail with alert 42.
 @test
 fn refusals() -> Result[(), ()] {
+    finished_epoch_refusals()
     let rs = provide.random(143)
     let (take found, _) = pending_final(140, rs)
     let mut pending = take found
@@ -592,6 +593,150 @@ fn refusals() -> Result[(), ()] {
     let _ = deliver(mut s11, rs11, 0, early)
     refused(mut s11, rs11, 10, "Finished in epoch 0")
     Ok(())
+}
+
+/// Drives a server to `PeerFinished` with a genuine client key and checks both directions of the
+/// Finished/epoch rule: an epoch-0 Finished buffered ahead of CertificateVerify must still be
+/// refused with alert 10 once ChangeCipherSpec moves the server to PeerFinished, and an
+/// encrypted epoch-1 non-Finished handshake message must also be refused with alert 10.
+fn finished_epoch_refusals() {
+    finished_epoch_case(910, false)
+    finished_epoch_case(920, true)
+}
+
+fn finished_epoch_case(seed: u64, buffered_plain: bool) {
+    let rc = provide.random(seed + 2)
+    let mut point: Bytes = list.with_capacity(65)
+    let client_key = result.unwrap(secret.sign_key(P256, rc, "sign(p256)", mut point))
+    let start = option.unwrap(std.time.from_unix(1704067200, 0))
+    let end = option.unwrap(std.time.from_unix(2524608000, 0))
+    let mut der: Bytes = list.new()
+    result.unwrap(std.x509_build.self_signed_p256(mut der, client_key, rc, point, seed,
+        "dtls.client", start, end))
+    let mut cert_body: Bytes = list.with_capacity(6 + list.len(der))
+    put_u24_be(mut cert_body, 3 + list.len(der))
+    put_u24_be(mut cert_body, list.len(der))
+    list.append(mut cert_body, der)
+    let hello = hello_record("fefd",
+        "000a00040002001d000b00020100000d000400020403000e0005000200070000170000ff01000100")
+    // Probe one fresh server to obtain the deterministic flight 4 parameters for `seed`.
+    let mut probe = fresh_server(seed)
+    let rs_probe = provide.random(seed + 1)
+    let _ = deliver(mut probe, rs_probe, 0, single(hello))
+    let flight4 = records_in(drain(mut probe, rs_probe, 0))
+    let mut log: Bytes = list.with_capacity(4096)
+    list.append(mut log, list.slice(hello, 13, list.len(hello)))
+    let mut server_random: Bytes = list.new()
+    let mut server_point: Bytes = list.new()
+    for i in 0u64 .. list.len(flight4) {
+        list.append(mut log, message_of(flight4[i]))
+        if is_plain_message(flight4[i], 2) {
+            server_random = owned(list.slice(flight4[i], 27, 59))
+        }
+        if is_plain_message(flight4[i], 12) && list.slice(flight4[i], 25, 29) == unhex("03001d20") {
+            server_point = owned(list.slice(flight4[i], 29, 61))
+        }
+    }
+    if list.len(server_random) != 32 || list.len(server_point) != 32 {
+        fail("server flight 4 for finished_epoch_refusals")
+    }
+    let mut public: Bytes = list.with_capacity(32)
+    let share = result.unwrap(secret.key_share(rc, X25519, mut public))
+    let mut exchange: Bytes = list.with_capacity(33)
+    list.push(mut exchange, 32)
+    list.append(mut exchange, public)
+    let certificate_message = hs_fragment(11, list.len(cert_body), 1, 0, cert_body)
+    let exchange_message = hs_fragment(16, 33, 2, 0, exchange)
+    list.append(mut log, certificate_message)
+    list.append(mut log, exchange_message)
+    let mut keys = result.unwrap(schedule.dtls12(Aes128GcmSha256, Client, 1, take share,
+        server_point, hello_random(), server_random, Some(digest_bytes(log))))
+    let mut raw: Bytes = list.with_capacity(64)
+    let _ = result.unwrap(secret.sign(client_key, P256, rc, log, mut raw))
+    let sig_der = der_of(raw)
+    let mut cv_body: Bytes = list.with_capacity(80)
+    list.append(mut cv_body, unhex("0403"))
+    let sig_len: u16 = int.narrow(list.len(sig_der))
+    list.put_word_be(mut cv_body, sig_len)
+    list.append(mut cv_body, sig_der)
+    let verify_message = hs_fragment(15, list.len(cv_body), 3, 0, cv_body)
+    list.append(mut log, verify_message)
+    let mut verify_data: Bytes = list.with_capacity(12)
+    let _ = result.unwrap(schedule.finished(keys, Client, digest_bytes(log), mut verify_data))
+    let plain_finished = plain_record(22, 95, hs_fragment(20, 12, 4, 0, verify_data))
+    let mut w = dtls.records(2)
+    let mut cert_rec: Bytes = list.with_capacity(1200)
+    let _ = result.unwrap(dtls.write_record(mut w, 1200, 22, certificate_message, mut cert_rec))
+    let mut cke_rec: Bytes = list.with_capacity(1200)
+    let _ = result.unwrap(dtls.write_record(mut w, 1200, 22, exchange_message, mut cke_rec))
+    let mut cv_rec: Bytes = list.with_capacity(1200)
+    let _ = result.unwrap(dtls.write_record(mut w, 1200, 22, verify_message, mut cv_rec))
+    let mut ccs_rec: Bytes = list.with_capacity(64)
+    let _ = result.unwrap(dtls.write_record(mut w, 1200, 20, b"\x01", mut ccs_rec))
+    result.unwrap(dtls.start_sending_protected(mut w, mut keys, Aes128GcmSha256))
+    if !buffered_plain {
+        let mut ep1_non_finished: Bytes = list.with_capacity(256)
+        let _ = result.unwrap(dtls.write_record(mut w, 1200, 22, hs_fragment(11, 3, 4, 0, unhex(
+            "000000")), mut ep1_non_finished))
+        let mut s2 = fresh_server(seed)
+        result.unwrap(dtls.expect(mut s2, pin_list(der)))
+        let rs2 = provide.random(seed + 1)
+        let _ = deliver(mut s2, rs2, 0, single(hello))
+        let _ = drain(mut s2, rs2, 0)
+        let _ = deliver(mut s2, rs2, 0, single(cert_rec))
+        let _ = deliver(mut s2, rs2, 0, single(cke_rec))
+        let _ = deliver(mut s2, rs2, 0, single(cv_rec))
+        let _ = deliver(mut s2, rs2, 0, single(ccs_rec))
+        let _ = deliver(mut s2, rs2, 0, single(ep1_non_finished))
+        refused(mut s2, rs2, 10, "encrypted non-Finished in epoch 1")
+        return
+    }
+    let mut ep1_retransmit: Bytes = list.with_capacity(256)
+    let _ = result.unwrap(dtls.write_record(mut w, 1200, 22, hs_fragment(1, 0, 0, 0, b""),
+        mut ep1_retransmit))
+    // Buffer a valid-verify_data epoch-0 Finished (seq 4) while the server expects
+    // CertificateVerify (seq 3). Hit Capacity during server_keys after message_done, then
+    // advance to PeerFinished with ChangeCipherSpec and trigger next_message via an epoch-1
+    // retransmit so on_message sees Finished with epoch 0 while e.want == PeerFinished.
+    let mut tested_plain_finished = false
+    let mut budget = 0u64
+    let mut steps = 0u64
+    while steps < 256 {
+        let mut s = fresh_server(seed)
+        result.unwrap(dtls.expect(mut s, pin_list(der)))
+        let rs = provide.random(seed + 1)
+        let _ = deliver(mut s, rs, 0, single(hello))
+        let _ = drain(mut s, rs, 0)
+        let _ = deliver(mut s, rs, 0, single(cert_rec))
+        let _ = deliver(mut s, rs, 0, single(cke_rec))
+        let _ = deliver(mut s, rs, 0, single(plain_finished))
+        let mut scratch: Bytes = list.new()
+        let next_budget = match (bound bytes budget {
+            dtls.receive(mut s, 0, rs, cv_rec, mut scratch)
+        }) {
+            Ok(Error(Capacity(c))) => Some(std.refuse.past(budget, c)),
+            _ => None,
+        }
+        let Some(nb) = next_budget else {
+            break
+        }
+        let overflow_before = dtls.discards(s).overflow
+        let _ = deliver(mut s, rs, 0, single(ccs_rec))
+        if dtls.discards(s).overflow == overflow_before {
+            let _ = deliver(mut s, rs, 0, single(ep1_retransmit))
+            if is_connected(s) {
+                fail("buffered epoch-0 Finished connected the server")
+            }
+            refused(mut s, rs, 10, "buffered epoch-0 Finished after ChangeCipherSpec")
+            tested_plain_finished = true
+            break
+        }
+        budget = nb
+        steps += 1
+    }
+    if !tested_plain_finished {
+        fail("did not reach PeerFinished with buffered epoch-0 Finished")
+    }
 }
 
 fn digest_bytes(data: Bytes) -> Bytes {

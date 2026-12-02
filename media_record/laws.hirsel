@@ -106,6 +106,9 @@ fn loss_asks_a_key_frame_and_skips_to_it() -> Result[(), ()] {
     if !asked {
         fail("no key frame request for the loss")
     }
+    if record.counts(r.rec).keys != 1 {
+        fail("key frame request count not incremented")
+    }
     let mut kept = range(0, 10)
     list.append(mut kept, range(30, 60))
     expect(r.files[file_of(r, VIDEO)], streams[0], kept, WALL0,
@@ -113,11 +116,13 @@ fn loss_asks_a_key_frame_and_skips_to_it() -> Result[(), ()] {
     Ok(())
 }
 
-/// bug: a revoked publisher's buffered frames flushed into the file when its
-/// track closes, or its later packets written after the revoke's ack (RTC-7).
-/// oracle: frame 29's packet is lost, so frames 30-35 wait behind the hole
-/// when the revoke arrives; the file at the ack holds frames 0-28 and never
-/// changes after it, whatever the revoked publisher still sends.
+/// bug: a wrong-owner packet delivered to a live track fills a hole, a revoked publisher's
+/// buffered frames flush when its track closes, or its later packets are not fenced and counted
+/// as `stale` after the revoke's ack (RTC-7).
+/// oracle: frame 29's packets are lost, so frames 30-35 wait behind the hole; delivering frame 29
+/// under a different owner (`Gen(99, 1)`) must be dropped as `stale` without filling the hole;
+/// at the revoke ack the file holds frames 0-28, and post-revoke media from the revoked publisher
+/// increments `counts.stale` (not `unwanted`) without changing the file.
 @test
 fn revoke_fences_buffered_media() -> Result[(), ()] {
     let video = stream(VIDEO, Vp8, vp8_frames(), 5, 7, 0)
@@ -129,8 +134,22 @@ fn revoke_fences_buffered_media() -> Result[(), ()] {
     list.push(mut streams, take video)
     let mut reports: List[u64] = list.new()
     list.push(mut reports, 0u64)
-    // Frames 0-35, then the revoke while 30-35 wait behind the hole.
+    // Frames 0-35, with 30-35 waiting behind the hole at 29.
     send(mut r, streams, 0, 36 * NS / 30, reports, drops)
+    // Deliver frame 29 from a non-owner while the track is live: must be dropped as stale
+    // without filling the hole (which would otherwise flush frames 29-35 before the revoke).
+    let wrong_owner: webrtc_sfu.peer.Gen = Gen(id: 99, epoch: 1)
+    let stale_before_spoof = record.counts(r.rec).stale
+    let mut spoofed = 0u64
+    for p in 0u64 .. list.len(streams[0].packets) {
+        if streams[0].packets[p].frame == 29 {
+            media_from(mut r, streams[0], p, wrong_owner)
+            spoofed += 1
+        }
+    }
+    if spoofed == 0 || record.counts(r.rec).stale != stale_before_spoof + spoofed {
+        fail("wrong-owner media on a live track was not counted as stale")
+    }
     order(mut r, Revoke(room: ROOM, id: 1, epoch: 1))
     let k = file_of(r, VIDEO)
     if !r.files[k].closed {
@@ -138,8 +157,17 @@ fn revoke_fences_buffered_media() -> Result[(), ()] {
     }
     let mut at_ack: Bytes = list.new()
     list.append(mut at_ack, r.files[k].data)
+    let stale_at_ack = record.counts(r.rec).stale
+    let unwanted_at_ack = record.counts(r.rec).unwanted
     let none: List[(u64, u64)] = list.new()
     send(mut r, streams, 36 * NS / 30, 3 * NS, reports, none)
+    // Expect more than 1 stale (1 from the sender report plus all post-revoke media packets).
+    if record.counts(r.rec).stale <= stale_at_ack + 1 {
+        fail("post-revoke media was not counted as stale")
+    }
+    if record.counts(r.rec).unwanted != unwanted_at_ack {
+        fail("post-revoke media bypassed the fence check into unwanted")
+    }
     finish(mut r)
     let after = r.files[file_of(r, VIDEO)]
     if after.data != at_ack {
@@ -149,34 +177,56 @@ fn revoke_fences_buffered_media() -> Result[(), ()] {
     Ok(())
 }
 
-/// bug: a suspension that keeps what the room's tracks buffer, so frames
-/// taken before it (here key frame 30, behind a hole) land after it ends.
-/// oracle: frame 28's packet is lost, so frames 29-31 wait behind the hole
-/// when the room is suspended; media sent while suspended is dropped, and
-/// FFmpeg's stream has no key frame after 30, so the file holds frames 0-27.
+/// bug: a suspension that keeps what the room's tracks buffer, or lets media sent during the
+/// suspension pass into a live track instead of returning early and counting it as `stale`.
+/// oracle: frame 27's packet is lost, so frame 28 waits behind the hole when the room is
+/// suspended; frames 29-39 (including key frame 30) sent while suspended are dropped as `stale`,
+/// and FFmpeg's stream has no key frame after 30, so the file holds frames 0-26.
 @test
 fn suspend_drops_buffered_media() -> Result[(), ()] {
     let video = stream(VIDEO, Vp8, vp8_frames(), 77, 300, 0)
     let mut r = setup(Some(Vp8), false)
     let PublicationId(v) = VIDEO
     let mut drops: List[(u64, u64)] = list.new()
-    list.push(mut drops, (v, 28))
+    list.push(mut drops, (v, 27))
     let mut streams: List[Stream] = list.new()
     list.push(mut streams, take video)
     let mut reports: List[u64] = list.new()
     list.push(mut reports, 0u64)
-    send(mut r, streams, 0, 32 * NS / 30, reports, drops)
+    send(mut r, streams, 0, 29 * NS / 30, reports, drops)
     order(mut r, Suspend(room: ROOM, cause: Signaling, on: true))
     order(mut r, Suspend(room: ROOM, cause: Lease, on: true))
+    let stale_before = record.counts(r.rec).stale
+    let unwanted_before = record.counts(r.rec).unwanted
+    // Deliver key frame 30, step the media arrival clock past jitter's initial wait without
+    // calling poll (which restarts tracks while suspended), then deliver frame 31 so falling
+    // through media()'s fence check releases key frame 30 into the file.
+    for p in 0u64 .. list.len(streams[0].packets) {
+        if streams[0].packets[p].frame == 30 {
+            media(mut r, streams[0], p)
+        }
+    }
+    r.now += 450000000
+    for p in 0u64 .. list.len(streams[0].packets) {
+        if streams[0].packets[p].frame == 31 {
+            media(mut r, streams[0], p)
+        }
+    }
     let none: List[(u64, u64)] = list.new()
     send(mut r, streams, 32 * NS / 30, 40 * NS / 30, reports, none)
+    if record.counts(r.rec).stale <= stale_before + 1 {
+        fail("media sent during suspension was not counted as stale")
+    }
+    if record.counts(r.rec).unwanted != unwanted_before {
+        fail("media sent during suspension fell through into unwanted")
+    }
     order(mut r, Suspend(room: ROOM, cause: Signaling, on: false))
     send(mut r, streams, 40 * NS / 30, 45 * NS / 30, reports, none)
     order(mut r, Suspend(room: ROOM, cause: Lease, on: false))
     send(mut r, streams, 45 * NS / 30, 3 * NS, reports, none)
     finish(mut r)
-    expect(r.files[file_of(r, VIDEO)], streams[0], range(0, 28), WALL0,
-        "media buffered before the suspension landed after it")
+    expect(r.files[file_of(r, VIDEO)], streams[0], range(0, 27), WALL0,
+        "media buffered before or sent during the suspension landed in the file")
     Ok(())
 }
 

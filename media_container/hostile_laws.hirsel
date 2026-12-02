@@ -55,8 +55,10 @@ fn media_container_hostile_inputs() -> Result[(), ()] waits {
     Ok(())
 }
 
-/// bug: a hostile element or metadata budget is enforced by allocation rather than by a typed limit.
-/// oracle: WebM's ProbeLimit and MP4's ResourceLimit named refusals.
+/// bug: a hostile element/metadata budget, corrupt elst table, oversized moov, truncated 64-bit
+/// largesize box, zero EBML vint, or unknown-size/wrong-ID EBML header is accepted or over-reads.
+/// oracle: ISO/IEC 14496-12 §4.2 (largesize >= 16, elst entry_count, box size) and RFC 8794
+/// §4.2/§5 (EBML ID 0x1a45dfa3, known size, non-zero vint first byte).
 @test
 fn media_container_probe_limits() -> Result[(), ()] waits {
     let webm_input = sparse_webm_fixture()
@@ -75,59 +77,63 @@ fn media_container_probe_limits() -> Result[(), ()] waits {
     }) {} else {
         fail("metadata budget did not raise ResourceLimit")
     }
-    Ok(())
-}
-
-/// bug: trust an edit-list entry count whose entries do not fit in its box, or allocate for it.
-/// oracle: ISO/IEC 14496-12 elst entry_count and entry width; byte 232 is the first entry_count byte of the vector's first elst.
-@test
-fn media_container_bad_table() -> Result[(), ()] waits {
-    let mut corrupt: Bytes = clone(vod_fixture())
-    let old: u8 = corrupt[232]
-    corrupt[232] = old ^ 1u8
-    let limits = mp4.VodLimits(metadata_bytes: 8192, top_boxes: 8, tracks: 4)
-    if let Error(BadTable) = mp4.video_probe(list.len(corrupt), limits, scoped fn(at: u64,
+    // Byte 232 is the first entry_count byte of the vector's first elst.
+    let mut bad_elst: Bytes = clone(movie)
+    let old: u8 = bad_elst[232]
+    bad_elst[232] = old ^ 1u8
+    let mp4_limits = mp4.VodLimits(metadata_bytes: 8192, top_boxes: 8, tracks: 4)
+    if let Error(BadTable) = mp4.video_probe(list.len(bad_elst), mp4_limits, scoped fn(at: u64,
         n: u64) -> Result[Bytes, mp4.VodError] {
-        Ok(clone(list.slice(corrupt, at, at + n)))
+        Ok(clone(list.slice(bad_elst, at, at + n)))
     }) {} else {
         fail("oversized edit-list table did not raise BadTable")
     }
-    Ok(())
-}
-
-/// bug: read a moov whose corrupted size field claims more than the metadata budget, allocating for it, instead of refusing first.
-/// oracle: ISO/IEC 14496-12 box size: the vector's moov starts at byte 0, so bytes 0-3 are its size; 0x7fffffff fits the claimed file but not an 8192-byte budget.
-@test
-fn media_container_corrupt_box_size() -> Result[(), ()] waits {
-    let movie = vod_fixture()
-    let mut corrupt: Bytes = clone(movie)
-    list.set_word_be(mut corrupt, 0, 0x7fffffffu32)
-    let claimed = 0x7fffffffu64
-    let limits = mp4.VodLimits(metadata_bytes: 8192, top_boxes: 8, tracks: 4)
-    if let Error(ResourceLimit) = mp4.video_probe(claimed, limits, scoped fn(at: u64, n: u64) ->
-        Result[Bytes, mp4.VodError] {
-        if at > list.len(corrupt) || n > list.len(corrupt) - at {
+    // moov starts at byte 0; 0x7fffffff fits the claimed file size but exceeds the metadata budget.
+    let mut huge_moov: Bytes = clone(movie)
+    list.set_word_be(mut huge_moov, 0, 0x7fffffffu32)
+    if let Error(ResourceLimit) = mp4.video_probe(0x7fffffffu64, mp4_limits, scoped fn(at: u64,
+        n: u64) -> Result[Bytes, mp4.VodError] {
+        if at > list.len(huge_moov) || n > list.len(huge_moov) - at {
             fail("probe read past the vector before refusing the moov size")
         }
-        Ok(clone(list.slice(corrupt, at, at + n)))
+        Ok(clone(list.slice(huge_moov, at, at + n)))
     }) {} else {
         fail("oversized moov size did not raise ResourceLimit")
     }
-    Ok(())
-}
-
-/// bug: accept a zero first byte as an EBML vint size, then trust or allocate from its width.
-/// oracle: EBML RFC 8794 section 4.2: the first byte of a vint is never zero; byte 4 starts the EBML header's size vint, after its 4-byte ID.
-@test
-fn media_container_invalid_vint() -> Result[(), ()] waits {
-    let mut corrupt: Bytes = clone(sparse_webm_fixture())
-    corrupt[4] = 0
-    let limits = webm.ProbeLimits(metadata_bytes: 4096, top_elements: 8, tracks: 2)
-    if let Error(ProbeFraming(InvalidVint)) = webm.video_probe(list.len(corrupt), limits, scoped fn(
-        at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
-        Ok(clone(list.slice(corrupt, at, at + n)))
+    // Truncated 64-bit largesize box (short_size == 1, only 12 bytes available < 16) and size < 16.
+    let cut_large = b"\x00\x00\x00\x01mdat\x00\x00\x00\x00"
+    if let Error(Truncated) = mp4.read_box(cut_large, 0, list.len(cut_large), true) {} else {
+        fail("truncated 64-bit largesize box did not raise Truncated")
+    }
+    let small_large = b"\x00\x00\x00\x01mdat\x00\x00\x00\x00\x00\x00\x00\x0f"
+    if let Error(InvalidBox) = mp4.read_box(small_large, 0, list.len(small_large), true) {} else {
+        fail("64-bit largesize < 16 did not raise InvalidBox")
+    }
+    // Byte 4 starts the EBML header's size vint: 0x00 is InvalidVint; 0xff is unknown size.
+    let webm_limits = webm.ProbeLimits(metadata_bytes: 4096, top_elements: 8, tracks: 2)
+    let mut zero_vint: Bytes = clone(webm_input)
+    zero_vint[4] = 0
+    if let Error(ProbeFraming(InvalidVint)) = webm.video_probe(list.len(zero_vint), webm_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
+        Ok(clone(list.slice(zero_vint, at, at + n)))
     }) {} else {
         fail("zero EBML size vint first byte did not raise InvalidVint")
+    }
+    let mut unknown_ebml: Bytes = clone(webm_input)
+    unknown_ebml[4] = 0xff
+    if let Error(ProbeFraming(Unsupported)) = webm.video_probe(list.len(unknown_ebml), webm_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
+        Ok(clone(list.slice(unknown_ebml, at, at + n)))
+    }) {} else {
+        fail("unknown-size EBML header did not raise Unsupported")
+    }
+    let mut wrong_root: Bytes = clone(webm_input)
+    wrong_root[0] = 0x1b
+    if let Error(ProbeFraming(InvalidElement)) = webm.video_probe(list.len(wrong_root), webm_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
+        Ok(clone(list.slice(wrong_root, at, at + n)))
+    }) {} else {
+        fail("wrong EBML root ID did not raise InvalidElement")
     }
     Ok(())
 }

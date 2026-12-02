@@ -48,6 +48,19 @@ fn header_chrome_vector() -> Result[(), ()] {
         list.slice(pkt, 26, 29) != b"xYj" {
         fail("Chrome extension values")
     }
+    // RFC 3550 section 5.1: a minimal 12-byte header with zero payload is valid; 11 bytes is Short.
+    let minimal = b"\x80\x60\x00\x01\x00\x00\x00\xa0\x12\x34\x56\x78"
+    let mh = result.unwrap(header.parse(minimal))
+    if mh.marker || mh.pt != 96 || mh.seq != 1 || mh.ts != 160 || mh.ssrc != 0x12345678 ||
+        mh.csrcs != 0 || mh.padded || mh.end != 12 || mh.len != 12 {
+        fail("minimal 12-byte RTP header")
+    }
+    if result.unwrap(header.payload(mh, minimal)) != (12u64, 0u64) {
+        fail("minimal 12-byte zero-payload span")
+    }
+    let Error(Short) = header.parse(list.slice(minimal, 0, 11)) else {
+        fail("11-byte RTP packet accepted")
+    }
     Ok(())
 }
 

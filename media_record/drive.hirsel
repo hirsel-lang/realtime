@@ -413,7 +413,7 @@ fn setup(video: Option[webrtc_sfu.sdp.Codec], audio: bool) -> Rig {
     r
 }
 
-fn media(mut rig: Rig, s: Stream, k: u64) {
+fn media_from(mut rig: Rig, s: Stream, k: u64, src: webrtc_sfu.peer.Gen) {
     let p = s.packets[k]
     let PublicationId(n) = s.publication
     let m = webrtc_sfu.peer.MediaIn(section: 0, encoding: 0, ssrc: int.truncate(n * 1000),
@@ -422,12 +422,16 @@ fn media(mut rig: Rig, s: Stream, k: u64) {
         dd_len: 0, orientation: None, capture: None, plan: None)
     let mut packet: Bytes = list.new()
     list.append(mut packet, p.payload)
-    let carry: webrtc_sfu.router.Carry = Media(room: ROOM, publication: s.publication,
-        src: PUBLISHER, m: m, handle: 0, fresh: true, speaking: false, rate: s.rate, dropped: 0)
+    let carry: webrtc_sfu.router.Carry = Media(room: ROOM, publication: s.publication, src: src,
+        m: m, handle: 0, fresh: true, speaking: false, rate: s.rate, dropped: 0)
     let now = rig.now
     record.carried(mut rig.rec, now, webrtc_sfu.router.Carried(carry: carry, packet: shared.new(
         take packet)))
     collect(mut rig)
+}
+
+fn media(mut rig: Rig, s: Stream, k: u64) {
+    media_from(mut rig, s, k, PUBLISHER)
 }
 
 /// NTP time (RFC 3550 §4) of a wall clock in ns since 1900.

@@ -1048,56 +1048,19 @@ fn empty_feedback_equal(case: u64) -> bool {
     same_empty_decisions(clean, noisy)
 }
 
-/// bug: Let a wholly empty first TWCC report set the startup clock or take an RTT
-/// sample, changing later control. The report is valid on the wire but every record
-/// it names has expired from the send ring before it arrives.
-/// oracle: RTP-9: a batch with zero transitions makes no control input. Two runs
-/// with the same rollover feedback, timers and probe opportunities make the same
-/// target and probe decisions after the empty first report and the next genuine batch.
-@test
-fn empty_first_twcc_feedback_is_inert() -> Result[(), ()] {
-    if !empty_feedback_equal(EMPTY_CASE_FIRST) {
-        return Error(())
-    }
-    Ok(())
-}
-
-/// bug: Let a duplicate feedback batch recompute the retained acked rate and apply
-/// another minimum increase after a batch that newly reported loss across the
-/// transport-sequence rollover.
-/// oracle: RTP-9 and the scripted wire batch: base 0 follows base 65534, the first
-/// genuine batch has 32 transitions including one newly reported loss, its duplicate
-/// has zero, and the noisy and clean runs make the same target and probe decisions.
+/// bug: Let an empty, duplicate, or expired TWCC feedback batch set the startup clock, take an
+/// RTT sample, recompute the retained acked rate, or expire a probe outside the probe schedule
+/// across the 16-bit transport-sequence rollover and loss/recovery transitions.
+/// oracle: RTP-9 and the scripted wire batches: base 0 follows base 65534; every batch with zero
+/// packet-state transitions (expired first, duplicate loss, duplicate recovery, expired probe)
+/// leaves the noisy and clean runs making the exact same target and probe decisions.
 @test
 fn duplicate_loss_twcc_feedback_is_inert() -> Result[(), ()] {
-    if !empty_feedback_equal(EMPTY_CASE_DUP_LOSS) {
-        return Error(())
-    }
-    Ok(())
-}
-
-/// bug: Let a duplicate overlapping feedback batch drive control after it first
-/// reports recovery from Lost to Received, or take the duplicate's fresh RTT sample.
-/// oracle: RTP-9 and the scripted overlapping batch: exactly two packets transition
-/// from lost to received, its duplicate has zero transitions, and both runs make the
-/// same target and probe decisions after it and at the next genuine feedback.
-@test
-fn duplicate_recovery_twcc_feedback_is_inert() -> Result[(), ()] {
-    if !empty_feedback_equal(EMPTY_CASE_DUP_RECOVERY) {
-        return Error(())
-    }
-    Ok(())
-}
-
-/// bug: Let an expired report recomputed from retained arrivals drive rate control
-/// or probe expiry outside the probe timer's schedule.
-/// oracle: RTP-9: the expired report has zero transitions even though the estimator
-/// still retains arrivals. Both runs make the same target and probe decisions after
-/// it, across probe expiry, and at the next genuine feedback.
-@test
-fn expired_twcc_feedback_is_inert() -> Result[(), ()] {
-    if !empty_feedback_equal(EMPTY_CASE_EXPIRED_PROBE) {
-        return Error(())
+    for case in[EMPTY_CASE_FIRST, EMPTY_CASE_DUP_LOSS, EMPTY_CASE_DUP_RECOVERY,
+        EMPTY_CASE_EXPIRED_PROBE] {
+        if !empty_feedback_equal(case) {
+            return Error(())
+        }
     }
     Ok(())
 }

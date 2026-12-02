@@ -80,6 +80,12 @@ fn mp4_reference() -> Result[(), ()] {
     }) {} else {
         fail("a run starting outside mdat must be refused")
     }
+    // ISO/IEC 14496-12 §4.2: a box with 32-bit size == 1 carries a 64-bit largesize in bytes 8..16.
+    let large_box = b"\x00\x00\x00\x01mdat\x00\x00\x00\x00\x00\x00\x00\x14\xde\xad\xbe\xef"
+    let bh = result.unwrap(mp4.read_box(large_box, 0, list.len(large_box), true))
+    if mp4.box_kind(bh) != mp4.MDAT || mp4.box_body(bh) != 16 || mp4.box_next(bh) != 20 {
+        fail("64-bit largesize box header misread")
+    }
     Ok(())
 }
 

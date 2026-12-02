@@ -356,6 +356,15 @@ fn annexb_escaping() -> Result[(), ()] {
     }
     check(wire_of(unhex("4100")) == unhex("410003"), "a body ending in one 00 is not 41 00 03")
     check(wire_of(unhex("410003")) == unhex("41000303"), "a body ending 00 03 is not 41 00 03 03")
+    // H.264 §7.4.1.1 codec_escape appends 03 after a final 00 00 (two trailing zeros), not one.
+    for (raw_hex, want_hex) in[("4100", "4100"), ("410000", "41000003"), ("0000", "000003"), (
+        "41000000", "4100000300"), ("4100000000", "41000003000003")] {
+        let raw = unhex(raw_hex)
+        let mut out: Bytes = list.with_capacity(2 * list.len(raw) + 2)
+        ranges.codec_escape(raw, 0, list.len(raw), mut out)
+        check(out == unhex(want_hex),
+            "codec_escape trailing 00 00 rule differs from H.264 §7.4.1.1")
+    }
     let l = sframe.limits()
     // A clear NAL ending 00 03, then a secret one.
     {
