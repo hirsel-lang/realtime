@@ -30,7 +30,7 @@ pub type LinkOps[D] {
     open: fn(mut D, LinkId, bool) -> Result[LinkStream, MoqError],
     read: fn(mut D, LinkId, LinkStream, mut Bytes) -> Result[(u64, bool), LinkReadError],
     write: fn(mut D, LinkId, LinkStream, Bytes, bool) -> Result[u64, MoqError],
-    write_slice: fn(mut D, LinkId, LinkStream, take quic.PayloadSlice, bool) -> Result[bool,
+    write_slice: fn(mut D, LinkId, LinkStream, take quic.PayloadSlice, bool) -> Result[u64,
         MoqError],
     reset: fn(mut D, LinkId, LinkStream, u64, u64) -> Result[(), MoqError],
     stop: fn(mut D, LinkId, LinkStream, u64) -> Result[(), MoqError],
@@ -81,7 +81,7 @@ fn tx_write[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, data: Bytes,
 }
 
 fn tx_write_slice[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[bool, MoqError] {
+    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
     let op = io.ops.write_slice
     op(mut io.driver, link, stream, take data, fin)
 }

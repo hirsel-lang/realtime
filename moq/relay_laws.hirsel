@@ -1324,7 +1324,11 @@ fn raw_group_update(mut p: Peer, stream: quic.StreamId, id: u64, value: u64) {
 fn raw_accept_dynamic(mut p: Peer, stream: quic.StreamId, alias: u64, group: u64, dynamic: bool) {
     let mut props: List[codec.KeyValue] = list.new()
     if dynamic {
-        list.push(mut props, Number(kind: 0x30, value: 1))
+        let mut inner: List[codec.KeyValue] = list.new()
+        list.push(mut inner, Number(kind: 0x30, value: 1))
+        let mut immutable: Bytes = list.new()
+        result.unwrap(codec.write_key_values(inner, mut immutable))
+        list.push(mut props, Data(kind: 0x0b, value: take immutable))
     }
     let mut params: List[codec.Param] = list.new()
     list.push(mut params, LargestObject(loc(group, 0)))

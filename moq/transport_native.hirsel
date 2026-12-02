@@ -25,8 +25,8 @@ fn native_write(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStre
 }
 
 fn native_write_slice(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[bool, MoqError] {
-    match quic.write_shared(mut q, c, transport_stream(stream), take data, fin) {
+    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
+    match quic.write_shared_prefix(mut q, c, transport_stream(stream), take data, fin) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }

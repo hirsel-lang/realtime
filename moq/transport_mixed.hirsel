@@ -103,7 +103,7 @@ fn mixed_write(mut d: MixedDriver, link: LinkId, stream: LinkStream, data: Bytes
 }
 
 fn mixed_write_slice(mut d: MixedDriver, link: LinkId, stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[bool, MoqError] {
+    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
     match map.get(d.links.by_id, link) {
         Some(Native(c)) => native_write_slice(mut d.q, c, stream, take data, fin),
         Some(Web(s)) => match d.w {

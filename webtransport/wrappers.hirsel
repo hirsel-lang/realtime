@@ -119,6 +119,12 @@ pub fn write(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream: qu
         Ok(n) => n,
         Error(err) => return Error(Quic(err)),
     }
+    note_write(mut w, mut e, i, k, j, len, offered, n, fin)
+    Ok(n)
+}
+
+fn note_write(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, j: u64, len: u64, offered: u64,
+    n: u64, fin: bool) {
     if flow(w, i) {
         w.conns[i].sessions[k].tx.data.used += n
         w.conns[i].sessions[k].streams[j].written += n
@@ -130,7 +136,6 @@ pub fn write(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream: qu
     if fin && n == len {
         w.conns[i].sessions[k].streams[j].fin_queued = true
     }
-    Ok(n)
 }
 
 /// Write a shared payload range on a WT stream, whole or not at all; the range goes to
@@ -161,6 +166,25 @@ pub fn write_shared(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, str
         }
     }
     Ok(taken)
+}
+
+/// Queue the prefix of a shared slice that fits both WT and QUIC credit.
+pub fn write_shared_prefix(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle,
+    stream: quic.StreamId, take data: quic.PayloadSlice, fin: bool) -> Result[u64, WtError] {
+    let (i, k, j) = sendable(w, s, stream)?
+    if queued(w.conns[i], stream) {
+        return Ok(0)
+    }
+    let len = quic.payload_len(data)
+    let offered = order.min(len, stream_send_room(w, i, k))
+    let slice = option.unwrap(quic.payload_trim_range(take data, 0, offered))
+    let n = match quic.write_shared_prefix(mut e, w.conns[i].handle, stream, take slice, fin &&
+        offered == len) {
+        Ok(n) => n,
+        Error(err) => return Error(Quic(err)),
+    }
+    note_write(mut w, mut e, i, k, j, len, offered, n, fin)
+    Ok(n)
 }
 
 /// Reset a WT stream, retaining its header when the peer negotiated RESET_STREAM_AT.

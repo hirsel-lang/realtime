@@ -191,8 +191,8 @@ fn first_quic_conn(events: List[quic.Event]) -> quic.ConnectionHandle {
 }
 
 fn block_object_payload(mut _d: moq.MixedDriver, _link: moq.LinkId, _stream: moq.LinkStream,
-    take _data: quic.PayloadSlice, _fin: bool) -> Result[bool, moq.MoqError] {
-    Ok(false)
+    take _data: quic.PayloadSlice, _fin: bool) -> Result[u64, moq.MoqError] {
+    Ok(0)
 }
 
 fn subgroup_writable(mut p: Peer, now: u64, stream: u64) {
@@ -433,6 +433,109 @@ fn first_fetch_id(events: List[moq.Event]) -> moq.RequestId {
         }
     }
     fail("no Fetch event received")
+}
+
+/// A shared object larger than one stream window still arrives whole. The sender
+/// can retry the remainder as the receiver reads and grants more credit.
+@test
+fn shared_object_crosses_stream_window() -> Result[(), ()] {
+    let mut limits = moq_limits()
+    limits.object_bytes = 200000
+    let mut client = native_client(7103)
+    let mut server = native_server(7104, limits)
+    establish_native(mut client, mut server, limits, b"moq.test", b"/large", None)
+    let tr = track(ns1(b"live"), b"large")
+    let _ = peer_subscribe_with(mut client, 10, clone(tr), 0, 0, 0)
+    settle_pair(mut client, mut server, 11)
+    assert(peer_accept_subscribes(mut server) == 1)
+    settle_pair(mut client, mut server, 12)
+    let mut data: Bytes = list.with_capacity(200000)
+    for i in 0u64 .. 200000 {
+        list.push(mut data, int.truncate(i % 251))
+    }
+    send_queued_law_object(mut server, tr, 13 * MS_NS, 13 * MS_NS, 1, 0, data)
+    for i in 13u64 .. 200 {
+        settle_pair(mut client, mut server, i * MS_NS)
+        let received = received_objects(client.events)
+        if list.len(received) > 0 {
+            assert(list.len(received) == 1)
+            assert(quic.payload_bytes(received[0].payload) == data)
+            return Ok(())
+        }
+    }
+    fail("a shared object could not cross the stream window")
+}
+
+/// The receiver's session limit applies even when the link can open more streams.
+@test
+fn fetch_respects_peer_session_limit() -> Result[(), ()] {
+    let offered = moq_limits()
+    let mut limit = moq_limits()
+    limit.requests = 2
+    let mut client = native_client(7101)
+    let mut server = native_server(7102, offered)
+    establish_native_limits(mut client, mut server, offered, limit, b"moq.test", b"/fetch", None)
+    let mut ids: List[moq.RequestId] = list.with_capacity(3)
+    for name in[b"alpha", b"beta", b"gamma"] {
+        if let Some(mut s) = client.sess {
+            let id = result.unwrap(moq.fetch(mut s, mut client.io, 5, track(ns1(b"live"), clone(
+                name)), loc(0, 0), loc(1, 0), 10, Ascending, None))
+            list.push(mut ids, id)
+        }
+    }
+    assert(list.len(ids) == 3)
+    settle_pair(mut client, mut server, 6)
+    let mut admitted: List[moq.RequestId] = list.new()
+    for ev in server.events {
+        if let Fetch(id: id, ..) = ev {
+            list.push(mut admitted, id)
+        }
+    }
+    assert(admitted == list.slice(ids, 0, 2))
+    for ev in client.events {
+        if let Done(id: id, code: code) = ev {
+            if id == ids[2] && code == moq.REQ_EXCESSIVE_LOAD {
+                return Ok(())
+            }
+        }
+    }
+    fail("the receiver did not refuse excess FETCH with EXCESSIVE_LOAD")
+}
+
+/// A peer can open more transport streams than the session can admit publications.
+@test
+fn publish_respects_peer_session_limit() -> Result[(), ()] {
+    let offered = moq_limits()
+    let mut limit = moq_limits()
+    limit.requests = 2
+    let mut client = native_client(7105)
+    let mut server = native_server(7106, offered)
+    establish_native_limits(mut client, mut server, offered, limit, b"moq.test", b"/publish", None)
+    client.sess = None
+    let names =[b"alpha", b"beta", b"gamma"]
+    let mut streams: List[quic.StreamId] = list.with_capacity(3)
+    for i in 0u64 .. 3 {
+        let stream = raw_open(mut client, Publish(id: i * 2, track: track(ns1(b"live"), clone(
+            names[i])), alias: i, params: list.new(), properties: list.new()))
+        list.push(mut streams, stream)
+    }
+    settle_pair(mut client, mut server, 6)
+    let mut admitted: List[u64] = list.new()
+    for ev in server.events {
+        if let Publish(id: id, ..) = ev {
+            let moq.RequestId(raw_id) = id
+            list.push(mut admitted, raw_id)
+        }
+    }
+    assert(list.len(admitted) == 2 && admitted[0] == 0 && admitted[1] == 2)
+    let (reply, fin) = raw_read(mut client, streams[2])
+    if fin && list.len(reply) == 1 {
+        if let RequestError(code: code, ..) = reply[0] {
+            assert(code == moq.REQ_EXCESSIVE_LOAD)
+            return Ok(())
+        }
+    }
+    fail("the receiver did not refuse excess PUBLISH with EXCESSIVE_LOAD")
 }
 
 /// bug: cancelling a subscription leaves per-subscription state alive on the publisher, or

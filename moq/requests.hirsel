@@ -108,30 +108,6 @@ fn largest_param(ps: List[codec.Param]) -> Option[u64] {
     None
 }
 
-/// Whether Track Properties carry DYNAMIC_GROUPS with value 1 (moqt-23 §10.6).
-fn dynamic_groups(props: List[codec.KeyValue]) -> bool {
-    for kv in props {
-        match kv {
-            Number(kind: kind, value: value) => {
-                if kind == PROP_DYNAMIC_GROUPS && value == 1 {
-                    return true
-                }
-            },
-            Data(kind: kind, value: value) => {
-                if kind == PROP_IMMUTABLE {
-                    let mut at = 0u64
-                    if let Ok(inner) = codec.read_key_values(value, mut at, list.len(value)) {
-                        if dynamic_groups(inner) {
-                            return true
-                        }
-                    }
-                }
-            },
-        }
-    }
-    false
-}
-
 fn send_request_error[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, code: u64,
     reason: Bytes) {
     let mut wire: Bytes = list.new()
@@ -139,6 +115,15 @@ fn send_request_error[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, 
         details: list.new()), s.peer_max_control, mut wire) {
         enqueue_raw(mut s, mut io, stream, take wire, true)
     }
+}
+
+/// Refuse excess request state before reserving any tracks or emitting a request event.
+fn peer_request_room[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> bool {
+    if list.len(s.requests) < int.widen(s.limits.requests) {
+        return true
+    }
+    send_request_error(mut s, mut io, stream, REQ_EXCESSIVE_LOAD, b"request limit")
+    false
 }
 
 /// A request stream holding only its identity: the kinds of MOQ-14 keep no delivery state.
@@ -149,7 +134,7 @@ fn bare_request(stream: LinkStream, id: u64, kind: ReqKind, local: bool, take re
         paused: false, sub_obj_timeout_ms: 0, sub_sg_timeout_ms: 0, pub_obj_timeout_ms: 0,
         pub_sg_timeout_ms: 0, default_pub_priority: 128, base_group: None, streams_sent: 0,
         pending_updates: 0, rx_buf: take rest, rx_fin: fin, tx_fin: false, props: list.new(),
-        largest_group: None)
+        dynamic_groups: false, largest_group: None)
 }
 
 /// MOQ-14: the checks every TRACK_STATUS and namespace opener passes before its decision
@@ -175,8 +160,7 @@ fn admit_peer_opener[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, i
         send_request_error(mut s, mut io, stream, REQ_INVALID_FILTER, b"too many filter ranges")
         return None
     }
-    if list.len(s.requests) >= int.widen(s.limits.requests) {
-        send_request_error(mut s, mut io, stream, REQ_EXCESSIVE_LOAD, b"request limit")
+    if !peer_request_room(mut s, mut io, stream) {
         return None
     }
     tx_priority(s.link, mut io, stream, quic.Priority(urgency: URGENCY_REQUEST, then_high: 0,
@@ -258,8 +242,7 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
                     b"too many filter ranges")
                 return
             }
-            if list.len(s.requests) >= int.widen(s.limits.requests) {
-                send_request_error(mut s, mut io, stream, REQ_EXCESSIVE_LOAD, b"request limit")
+            if !peer_request_room(mut s, mut io, stream) {
                 return
             }
             // MOQ-11: the publisher record is reserved before the request is admitted.
@@ -308,7 +291,7 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
                 sub_obj_timeout_ms: obj_to, sub_sg_timeout_ms: sg_to, pub_obj_timeout_ms: 0,
                 pub_sg_timeout_ms: 0, default_pub_priority: 128, base_group: None, streams_sent: 0,
                 pending_updates: 0, rx_buf: take rest, rx_fin: fin, tx_fin: false,
-                props: list.new(), largest_group: None)
+                props: list.new(), dynamic_groups: false, largest_group: None)
             list.push(mut s.requests, take req)
             let idx = list.len(s.requests) - 1
             list.push(mut out, Subscribe(id: RequestId(id), track: track, filter: filter,
@@ -341,7 +324,11 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
                     b"unknown session track")
                 return
             }
-            let (def_prio, def_order, p_obj, p_sg) = match parse_track_properties(properties) {
+            if !peer_request_room(mut s, mut io, stream) {
+                return
+            }
+            let (def_prio, def_order, p_obj, p_sg, dynamic) = match parse_track_properties(
+                properties, false) {
                 Ok(v) => v,
                 Error(code) => {
                     fail_session(mut s, mut io, code, b"bad track properties", mut out)
@@ -361,7 +348,8 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
                 sub_obj_timeout_ms: 0, sub_sg_timeout_ms: 0, pub_obj_timeout_ms: p_obj,
                 pub_sg_timeout_ms: p_sg, default_pub_priority: def_prio, base_group: None,
                 streams_sent: 0, pending_updates: 0, rx_buf: take rest, rx_fin: fin, tx_fin: false,
-                props: clone(properties), largest_group: largest_param(params))
+                props: clone(properties), dynamic_groups: dynamic, largest_group: largest_param(
+                params))
             list.push(mut s.requests, take req)
             let idx = list.len(s.requests) - 1
             list.push(mut out, Publish(id: RequestId(id), track: track, token: take tok))
@@ -390,6 +378,9 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
             if count_filter_ranges(params) > int.widen(s.limits.filter_ranges) {
                 send_request_error(mut s, mut io, stream, REQ_INVALID_FILTER,
                     b"too many filter ranges")
+                return
+            }
+            if !peer_request_room(mut s, mut io, stream) {
                 return
             }
             let mut from = codec.Location(group: 0, object: 0)
@@ -433,7 +424,7 @@ fn open_peer_request[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
                 sub_obj_timeout_ms: 0, sub_sg_timeout_ms: 0, pub_obj_timeout_ms: 0,
                 pub_sg_timeout_ms: 0, default_pub_priority: 128, base_group: None, streams_sent: 0,
                 pending_updates: 0, rx_buf: take rest, rx_fin: fin, tx_fin: false,
-                props: list.new(), largest_group: None)
+                props: list.new(), dynamic_groups: false, largest_group: None)
             list.push(mut s.requests, take req)
             let idx = list.len(s.requests) - 1
             list.push(mut out, Fetch(id: RequestId(id), track: track, from: from, to: to,
@@ -546,12 +537,13 @@ fn check_request_update_narrow(kind: ReqKind, params: List[codec.Param]) -> Resu
     Ok(())
 }
 
-fn parse_track_properties(props: List[codec.KeyValue]) -> Result[(u8, codec.Direction, u64, u64),
-    u64] {
+fn parse_track_properties(props: List[codec.KeyValue], in_immutable: bool) -> Result[(u8,
+    codec.Direction, u64, u64, bool), u64] {
     let mut def_prio = 128u8
     let mut def_order: codec.Direction = Ascending
     let mut obj_to = 0u64
     let mut sg_to = 0u64
+    let mut dynamic = false
     for kv in props {
         match kv {
             Number(kind: kind, value: val) => {
@@ -572,6 +564,7 @@ fn parse_track_properties(props: List[codec.KeyValue]) -> Result[(u8, codec.Dire
                     if val > 1 {
                         return Error(ERR_MALFORMED_KEY_VALUE)
                     }
+                    dynamic = dynamic || val == 1
                 } else if kind == PROP_OBJECT_DELIVERY_TIMEOUT {
                     obj_to = val
                 } else if kind == PROP_SUBGROUP_DELIVERY_TIMEOUT {
@@ -580,12 +573,16 @@ fn parse_track_properties(props: List[codec.KeyValue]) -> Result[(u8, codec.Dire
             },
             Data(kind: kind, value: val) => {
                 if kind == PROP_IMMUTABLE {
+                    if in_immutable {
+                        return Error(ERR_MALFORMED_KEY_VALUE)
+                    }
                     let mut at = 0u64
                     let inner = match codec.read_key_values(val, mut at, list.len(val)) {
                         Ok(kvs) => kvs,
                         Error(_) => return Error(ERR_MALFORMED_KEY_VALUE),
                     }
-                    let (p2, o2, ot2, st2) = parse_track_properties(inner)?
+                    let (p2, o2, ot2, st2, dg2) = parse_track_properties(inner, true)?
+                    dynamic = dynamic || dg2
                     if p2 != 128 {
                         def_prio = p2
                     }
@@ -602,7 +599,7 @@ fn parse_track_properties(props: List[codec.KeyValue]) -> Result[(u8, codec.Dire
             },
         }
     }
-    Ok((def_prio, def_order, obj_to, sg_to))
+    Ok((def_prio, def_order, obj_to, sg_to, dynamic))
 }
 
 fn request_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: List[Event]) {
@@ -682,7 +679,8 @@ fn on_request_message[D](mut s: Session, mut io: LinkIo[D], idx: u64, take msg: 
                     mut out)
                 return
             }
-            let (def_prio, def_order, p_obj, p_sg) = match parse_track_properties(properties) {
+            let (def_prio, def_order, p_obj, p_sg, dynamic) = match parse_track_properties(
+                properties, false) {
                 Ok(v) => v,
                 Error(code) => {
                     fail_session(mut s, mut io, code, b"bad subscribe_ok properties", mut out)
@@ -692,6 +690,7 @@ fn on_request_message[D](mut s: Session, mut io: LinkIo[D], idx: u64, take msg: 
             s.requests[idx].alias = Some(alias)
             s.requests[idx].state = Active
             s.requests[idx].props = clone(properties)
+            s.requests[idx].dynamic_groups = dynamic
             s.requests[idx].largest_group = largest_param(params)
             s.requests[idx].default_pub_priority = def_prio
             s.requests[idx].pub_obj_timeout_ms = p_obj
@@ -1045,7 +1044,7 @@ fn open_subscribe[D](mut s: Session, mut io: LinkIo[D], now: u64, track: codec.T
         sub_sg_timeout_ms: sg_timeout_ms, pub_obj_timeout_ms: 0, pub_sg_timeout_ms: 0,
         default_pub_priority: 128, base_group: None, streams_sent: 0, pending_updates: 0,
         rx_buf: list.with_capacity(128), rx_fin: false, tx_fin: false, props: list.new(),
-        largest_group: None)
+        dynamic_groups: false, largest_group: None)
     list.push(mut s.requests, take req)
     enqueue_raw(mut s, mut io, stream, take wire, false)
     Ok(RequestId(id))
@@ -1092,7 +1091,7 @@ pub fn fetch[D](mut s: Session, mut io: LinkIo[D], now: u64, track: codec.TrackN
         group_order: group_order, paused: false, sub_obj_timeout_ms: 0, sub_sg_timeout_ms: 0,
         pub_obj_timeout_ms: 0, pub_sg_timeout_ms: 0, default_pub_priority: 128, base_group: None,
         streams_sent: 0, pending_updates: 0, rx_buf: list.with_capacity(128), rx_fin: false,
-        tx_fin: false, props: list.new(), largest_group: None)
+        tx_fin: false, props: list.new(), dynamic_groups: false, largest_group: None)
     list.push(mut s.requests, take req)
     enqueue_raw(mut s, mut io, stream, take wire, false)
     Ok(RequestId(id))
@@ -1131,7 +1130,7 @@ pub fn publish_namespace[D](mut s: Session, mut io: LinkIo[D], now: u64, prefix:
         sub_sg_timeout_ms: 0, pub_obj_timeout_ms: 0, pub_sg_timeout_ms: 0,
         default_pub_priority: 128, base_group: None, streams_sent: 0, pending_updates: 0,
         rx_buf: list.with_capacity(128), rx_fin: false, tx_fin: false, props: list.new(),
-        largest_group: None)
+        dynamic_groups: false, largest_group: None)
     list.push(mut s.requests, take req)
     enqueue_raw(mut s, mut io, stream, take wire, false)
     Ok(RequestId(id))
@@ -1336,7 +1335,7 @@ fn publisher_groups(s: Session, id: RequestId) -> Option[(bool, Option[u64])] {
     if s.requests[idx].state != Active {
         return None
     }
-    Some((dynamic_groups(s.requests[idx].props), s.requests[idx].largest_group))
+    Some((s.requests[idx].dynamic_groups, s.requests[idx].largest_group))
 }
 
 /// Send REQUEST_UPDATE with NEW_GROUP_REQUEST `group` on the established subscription `id`

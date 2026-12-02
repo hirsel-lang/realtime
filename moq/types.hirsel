@@ -288,6 +288,7 @@ type ReqStream {
     tx_fin: bool,
     // Track Properties the peer sent for this request's track (PUBLISH or SUBSCRIBE_OK).
     props: List[codec.KeyValue],
+    dynamic_groups: bool,
     // Group of the LARGEST_OBJECT the peer sent with them.
     largest_group: Option[u64]
 }

@@ -177,10 +177,14 @@ fn enqueue_shared_timed[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream
         }
         return flush_outgoing(mut s, mut io, stream)
     }
+    let len = quic.payload_len(data)
     match tx_write_slice(s.link, mut io, stream, quic.payload_share(data), fin) {
-        Ok(true) => true,
-        Ok(false) => hold_outgoing(mut s, mut io, stream, Some(SharedChunk(take data)), fin,
-            obj_deadline, reliable),
+        Ok(n) if n == len => true,
+        Ok(n) => {
+            let suffix = option.unwrap(quic.payload_trim_front(take data, n))
+            hold_outgoing(mut s, mut io, stream, Some(SharedChunk(take suffix)), fin, obj_deadline,
+                reliable)
+        },
         Error(_) => false,
     }
 }
@@ -216,10 +220,14 @@ fn flush_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> b
                     Error(_) => Error(()),
                 }
             },
-            SharedChunk(p) => match tx_write_slice(s.link, mut io, stream, quic.payload_share(p),
-                fin) {
-                Ok(taken) => Ok((taken, 0u64)),
-                Error(_) => Error(()),
+            SharedChunk(p) => {
+                let left = quic.payload_len(p) - off
+                let suffix = option.unwrap(quic.payload_trim_range(quic.payload_share(p), off,
+                    left))
+                match tx_write_slice(s.link, mut io, stream, take suffix, fin) {
+                    Ok(n) => Ok((n == left, off + n)),
+                    Error(_) => Error(()),
+                }
             },
         }
         match wrote {

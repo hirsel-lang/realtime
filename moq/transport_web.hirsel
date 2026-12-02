@@ -25,8 +25,9 @@ fn web_write(mut w: webtransport.Endpoint, mut q: quic.Endpoint, s: webtransport
 
 fn web_write_slice(mut w: webtransport.Endpoint, mut q: quic.Endpoint,
     s: webtransport.SessionHandle, stream: LinkStream, take data: quic.PayloadSlice, fin: bool) ->
-    Result[bool, MoqError] {
-    match webtransport.write_shared(mut w, mut q, s, transport_stream(stream), take data, fin) {
+    Result[u64, MoqError] {
+    match webtransport.write_shared_prefix(mut w, mut q, s, transport_stream(stream), take data,
+        fin) {
         Ok(v) => Ok(v),
         Error(e) => Error(Web(e)),
     }

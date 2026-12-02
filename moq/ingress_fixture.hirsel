@@ -202,9 +202,9 @@ pub fn short_outgoing_test_write(mut d: MixedDriver, link: LinkId, stream: LinkS
 }
 
 pub fn hold_second_outgoing_test_payload(mut d: MixedDriver, link: LinkId, stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[bool, MoqError] {
+    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
     if quic.payload_len(data) == 2 {
-        return Ok(false)
+        return Ok(0)
     }
     mixed_write_slice(mut d, link, stream, take data, fin)
 }
