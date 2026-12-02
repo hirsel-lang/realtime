@@ -1,22 +1,22 @@
 name: Realtime laws
 on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
   schedule:
     - cron: '41 5 * * *'
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  # TODO(4081): pin v0.4.2-pre and its SHA256SUMS digests once the release is published.
-  # Lane 4081 qualified these members against a driver built from Hirsel main.
-  HIRSEL_VERSION: ''
-  HIRSEL_LINUX_SHA256: ''
-  HIRSEL_DARWIN_SHA256: ''
-  HIRSEL_FIXTURES_LINUX_SHA256: ''
-  HIRSEL_FIXTURES_DARWIN_SHA256: ''
+  HIRSEL_VERSION: v0.4.2-pre
+  HIRSEL_LINUX_SHA256: 13c8f8901449d49c1cb628b9911444247d2eb418ab15bc5c08c4446557246272
+  HIRSEL_DARWIN_SHA256: 8ef8badb87fcbd9a9ce2cd600b29cd62647de96be5b6a88982ff2080cb35c188
+  HIRSEL_FIXTURES_LINUX_SHA256: 27683a078875ac68d970bc9547caaa44092390fe8563de91823a0ec600a95a62
+  HIRSEL_FIXTURES_DARWIN_SHA256: bb613b9497b8429d1b114d793f0ea17f4689f3dfeb25b2c0cb63d3e577dc806e
 
 jobs:
   linux:
@@ -44,3 +44,98 @@ jobs:
         run: ci/member-laws.sh aarch64-apple-darwin
       - name: Run fixture suites
         run: ci/fixture-laws.sh
+
+  # Nightly wire interop against independent peers. The harnesses build their Hirsel endpoint
+  # from Hirsel's source layout (core/programs/<member>), so this job checks out Hirsel at the
+  # pinned release and lays this checkout's members over it before building.
+  interop:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: realtime
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hirsel-lang/hirsel
+          ref: ${{ env.HIRSEL_VERSION }}
+          path: hirsel
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - name: Install peer build tools and media checkers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg cmake pkg-config libssl-dev openssl clang
+          python3 -m pip install cryptography==44.0.0
+      - name: Verify the Linux release
+        working-directory: realtime
+        run: ci/install-prefix.sh x86_64-unknown-linux-gnu "$HIRSEL_LINUX_SHA256" "$HIRSEL_FIXTURES_LINUX_SHA256"
+      - name: Select the runtime and lay this checkout's members over Hirsel's
+        run: |
+          prefix=$(dirname "$HIRSEL")
+          runtime=$(python3 - "$prefix" <<'PY'
+          import json, sys
+          prefix = sys.argv[1]
+          manifest = json.load(open(f'{prefix}/hirsel-core-toolchain.json'))
+          [path] = [r['path'] for r in manifest['runtimes']
+                    if r['target'] == 'x86_64-unknown-linux-gnu' and r['observation'] == 'none'
+                    and not r['record'] and not r['embedded']]
+          print(f'{prefix}/{path}')
+          PY
+          )
+          test -f "$runtime"
+          printf 'HIRSEL_RUNTIME=%s\nHIRSEL_CC=%s\n' "$runtime" "$(command -v clang)" >> "$GITHUB_ENV"
+          for hcfg in realtime/*/hirsel.hcfg; do
+              member=$(basename "$(dirname "$hcfg")")
+              rm -rf "hirsel/core/programs/$member"
+              cp -R "realtime/$member" "hirsel/core/programs/$member"
+          done
+          mkdir -p "$RUNNER_TEMP/interop"
+          printf 'SCRATCH=%s\n' "$RUNNER_TEMP/interop" >> "$GITHUB_ENV"
+      - name: Clone the pinned peers
+        run: |
+          pin() {
+              git clone -q --filter=blob:none "$1" "$2"
+              git -C "$2" checkout -q "$3"
+          }
+          pin https://github.com/algesten/dimpl /tmp/ref-dimpl e341a90
+          pin https://github.com/quinn-rs/quinn /tmp/ref-quinn 75d08d9
+          pin https://github.com/coturn/coturn /tmp/ref-coturn 04fad0c85e0c03acc16dbd56ee0134c6a57b45a3
+          pin https://github.com/libevent/libevent /tmp/ref-libevent 5df3037d10556bfcb675bc73e516978b75fc7bc7
+          pin https://github.com/pion/turn /tmp/ref-pion-turn 7bffbda6e8137fbfe15e239f8c3655ec4024d562
+      - name: DTLS against OpenSSL and dimpl
+        if: success() || failure()
+        run: >-
+          python3 hirsel/core/programs/dtls/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
+          --cc "$HIRSEL_CC" --scratch "$SCRATCH/dtls"
+      - name: QUIC against quinn
+        if: success() || failure()
+        run: >-
+          python3 hirsel/core/programs/quic/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
+          --cc "$HIRSEL_CC" --scratch "$SCRATCH/quic"
+      - name: TURN against coturn and Pion
+        if: success() || failure()
+        run: >-
+          python3 hirsel/core/programs/turn/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
+          --cc "$HIRSEL_CC" --scratch "$SCRATCH/turn"
+      - name: QUIC Interop Runner endpoint image builds
+        if: success() || failure()
+        run: >-
+          python3 hirsel/core/programs/quic/qns/run.py build --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
+          --cc "$HIRSEL_CC" --scratch "$SCRATCH/qns"
+      - name: RTC-10 N3 builds against the release sources
+        if: success() || failure()
+        run: >-
+          python3 hirsel/core/programs/webrtc_sfu/nightly/run.py build --compiler "$HIRSEL"
+          --runtime "$HIRSEL_RUNTIME" --hirsel-root hirsel --scratch "$SCRATCH/n3"
+      - name: Recorded media against ffprobe and ffmpeg
+        if: success() || failure()
+        run: realtime/media_record/test-vectors.sh "$SCRATCH/media_record"
