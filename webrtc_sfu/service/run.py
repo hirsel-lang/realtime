@@ -61,7 +61,10 @@ def prepare_web(compiler, executable, web):
     """The SDK bindings `hirsel sdk ts` writes for this place, the page, and its bundle."""
     generated = web / "generated"
     generated.mkdir(parents=True, exist_ok=True)
-    subprocess.run([compiler, "sdk", "ts", executable, "--output", generated, "--set", f"place.n_place={N_PLACE}"], check=True, cwd=PROGRAM)
+    subprocess.run([
+        compiler, "sdk", "ts", executable, "--output", generated / "place",
+        "--set", f"place.n_place={N_PLACE}",
+    ], check=True, cwd=PROGRAM)
     shutil.copyfile(PROGRAM / "index.html", web / "index.html")
     npm = host_executable("npm")
     subprocess.run([

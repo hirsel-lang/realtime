@@ -5,7 +5,7 @@
 // Written by `hirsel sdk ts` (the client SDK and this place's bindings); run.py points esbuild there.
 import {Client} from 'generated/client/live.js';
 import {BrowserStorage} from 'generated/client/durable-browser.js';
-import {bind, identity, kind, want} from 'generated/entries.js';
+import {bind, identity, kind, want} from 'generated/place/entries.js';
 
 type Signal = any;
 const enc = new TextEncoder();

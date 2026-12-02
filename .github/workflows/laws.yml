@@ -153,8 +153,8 @@ jobs:
       - name: RTC-10 N3 builds against the release sources
         if: success() || failure()
         run: >-
-          python3 hirsel/core/programs/webrtc_sfu/nightly/run.py build --compiler "$HIRSEL"
-          --runtime "$HIRSEL_RUNTIME" --hirsel-root hirsel --scratch "$SCRATCH/n3"
+          python3 realtime/webrtc_sfu/nightly/run.py build --compiler "$HIRSEL"
+          --runtime "$HIRSEL_RUNTIME" --scratch "$SCRATCH/n3"
       - name: Recorded media against ffprobe and ffmpeg
         if: success() || failure()
         run: realtime/media_record/test-vectors.sh "$SCRATCH/media_record"
