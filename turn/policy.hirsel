@@ -3,7 +3,7 @@
 /// The high word of NAT64's well-known prefix 64:ff9b::/96 (RFC 6052 section 2.1).
 const NAT64_HI: u64 = 0x0064ff9b00000000
 
-fn low32(x: u64) -> Ip {
+fn low32(x: u64) -> Ip noalloc {
     std.net.from_v4_bits(int.truncate(x))
 }
 
@@ -17,7 +17,7 @@ fn unmapped(ip: Ip) -> Ip noalloc {
 }
 
 /// Whether prefix p holds ip; a prefix of the other family holds nothing.
-fn holds(p: Prefix, ip: Ip) -> bool {
+fn holds(p: Prefix, ip: Ip) -> bool noalloc {
     let Some(network) = std.net.prefix(p.ip, p.bits) else {
         return false
     }
@@ -25,7 +25,7 @@ fn holds(p: Prefix, ip: Ip) -> bool {
 }
 
 /// A prefix is well formed when its length fits its family and no bit past it is set.
-fn prefix_ok(p: Prefix) -> bool {
+fn prefix_ok(p: Prefix) -> bool noalloc {
     let Some(network) = std.net.prefix(p.ip, p.bits) else {
         return false
     }
@@ -33,7 +33,7 @@ fn prefix_ok(p: Prefix) -> bool {
 }
 
 /// relay refuses a policy with a malformed prefix or an allow whose ports run backwards.
-fn policy_ok(p: PeerPolicy) -> bool {
+fn policy_ok(p: PeerPolicy) -> bool noalloc {
     for i in 0u64 .. list.len(p.deny) {
         if !prefix_ok(p.deny[i]) {
             return false
@@ -49,7 +49,7 @@ fn policy_ok(p: PeerPolicy) -> bool {
 }
 
 /// ip is in deny, in local, or one of the relay's pool IPs.
-fn held_back(r: Relay, ip: Ip) -> bool {
+fn held_back(r: Relay, ip: Ip) -> bool noalloc {
     for i in 0u64 .. list.len(r.c.policy.deny) {
         if holds(r.c.policy.deny[i], ip) {
             return true
@@ -65,7 +65,7 @@ fn held_back(r: Relay, ip: Ip) -> bool {
 
 /// ip, or an IPv4 address embedded in it (IPv4-mapped, NAT64 64:ff9b::/96, 6to4 2002::/16,
 /// or either of Teredo's two), is listed. 64:ff9b:1::/48 embeds nothing (RFC 8215).
-fn listed_any(r: Relay, ip: Ip) -> bool {
+fn listed_any(r: Relay, ip: Ip) -> bool noalloc {
     if held_back(r, ip) {
         return true
     }
@@ -86,7 +86,7 @@ fn listed_any(r: Relay, ip: Ip) -> bool {
 /// TURN-7: an address is admitted when an allow entry covers it and its port (an
 /// IPv4-mapped address also as its IPv4 address), or else when NET-18 calls it Public and
 /// neither it nor an IPv4 address inside it is in deny, local or the pool.
-fn peer_allowed(r: Relay, peer: Addr) -> bool {
+fn peer_allowed(r: Relay, peer: Addr) -> bool noalloc {
     let plain = unmapped(peer.ip)
     for i in 0u64 .. list.len(r.c.policy.allow) {
         let a = r.c.policy.allow[i]

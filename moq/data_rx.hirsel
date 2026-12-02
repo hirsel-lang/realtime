@@ -170,7 +170,7 @@ fn resolve_early_streams[D](mut s: Session, mut io: LinkIo[D], mut out: List[Eve
     }
 }
 
-fn remove_padding(mut s: Session, stream: LinkStream) {
+fn remove_padding(mut s: Session, stream: LinkStream) noalloc {
     for i in 0u64 .. list.len(s.padding_streams) {
         if s.padding_streams[i] == stream {
             let _ = list.remove(mut s.padding_streams, i)
@@ -179,7 +179,7 @@ fn remove_padding(mut s: Session, stream: LinkStream) {
     }
 }
 
-fn remove_rx_stream(mut s: Session, stream: LinkStream) {
+fn remove_rx_stream(mut s: Session, stream: LinkStream) noalloc {
     for i in 0u64 .. list.len(s.uni_heads) {
         if s.uni_heads[i].stream == stream {
             let _ = list.remove(mut s.uni_heads, i)
@@ -207,7 +207,7 @@ fn remove_rx_stream(mut s: Session, stream: LinkStream) {
     remove_padding(mut s, stream)
 }
 
-fn rx_sg_index(s: Session, stream: LinkStream) -> Option[u64] {
+fn rx_sg_index(s: Session, stream: LinkStream) -> Option[u64] noalloc {
     for i in 0u64 .. list.len(s.rx_subgroups) {
         if s.rx_subgroups[i].stream == stream {
             return Some(i)
@@ -686,11 +686,11 @@ fn release_unused_guard(mut s: Session, track: codec.TrackName) {
     let _ = list.remove(mut s.guards, gi)
 }
 
-fn loc_gt(a: codec.Location, b: codec.Location) -> bool {
+fn loc_gt(a: codec.Location, b: codec.Location) -> bool noalloc {
     a.group > b.group || (a.group == b.group && a.object > b.object)
 }
 
-fn loc_in(x: codec.Location, from: codec.Location, to: codec.Location) -> bool {
+fn loc_in(x: codec.Location, from: codec.Location, to: codec.Location) -> bool noalloc {
     !loc_gt(from, x) && !loc_gt(x, to)
 }
 
@@ -737,7 +737,7 @@ fn check_object_properties(kvs: List[codec.KeyValue], in_immutable: bool) -> boo
     true
 }
 
-fn payload_eq(a: quic.PayloadSlice, b: quic.PayloadSlice) -> bool {
+fn payload_eq(a: quic.PayloadSlice, b: quic.PayloadSlice) -> bool noalloc {
     quic.payload_bytes(a) == quic.payload_bytes(b)
 }
 

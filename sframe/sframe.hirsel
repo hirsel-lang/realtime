@@ -310,7 +310,7 @@ pub fn next_ctr(s: Sender) -> u64 noalloc {
     s.next
 }
 
-pub fn reserve(mut s: Sender, frames: u64, volume: u64) -> Result[Mark, SframeError] {
+pub fn reserve(mut s: Sender, frames: u64, volume: u64) -> Result[Mark, SframeError] noalloc {
     if s.next >= CTR_LIMIT || s.volume >= VOLUME_LIMIT {
         return Error(Exhausted)
     }
@@ -637,7 +637,7 @@ fn release_steps(mut r: Receiver, first: u64, bits: u8, old_low: u64, old_high: 
     }
 }
 
-fn held_low(step: u64, keep: u8) -> u64 {
+fn held_low(step: u64, keep: u8) -> u64 noalloc {
     let k: u64 = w8(keep)
     if step >= k {
         step - k
@@ -655,7 +655,7 @@ type Advance {
 }
 
 fn advance_check(r: Receiver, bits: u8, generation: u64, step: u64, at: u64) -> Result[Advance,
-    SframeError] {
+    SframeError] noalloc {
     check_generation(generation, bits)?
     let first = generation << w8(bits)
     let (current, keep) = match map.get(r.generations, first) {
@@ -784,7 +784,7 @@ fn opened(e: packet.PacketError) -> OpenError noalloc {
     }
 }
 
-fn issue_refused(e: schedule.ScheduleError) -> OpenError {
+fn issue_refused(e: schedule.ScheduleError) -> OpenError noalloc {
     match e {
         Capacity(c) => Capacity(c),
         _ => Discarded(Tampered),

@@ -63,7 +63,7 @@ pub fn read_transport_settings(input: Bytes, limits: std.data.Limits) -> Result[
     std.data.decode(witness, input, limits)
 }
 
-fn selected[T: plain](overridden: Option[T], default_value: T) -> T {
+fn selected[T: plain](overridden: Option[T], default_value: T) -> T noalloc {
     match overridden {
         Some(value) => value,
         None => default_value,
@@ -72,7 +72,7 @@ fn selected[T: plain](overridden: Option[T], default_value: T) -> T {
 
 /// The caller holds receive_budget bytes for one handshake in the datagram envelope.
 pub fn bind_transport(settings: TransportSettings, datagram: u64, receive_budget: u64) -> Result[
-    Transport, TransportError] {
+    Transport, TransportError] noalloc {
     let transport = Transport(mtu: selected(settings.mtu, DEFAULT_TRANSPORT.mtu),
         start_rto_ns: selected(settings.start_rto_ns, DEFAULT_TRANSPORT.start_rto_ns),
         max_rto_ns: selected(settings.max_rto_ns, DEFAULT_TRANSPORT.max_rto_ns), retries: selected(
@@ -88,7 +88,7 @@ pub fn bind_transport(settings: TransportSettings, datagram: u64, receive_budget
     Ok(transport)
 }
 
-pub fn check_transport(transport: Transport, datagram: u64) -> Result[(), TransportError] {
+pub fn check_transport(transport: Transport, datagram: u64) -> Result[(), TransportError] noalloc {
     let mtu: u64 = int.widen(transport.mtu)
     if mtu < 256 || mtu > 65507 || mtu > datagram {
         return Error(Mtu)
@@ -219,7 +219,7 @@ pub fn config_for(transport: Transport) -> Config {
 /// can be current and next, and each admitted ahead fragment can start another
 /// message. A partial holds both body and bitmap. The transcript can hold three
 /// messages. Its growth and a message being processed can coexist with reassembly.
-pub fn receive_heap(transport: Transport, datagram: u64) -> u64 {
+pub fn receive_heap(transport: Transport, datagram: u64) -> u64 noalloc {
     let ahead_count: u64 = int.widen(transport.max_ahead)
     let pending = ahead_count + 2u64
     let message: u64 = int.widen(transport.max_message)

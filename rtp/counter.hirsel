@@ -52,7 +52,7 @@ pub fn counter(width: u8, mode: Mode, slots: u32) -> Result[Counter, Capacity] {
 
 /// The heap bytes `counter(_, _, slots)` reserves beyond the `Counter` value
 /// (RTC-10 `room_cost`).
-pub fn counter_heap(slots: u32) -> u64 {
+pub fn counter_heap(slots: u32) -> u64 noalloc {
     let n: u64 = int.widen(slots)
     option.unwrap(charge.seq(bytes[i64], n)) + option.unwrap(charge.seq(bytes[u64], n)) +
         option.unwrap(charge.seq(bytes[u8], n))

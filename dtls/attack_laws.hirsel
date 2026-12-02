@@ -25,7 +25,10 @@ fn atk_cookie_seq_overflow() -> Result[(), ()] {
         fail("message_seq 2 admitted")
     }
     let hello = whole_hello(7, 0xffff, cookie)
-    if let Discard = dtls.admit(cookie_policy_default(), 0, address(20), hello, mut out) {} else {
+    let policy = cookie_policy_default()
+    if let Discard = result.unwrap(bound bytes 0 {
+        dtls.admit(policy, 0, address(20), hello, mut out)
+    }) {} else {
         fail("message_seq 0xFFFF admitted")
     }
     if list.len(out) != 0 {

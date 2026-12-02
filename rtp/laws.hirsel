@@ -386,7 +386,9 @@ fn bounded_views() -> Result[(), ()] {
 }
 
 fn expect_lookup(mut h: history.History[u64], index: u64, now: u64, expected: history.Lookup) {
-    let got = history.get(mut h, index, now, 50)
+    let got = result.unwrap(bound bytes 0 {
+        history.get(mut h, index, now, 50)
+    })
     let same = match (got, expected) {
         (Found(a), Found(b)) => a == b,
         (Missing, Missing) => true,
@@ -411,7 +413,9 @@ fn history_lookup() -> Result[(), ()] {
         }
         i += 1
     }
-    let Some(100) = history.put(mut h, 5, 50, 500) else {
+    let Some(100) = result.unwrap(bound bytes 0 {
+        history.put(mut h, 5, 50, 500)
+    }) else {
         fail("put did not answer the value it replaced")
     }
     let Some(200) = history.put(mut h, 6, 60, 600) else {

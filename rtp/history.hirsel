@@ -35,7 +35,7 @@ pub fn history[P](slots: u32, max_age_ns: u64) -> Result[History[P], Capacity] {
 
 /// The heap bytes `history(slots, _)` reserves beyond the `History[P]` value (RTC-10
 /// `room_cost`); `of` only names `P`. A `Columns` charges as a `List` of its rows (MEM-24).
-pub fn history_heap[P](slots: u32, of: Option[P]) -> u64 {
+pub fn history_heap[P](slots: u32, of: Option[P]) -> u64 noalloc {
     option.unwrap(charge.seq(bytes[Slot[P]], int.widen(slots)))
 }
 
@@ -46,7 +46,7 @@ pub fn put[P](mut h: History[P], index: u64, at_ns: u64, take p: P) -> Option[P]
     old
 }
 
-pub fn get[P](mut h: History[P], index: u64, now_ns: u64, min_resend_ns: u64) -> Lookup {
+pub fn get[P](mut h: History[P], index: u64, now_ns: u64, min_resend_ns: u64) -> Lookup noalloc {
     if index < h.gate {
         return BeforeSwitch
     }
@@ -63,7 +63,7 @@ pub fn get[P](mut h: History[P], index: u64, now_ns: u64, min_resend_ns: u64) ->
     Found(index)
 }
 
-pub fn entry[P](h: History[P], index: u64) -> Option[View[P]] in h {
+pub fn entry[P](h: History[P], index: u64) -> Option[View[P]] in h noalloc {
     let i = index % columns.len(h.slots)
     if index == EMPTY || h.slots.index[i] != index {
         return None
@@ -74,7 +74,7 @@ pub fn entry[P](h: History[P], index: u64) -> Option[View[P]] in h {
     }
 }
 
-pub fn gate[P](mut h: History[P], index: u64) {
+pub fn gate[P](mut h: History[P], index: u64) noalloc {
     // A gate only rises: a lookup refused once stays refused.
     if index > h.gate {
         h.gate = index

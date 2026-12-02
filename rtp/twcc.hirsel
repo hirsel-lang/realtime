@@ -84,7 +84,7 @@ pub fn send_log(slots: u32) -> Result[SendLog, Capacity] {
 }
 
 /// The heap bytes `send_log(slots)` reserves beyond the `SendLog` value (RTC-10 `room_cost`).
-pub fn send_log_heap(slots: u32) -> u64 {
+pub fn send_log_heap(slots: u32) -> u64 noalloc {
     option.unwrap(charge.seq(bytes[Sent], int.widen(slots)))
 }
 
@@ -319,7 +319,7 @@ pub fn recv_log(slots: u32) -> Result[RecvLog, Capacity] {
 }
 
 /// The heap bytes `recv_log(slots)` reserves beyond the `RecvLog` value (RTC-10 `room_cost`).
-pub fn recv_log_heap(slots: u32) -> u64 {
+pub fn recv_log_heap(slots: u32) -> u64 noalloc {
     option.unwrap(charge.seq(bytes[Arrival], int.widen(slots)))
 }
 

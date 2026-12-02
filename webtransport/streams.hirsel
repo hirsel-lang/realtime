@@ -245,7 +245,7 @@ fn expire(mut w: Endpoint, mut e: quic.Endpoint, now: u64) -> Option[u64] {
     next
 }
 
-fn earliest(a: Option[u64], b: u64) -> u64 {
+fn earliest(a: Option[u64], b: u64) -> u64 noalloc {
     match a {
         Some(x) => order.min(x, b),
         None => b,

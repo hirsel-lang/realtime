@@ -783,7 +783,9 @@ fn sender_counters() -> Result[(), ()] {
         Error(Unreserved) => {},
         _ => fail("a fresh sender seals"),
     }
-    let mark = result.unwrap(sframe.reserve(mut s, 10, 1000))
+    let mark = result.unwrap(result.unwrap(bound bytes 0 {
+        sframe.reserve(mut s, 10, 1000)
+    }))
     check(mark.ctr == 10 && mark.volume == 1000, "the ceiling is not the reservation")
     match seal_result(mut s, b"abc", 19) {
         Error(Capacity(c)) => check(c.requested == 20 && c.available == 19,

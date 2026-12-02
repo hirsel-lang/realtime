@@ -184,7 +184,9 @@ fn corrupt(mut wire: Bytes) {
 fn bad_rtp(mut receive: srtp.Session, take incoming: Bytes, wanted: srtp.Discard) {
     let mut wire = take incoming
     let before = copy_packet(wire, 0)
-    assert_discard(srtp.unprotect_rtp(mut receive, mut wire), wanted)
+    assert_discard(result.unwrap(bound bytes 0 {
+        srtp.unprotect_rtp(mut receive, mut wire)
+    }), wanted)
     assert_bytes(wire, before, "replay refusal changed RTP buffer")
 }
 

@@ -97,7 +97,7 @@ pub fn read(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream: qui
 
 /// Session s's stream, ready for the application's bytes: our header has gone to quic.
 fn sendable(w: Endpoint, s: SessionHandle, stream: quic.StreamId) -> Result[(u64, u64, u64),
-    WtError] {
+    WtError] noalloc {
     let (i, k, j) = find_stream(w, s, stream)?
     if !w.conns[i].sessions[k].streams[j].send || w.conns[i].sessions[k].streams[j].fin_queued {
         return Error(State)

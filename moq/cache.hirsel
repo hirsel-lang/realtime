@@ -91,7 +91,7 @@ fn rounded_bytes(n: u64) -> u64 noalloc {
     (n + 7) / 8 * 8
 }
 
-fn cache_track_index(c: Cache, scope: Scope, tr: codec.TrackName) -> Option[u64] {
+fn cache_track_index(c: Cache, scope: Scope, tr: codec.TrackName) -> Option[u64] noalloc {
     for i in 0u64 .. list.len(c.tracks) {
         if c.tracks[i].scope == scope && c.tracks[i].track == tr {
             return Some(i)
@@ -109,7 +109,7 @@ fn ensure_cache_track(mut c: Cache, take scope: Scope, take tr: codec.TrackName)
     list.len(c.tracks) - 1
 }
 
-fn cache_group_index(ct: CacheTrack, group: u64) -> Option[u64] {
+fn cache_group_index(ct: CacheTrack, group: u64) -> Option[u64] noalloc {
     for i in 0u64 .. list.len(ct.groups) {
         if ct.groups[i].group == group {
             return Some(i)
@@ -121,7 +121,7 @@ fn cache_group_index(ct: CacheTrack, group: u64) -> Option[u64] {
 /// Result of checking an incoming object against `(scope, track)`'s cache / dedup state.
 type CacheCheck: key = Fresh | Duplicate | BadTrack
 
-fn cache_check_object(c: Cache, ti: u64, o: Object) -> CacheCheck {
+fn cache_check_object(c: Cache, ti: u64, o: Object) -> CacheCheck noalloc {
     if c.tracks[ti].malformed {
         return BadTrack
     }

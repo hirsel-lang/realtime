@@ -46,7 +46,9 @@ fn framing_at(input: Bytes) -> u64 {
     let mut buf: Bytes = list.new()
     for i in 0u64 .. list.len(input) {
         list.push(mut buf, input[i])
-        match turn.frame_next(mut f, buf) {
+        match result.unwrap(bound bytes 0 {
+            turn.frame_next(mut f, buf)
+        }) {
             Ok(Pending) => (),
             Ok(Message(_)) => fail("the framer framed bytes that start no message"),
             Error(Framing) => return i + 1,

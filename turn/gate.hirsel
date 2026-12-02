@@ -147,7 +147,7 @@ pub fn gate_revoke(mut g: Gate, subject: Bytes, until_unix_s: u64) -> Result[(),
     Ok(())
 }
 
-fn revoked(mut g: Gate, packet: Bytes, subject: stun_ice.Range, unix_s: u64) -> bool {
+fn revoked(mut g: Gate, packet: Bytes, subject: stun_ice.Range, unix_s: u64) -> bool noalloc {
     let mut i = 0u64
     let mut hit = false
     while i < list.len(g.revoked) {
@@ -164,7 +164,7 @@ fn revoked(mut g: Gate, packet: Bytes, subject: stun_ice.Range, unix_s: u64) -> 
     hit
 }
 
-fn mix(x: u64) -> u64 {
+fn mix(x: u64) -> u64 noalloc {
     let mut z = int.wrapping_add(x, 0x9e3779b97f4a7c15u64)
     z = int.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9u64)
     z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111ebu64)
@@ -172,13 +172,13 @@ fn mix(x: u64) -> u64 {
 }
 
 /// A source prefix is the IPv4 /32 or the IPv6 /64; an IPv4-mapped address counts as IPv4.
-fn slot_of(g: Gate, a: Addr) -> u64 {
+fn slot_of(g: Gate, a: Addr) -> u64 noalloc {
     let (family, prefix) = source_prefix(a)
     let count: u64 = int.widen(g.c.sources)
     mix(mix(g.k0 ^ family) ^ prefix ^ g.k1) % count
 }
 
-fn fresh_slot(mut g: Gate, i: u64, second: u64) {
+fn fresh_slot(mut g: Gate, i: u64, second: u64) noalloc {
     if g.slots[i].second != second {
         g.slots[i] = Slot(second: second, challenges: 0, udp_derivations: 0, stream_derivations: 0)
     }
@@ -186,7 +186,7 @@ fn fresh_slot(mut g: Gate, i: u64, second: u64) {
 
 /// One pre-authentication reply. Udp ingress spends one unit of the source's
 /// challenge_per_s; with none left the request is discarded and counted.
-fn challenge(mut g: Gate, o: Origin, now: Now) -> bool {
+fn challenge(mut g: Gate, o: Origin, now: Now) -> bool noalloc {
     if let Stream(_) = o.ingress {
         return true
     }
@@ -200,7 +200,7 @@ fn challenge(mut g: Gate, o: Origin, now: Now) -> bool {
     true
 }
 
-fn derivation(mut g: Gate, o: Origin, now: Now) -> bool {
+fn derivation(mut g: Gate, o: Origin, now: Now) -> bool noalloc {
     let i = slot_of(g, o.client)
     fresh_slot(mut g, i, now.mono_ns / SECOND_NS)
     let spent = if stream_of(o) {

@@ -783,7 +783,7 @@ fn writable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mu
     }
 }
 
-fn queued(conn: Conn, id: quic.StreamId) -> bool {
+fn queued(conn: Conn, id: quic.StreamId) -> bool noalloc {
     for o in conn.out {
         if o.id == id {
             return true

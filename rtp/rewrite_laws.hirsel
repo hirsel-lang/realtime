@@ -40,19 +40,27 @@ fn sender(ssrc: u32, seconds: u64, rtp: u32) -> rtcp.SenderInfo {
 fn rewrite_continuity() -> Result[(), ()] {
     let mut r = result.unwrap(rewrite.rewrite(90000, 8, 8, 1000, 3000))
     result.unwrap(rewrite.target(mut r, Layer(source: 7, target: 0)))
-    expect(rewrite.on_packet(mut r, 7, 100, 10000, 0, false, key_unit()), Forward(1000, 3000),
-        "100")
-    expect(rewrite.on_packet(mut r, 7, 101, 13000, MS, false, starts(1)), Forward(1001, 6000),
-        "101")
-    expect(rewrite.on_packet(mut r, 7, 102, 16000, 2 * MS, false, starts(2)), Drop,
-        "102 is not needed by target 0")
-    expect(rewrite.on_packet(mut r, 7, 103, 19000, 3 * MS, false, starts(1)), Forward(1002, 12000),
-        "103 closes up 102")
-    expect(rewrite.on_packet(mut r, 7, 104, 19000, 4 * MS, true, inside(1)), Drop,
-        "104 is padding only")
-    expect(rewrite.on_packet(mut r, 7, 105, 22000, 5 * MS, false, starts(1)), Forward(1003, 15000),
-        "105 closes up 104")
-    expect(rewrite.on_packet(mut r, 7, 102, 16000, 6 * MS, false, starts(2)), Drop, "a late 102")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 100, 10000, 0, false, key_unit())
+    }), Forward(1000, 3000), "100")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 101, 13000, MS, false, starts(1))
+    }), Forward(1001, 6000), "101")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 102, 16000, 2 * MS, false, starts(2))
+    }), Drop, "102 is not needed by target 0")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 103, 19000, 3 * MS, false, starts(1))
+    }), Forward(1002, 12000), "103 closes up 102")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 104, 19000, 4 * MS, true, inside(1))
+    }), Drop, "104 is padding only")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 105, 22000, 5 * MS, false, starts(1))
+    }), Forward(1003, 15000), "105 closes up 104")
+    expect(result.unwrap(bound bytes 0 {
+        rewrite.on_packet(mut r, 7, 102, 16000, 6 * MS, false, starts(2))
+    }), Drop, "a late 102")
     Ok(())
 }
 

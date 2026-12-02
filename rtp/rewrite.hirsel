@@ -118,7 +118,7 @@ pub fn rewrite(clock: u32, ranges: u32, frames: u32, first_seq: u64, first_ts: u
 
 /// The heap bytes `rewrite(_, ranges, frames, ..)` reserves beyond the `Rewrite` value
 /// (RTC-10 `room_cost`). A `Columns` charges as a `List` of its rows (MEM-24).
-pub fn rewrite_heap(ranges: u32, frames: u32) -> u64 {
+pub fn rewrite_heap(ranges: u32, frames: u32) -> u64 noalloc {
     option.unwrap(charge.seq(bytes[Range], int.widen(ranges))) + option.unwrap(charge.seq(
         bytes[Frame], int.widen(frames)))
 }
@@ -193,7 +193,7 @@ fn has(mask: u32, bit: u8) -> bool noalloc {
 }
 
 // The ring slot holding the current generation's decision for a frame.
-fn find_frame(r: Rewrite, ts: i64, frame: u16) -> Option[u64] {
+fn find_frame(r: Rewrite, ts: i64, frame: u16) -> Option[u64] noalloc {
     // A timestamp above every frame of this generation matches no entry.
     if !r.gen_frames || ts > r.gen_ts_max {
         return None
@@ -225,7 +225,7 @@ fn find_frame(r: Rewrite, ts: i64, frame: u16) -> Option[u64] {
     None
 }
 
-fn add_frame(mut r: Rewrite, ts: i64, frame: u16, forward: bool, index: u64) {
+fn add_frame(mut r: Rewrite, ts: i64, frame: u16, forward: bool, index: u64) noalloc {
     let i = r.frame_next
     if r.frames.used[i] && r.frames.gen[i] == r.generation {
         let upto = r.frames.max[i]
@@ -247,7 +247,7 @@ fn add_frame(mut r: Rewrite, ts: i64, frame: u16, forward: bool, index: u64) {
     }
 }
 
-fn push_range(mut r: Rewrite, from: u64, offset: i64) {
+fn push_range(mut r: Rewrite, from: u64, offset: i64) noalloc {
     let n = columns.len(r.ranges)
     let i = if r.range_count == 0 {
         0u64
@@ -263,7 +263,7 @@ fn push_range(mut r: Rewrite, from: u64, offset: i64) {
 }
 
 // The offset of the newest range at or below `index`.
-fn offset_at(r: Rewrite, index: u64) -> Option[i64] {
+fn offset_at(r: Rewrite, index: u64) -> Option[i64] noalloc {
     let n = columns.len(r.ranges)
     let mut k = 0u64
     while k < r.range_count {
@@ -310,7 +310,8 @@ fn projected(r: Rewrite, a: Report, b: Report, ts: i64) -> Option[i64] noalloc {
     int.checked_sub(t_a, r.ts_offset)
 }
 
-fn start_generation(mut r: Rewrite, source: u32, layer: u8, index: u64, ts: i64, at_ns: u64) {
+fn start_generation(mut r: Rewrite, source: u32, layer: u8, index: u64, ts: i64,
+    at_ns: u64) noalloc {
     let cur = phase_current(r.phase)
     let other_source = match cur {
         Some(c) => c.source != source,
@@ -357,7 +358,7 @@ fn start_generation(mut r: Rewrite, source: u32, layer: u8, index: u64, ts: i64,
     r.phase = Open(current: Some(Layer(source: source, layer: layer)), want: None)
 }
 
-fn emit(mut r: Rewrite, index: u64, offset: i64, ts: i64, at_ns: u64, end: bool) -> Out {
+fn emit(mut r: Rewrite, index: u64, offset: i64, ts: i64, at_ns: u64, end: bool) -> Out noalloc {
     let i: i64 = int.narrow(index)
     let out: u64 = int.narrow(i - offset)
     let out_ts = ts - r.ts_offset
@@ -379,7 +380,7 @@ fn emit(mut r: Rewrite, index: u64, offset: i64, ts: i64, at_ns: u64, end: bool)
 }
 
 pub fn on_packet(mut r: Rewrite, source: u32, index: u64, ts: i64, at_ns: u64, padding_only: bool,
-    u: Unit) -> Out {
+    u: Unit) -> Out noalloc {
     if phase_closed(r.phase) {
         return Drop
     }
@@ -468,7 +469,7 @@ pub fn paddable(r: Rewrite) -> bool noalloc {
 /// number, at the timestamp of the last packet forwarded. Only a live stream whose
 /// newest forwarded packet ended its frame takes one, so padding never splits a
 /// frame's numbers; every later source packet's number moves up by one.
-pub fn pad(mut r: Rewrite) -> Option[(u64, u32)] {
+pub fn pad(mut r: Rewrite) -> Option[(u64, u32)] noalloc {
     if !paddable(r) {
         return None
     }
@@ -485,7 +486,7 @@ pub fn pad(mut r: Rewrite) -> Option[(u64, u32)] {
     Some((out, int.truncate(r.last_out_ts)))
 }
 
-pub fn on_sr(mut r: Rewrite, source: u32, info: rtcp.SenderInfo, at_ns: u64) {
+pub fn on_sr(mut r: Rewrite, source: u32, info: rtcp.SenderInfo, at_ns: u64) noalloc {
     if phase_closed(r.phase) {
         return
     }
@@ -568,7 +569,7 @@ pub fn current(r: Rewrite, source: u32) -> Option[u8] noalloc {
     }
 }
 
-pub fn close(mut r: Rewrite) {
+pub fn close(mut r: Rewrite) noalloc {
     r.phase = Closed
     r.current_sr = None
     r.pending_sr = None

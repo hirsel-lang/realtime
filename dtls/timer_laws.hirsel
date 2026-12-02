@@ -85,7 +85,9 @@ fn transport_settings_bind_before_flight() -> Result[(), ()] {
         8192) {} else {
         fail("8192 bytes cannot fund even one 16384-byte message")
     }
-    let transport = result.unwrap(dtls.bind_transport(settings, 1500, budget))
+    let transport = result.unwrap(result.unwrap(bound bytes 0 {
+        dtls.bind_transport(settings, 1500, budget)
+    }))
     let p = party(232)
     let Party(id: take id, ..) = take p
     let mut client = result.unwrap(dtls.client(take id, dtls.config_for(transport), address(1)))

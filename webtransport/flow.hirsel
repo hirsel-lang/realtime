@@ -60,7 +60,7 @@ fn send_credit(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, kind: u64,
 }
 
 /// Advance the advertised edge when at least half the initial window has been released.
-fn release_credit(mut x: Window, n: u64, initial: u64, maximum: u64) -> Option[u64] {
+fn release_credit(mut x: Window, n: u64, initial: u64, maximum: u64) -> Option[u64] noalloc {
     x.released += n
     let next = order.min(x.released + initial, maximum)
     if next > x.limit && next - x.limit >= order.max(initial / 2, 1) {

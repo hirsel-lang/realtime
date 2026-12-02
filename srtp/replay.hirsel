@@ -17,7 +17,7 @@ pub fn check_replay_width(width: u64) -> Result[(), ReplayWidthError] noalloc {
     Ok(())
 }
 
-fn require_replay_width(width: u64) {
+fn require_replay_width(width: u64) noalloc {
     if let Error(_) = check_replay_width(width) {
         core.fail("srtp.replay_width must fit 64 through 128 inline receipts")
     }
@@ -41,7 +41,7 @@ fn copy_window(w: ReceiveWindow) -> ReceiveWindow {
     ReceiveWindow(floor: w.floor, receipts: result.unwrap(replay.try_copy(w.receipts)))
 }
 
-fn start_floor(index: Option[u64]) -> Floor {
+fn start_floor(index: Option[u64]) -> Floor noalloc {
     Floor(reference: index, minimum: index_or(index, 0))
 }
 

@@ -5,7 +5,7 @@
 /// The checked request: a WebTransport extended CONNECT, or the status to answer.
 type Parsed = Connect(Request) | Answer(u16)
 
-fn handle_of(w: Endpoint, i: u64, k: u64) -> SessionHandle {
+fn handle_of(w: Endpoint, i: u64, k: u64) -> SessionHandle noalloc {
     SessionHandle(conn: w.conns[i].handle, id: w.conns[i].sessions[k].id)
 }
 
@@ -82,7 +82,7 @@ fn headers_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
     }
 }
 
-fn pending(conn: Conn) -> u64 {
+fn pending(conn: Conn) -> u64 noalloc {
     let mut n = 0u64
     for s in conn.sessions {
         match s.phase {
@@ -101,7 +101,7 @@ fn pending(conn: Conn) -> u64 {
     n
 }
 
-fn live_here(conn: Conn) -> u64 {
+fn live_here(conn: Conn) -> u64 noalloc {
     let mut n = 0u64
     for s in conn.sessions {
         match s.phase {
@@ -217,17 +217,17 @@ fn read_sf_string(b: Bytes, mut at: u64) -> Option[String] {
     None
 }
 
-fn skip_sf_spaces(b: Bytes, mut at: u64, allow_tab: bool) {
+fn skip_sf_spaces(b: Bytes, mut at: u64, allow_tab: bool) noalloc {
     while at < list.len(b) && (b[at] == 0x20 || (allow_tab && b[at] == 0x09)) {
         at += 1
     }
 }
 
-fn sf_lower(c: u8) -> bool {
+fn sf_lower(c: u8) -> bool noalloc {
     c >= b'a' && c <= b'z'
 }
 
-fn skip_sf_digits(b: Bytes, mut at: u64) -> u64 {
+fn skip_sf_digits(b: Bytes, mut at: u64) -> u64 noalloc {
     let lo = at
     while at < list.len(b) && int.is_ascii_digit(b[at]) {
         at += 1
@@ -235,7 +235,7 @@ fn skip_sf_digits(b: Bytes, mut at: u64) -> u64 {
     at - lo
 }
 
-fn skip_sf_number(b: Bytes, mut at: u64, decimal: bool) -> bool {
+fn skip_sf_number(b: Bytes, mut at: u64, decimal: bool) -> bool noalloc {
     if at < list.len(b) && b[at] == b'-' {
         at += 1
     }
@@ -254,7 +254,7 @@ fn skip_sf_number(b: Bytes, mut at: u64, decimal: bool) -> bool {
     true
 }
 
-fn skip_sf_binary(b: Bytes, mut at: u64) -> bool {
+fn skip_sf_binary(b: Bytes, mut at: u64) -> bool noalloc {
     at += 1
     let lo = at
     let n = list.len(b)
@@ -426,7 +426,7 @@ fn append_protocol_field(mut combined: Option[Bytes], value: Bytes) {
     }
 }
 
-fn valid_protocol(protocol: String) -> bool {
+fn valid_protocol(protocol: String) -> bool noalloc {
     for x in string.as_bytes(protocol) {
         if x < 0x20 || x > 0x7e {
             return false
@@ -446,7 +446,7 @@ fn write_protocol(protocol: String, mut out: Bytes) {
     list.push(mut out, b'"')
 }
 
-fn member(xs: List[String], s: String) -> bool {
+fn member(xs: List[String], s: String) -> bool noalloc {
     for x in xs {
         if x == s {
             return true
@@ -646,7 +646,7 @@ fn split_url(url: String) -> Option[(String, String, String)] {
 
 /// Compare the authentication policy as well as the destination; a connection already
 /// authenticated with another pin list cannot authorize a new CONNECT.
-fn same_pins(a: List[quic.handshake.Pin], b: List[quic.handshake.Pin]) -> bool {
+fn same_pins(a: List[quic.handshake.Pin], b: List[quic.handshake.Pin]) -> bool noalloc {
     if list.len(a) != list.len(b) {
         return false
     }

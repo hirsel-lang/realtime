@@ -275,7 +275,9 @@ fn queued_deadline_row(row: u64) -> Result[(), String] {
             return Error(
                 "Writable at equality expired an object or failed to refund its drained chunks")
         }
-        if moq.poll(mut s, mut server.io, equality) != Some(expired_at + 1) {
+        if result.unwrap(bound bytes 0 {
+            moq.poll(mut s, mut server.io, equality)
+        }) != Some(expired_at + 1) {
             return Error("poll did not schedule the earliest pending deadline plus one")
         }
     }

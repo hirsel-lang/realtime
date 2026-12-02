@@ -328,7 +328,7 @@ fn send_indication(mut r: Relay, o: Origin, h: stun_ice.Header, packet: Bytes) -
 
 /// RFC 8656 section 12.6: ChannelData on a bound number is relayed to its peer while the
 /// peer's IP holds a live permission, as coturn does. It is never answered and refreshes nothing.
-fn channel_data_in(mut r: Relay, o: Origin, packet: Bytes) -> Out {
+fn channel_data_in(mut r: Relay, o: Origin, packet: Bytes) -> Out noalloc {
     let n = list.len(packet)
     let number: u16 = list.word_be(packet, 0)
     let len16: u16 = list.word_be(packet, 2)

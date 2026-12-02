@@ -111,7 +111,7 @@ pub fn read_limits(input: Bytes, envelope: std.data.Limits) -> Result[Limits, Se
     session_limits(settings)
 }
 
-fn table_bytes(element: u64, slots: u64) -> u64 {
+fn table_bytes(element: u64, slots: u64) -> u64 noalloc {
     match charge.seq(element, slots) {
         Some(v) => v,
         None => 0xffffffffffffffff,
@@ -121,7 +121,7 @@ fn table_bytes(element: u64, slots: u64) -> u64 {
 /// Price one session's reservation from its limits (MOQ-7): both `max_buffered`
 /// allowances, the peer control buffer, a record and control buffer per request,
 /// the parked stream records, and the per-track guard and publisher records.
-pub fn session_bytes(limits: Limits) -> u64 {
+pub fn session_bytes(limits: Limits) -> u64 noalloc {
     let requests: u64 = int.widen(limits.requests)
     let tracks: u64 = int.widen(limits.tracks)
     let control = table_bytes(1, int.widen(limits.control_bytes))

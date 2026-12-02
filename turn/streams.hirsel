@@ -11,13 +11,13 @@ pub opaque type Framer {
 /// Message(range): one whole STUN or ChannelData message, padding included, in the buffer.
 pub type Frame = Message(stun_ice.Range) | Pending
 
-pub fn framer() -> Framer {
+pub fn framer() -> Framer noalloc {
     Framer(at: 0, failed: false)
 }
 
 /// The next whole message after those already handed out, Pending until it is buffered, or
 /// Framing for bytes that can start no message. Framing is fatal and stays.
-pub fn frame_next(mut f: Framer, buffer: Bytes) -> Result[Frame, TurnError] {
+pub fn frame_next(mut f: Framer, buffer: Bytes) -> Result[Frame, TurnError] noalloc {
     if f.failed {
         return Error(Framing)
     }
@@ -80,7 +80,7 @@ type Conn {
 
 /// The source table's prefix, compared exactly: the IPv4 /32 or the IPv6 /64, an
 /// IPv4-mapped address as IPv4.
-fn source_prefix(a: Addr) -> (u64, u64) {
+fn source_prefix(a: Addr) -> (u64, u64) noalloc {
     if let Some(ip) = std.net.v4_bits(a.ip) {
         return (4u64, int.widen(ip))
     }
@@ -92,12 +92,12 @@ fn source_prefix(a: Addr) -> (u64, u64) {
     }
 }
 
-fn conn_index_counted(mut r: Relay, conn: u64) -> Option[u64] {
+fn conn_index_counted(mut r: Relay, conn: u64) -> Option[u64] noalloc {
     r.lookup_steps += 1
     option.copied(map.get(r.conn_by_id, conn))
 }
 
-fn conn_index(r: Relay, conn: u64) -> Option[u64] {
+fn conn_index(r: Relay, conn: u64) -> Option[u64] noalloc {
     option.copied(map.get(r.conn_by_id, conn))
 }
 
@@ -111,7 +111,7 @@ fn drop_conn(mut r: Relay, k: u64) -> Conn {
     gone
 }
 
-fn idle_after(r: Relay, from_ns: u64) -> u64 {
+fn idle_after(r: Relay, from_ns: u64) -> u64 noalloc {
     let s: u64 = int.widen(r.c.stream_allocate_s)
     from_ns + s * SECOND_NS
 }
@@ -167,7 +167,7 @@ pub fn disconnected(mut r: Relay, conn: u64) {
 
 /// The local address of a connected stream origin, or None when it was never connected or
 /// its client differs from connected's.
-fn stream_local(mut r: Relay, o: Origin, conn: u64) -> Option[Addr] {
+fn stream_local(mut r: Relay, o: Origin, conn: u64) -> Option[Addr] noalloc {
     let Some(k) = conn_index_counted(mut r, conn) else {
         return None
     }
@@ -178,7 +178,7 @@ fn stream_local(mut r: Relay, o: Origin, conn: u64) -> Option[Addr] {
 }
 
 /// An allocation was made on o: a stream origin's idle timer stops.
-fn stream_held(mut r: Relay, o: Origin) {
+fn stream_held(mut r: Relay, o: Origin) noalloc {
     if let Stream(conn) = o.ingress {
         if let Some(k) = conn_index(r, conn) {
             r.conns[k].idle_ns = NEVER

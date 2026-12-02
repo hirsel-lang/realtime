@@ -143,9 +143,17 @@ fn pooled_session(take l: Profile) {
     expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, a, id, b"123456789abc",
         true)), 8, "only one data window is accepted")
     settle(mut client, mut server, 6)
-    let mut four: Bytes = list.with_capacity(4)
-    let (n, fin) = result.unwrap(webtransport.read(mut server.wt, mut server.q, ah, id, mut four))
-    if n != 4 || fin || four != b"1234" {
+    let mut first: Bytes = list.with_capacity(1)
+    let (n, fin) = result.unwrap(result.unwrap(bound bytes 0 {
+        webtransport.read(mut server.wt, mut server.q, ah, id, mut first)
+    }))
+    if n != 1 || fin || first != b"1" {
+        fail("consuming below half a window reads the first byte")
+    }
+    let mut three: Bytes = list.with_capacity(3)
+    let (more, ended) = result.unwrap(webtransport.read(mut server.wt, mut server.q, ah, id,
+        mut three))
+    if more != 3 || ended || three != b"234" {
         fail("a slow reader consumes only half a window")
     }
     list.clear(mut client.app)

@@ -139,7 +139,7 @@ fn cookie_right(policy: CookiePolicy, now: u64, peer: Addr, client_random: Bytes
 
 /// The first record must be an epoch-0 handshake record holding a ClientHello fragment
 /// at offset 0 that reaches through the cookie. Nothing else earns a reply.
-fn first_hello_cookie(datagram: Bytes) -> Option[CookieField] {
+fn first_hello_cookie(datagram: Bytes) -> Option[CookieField] noalloc {
     let Some(h) = record_header(datagram, 0, ClientHelloOnly) else {
         return None
     }

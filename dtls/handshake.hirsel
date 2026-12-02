@@ -49,7 +49,7 @@ pub opaque type Transcript {
     data: Bytes
 }
 
-fn read_u24(b: Bytes, at: u64) -> u64 {
+fn read_u24(b: Bytes, at: u64) -> u64 noalloc {
     let high: u64 = int.widen(b[at])
     let low: u16 = list.word_be(b, at + 1)
     (high << 16) | int.widen(low)

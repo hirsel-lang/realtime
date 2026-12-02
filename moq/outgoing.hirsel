@@ -33,7 +33,7 @@ fn tx_read_more[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, mut buf:
 }
 
 // ---- Outgoing stream queue (flushed on Writable) ----
-fn out_index(s: Session, stream: LinkStream) -> Option[u64] {
+fn out_index(s: Session, stream: LinkStream) -> Option[u64] noalloc {
     for i in 0u64 .. list.len(s.outgoing) {
         if s.outgoing[i].stream == stream {
             return Some(i)
@@ -47,22 +47,22 @@ const OUTGOING_RECORD: u64 = 4 * bytes[Outgoing]
 
 const CHUNK_RECORD: u64 = 4 * bytes[OutChunk]
 
-pub fn pending_send_bytes(s: Session) -> u64 {
+pub fn pending_send_bytes(s: Session) -> u64 noalloc {
     s.outgoing_bytes
 }
 
-fn drop_outgoing_at(mut s: Session, i: u64) {
+fn drop_outgoing_at(mut s: Session, i: u64) noalloc {
     s.outgoing_bytes -= s.outgoing[i].charge
     let _ = list.remove(mut s.outgoing, i)
 }
 
-fn drop_outgoing(mut s: Session, stream: LinkStream) {
+fn drop_outgoing(mut s: Session, stream: LinkStream) noalloc {
     if let Some(i) = out_index(s, stream) {
         drop_outgoing_at(mut s, i)
     }
 }
 
-fn drop_front_chunk(mut s: Session, i: u64) {
+fn drop_front_chunk(mut s: Session, i: u64) noalloc {
     let chunk = list.remove(mut s.outgoing[i].chunks, 0)
     s.outgoing_bytes -= chunk.charge
     s.outgoing[i].charge -= chunk.charge
@@ -71,7 +71,7 @@ fn drop_front_chunk(mut s: Session, i: u64) {
 
 // Every queued chunk of an object carries that object's deadline, so the deadline lives until
 // the object's last chunk leaves the queue and no other object's chunk can replace it.
-fn earliest_outgoing_deadline(o: Outgoing) -> Option[u64] {
+fn earliest_outgoing_deadline(o: Outgoing) -> Option[u64] noalloc {
     let mut earliest: Option[u64] = None
     for chunk in o.chunks {
         if let Some(at) = chunk.deadline {
