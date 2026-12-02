@@ -28,7 +28,7 @@ fn sfu_admit(tx: store.Tx, unused: (), author: runner.Caller, take argument: ())
 }
 
 fn sfu_room(mut reg: runner.Registry[(), ()]) -> Result[(), runner.RegisterError] {
-    let state: std.codec.Codec[List[Bytes]] = std.codec.of()
+    let state: std.codec.Codec[u32] = std.codec.of()
     let message: std.codec.Codec[signal.Signal] = std.codec.of()
     runner.room(mut reg, code.describe(sfu_admit), runner.slots(), state, message,
         runner.RoomBounds(peers: 1u32, spokes: 8u32, state: runner.STATE_MAX,
@@ -80,22 +80,23 @@ type Browser: send {
     clock: Clock,
     random: Random,
     address: Addr,
-    until: u64
+    until: u64,
+    finished: Sender[()]
 }
 
 // The browser, a Spoke, joins, offers to the room once the service is in it, and returns
 // the answer's SDP text and the Servers URI. A Spoke is told the service alone.
 fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
     let Browser(tasks: tasks, net: net, clock: clock, random: random, address: address,
-        until: until) = take b
-    let entry: Result[runner.room_client.Membership[List[Bytes], signal.Signal],
+        until: until, finished: take finished) = take b
+    let entry: Result[runner.room_client.Membership[u32, signal.Signal],
         runner.room_client.RoomError] = runner.room_client.join(sfu_dial(tasks, net, clock, random,
         address, b"browser"))
     let mut room = match take entry {
         Ok(take r) => take r,
         Error(_) => return None,
     }
-    let mut into: List[runner.room_client.RoomIn[List[Bytes], signal.Signal]] = list.new()
+    let mut into: List[runner.room_client.RoomIn[u32, signal.Signal]] = list.new()
     let mut offered = false
     let mut answer: Option[Bytes] = None
     let mut server: Option[String] = None
@@ -125,7 +126,9 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
         }
     }
     let _ = runner.room_client.leave(take room)
-    Some((answer?, server?))
+    let response = (answer?, server?)
+    let _ = channel.try_send(finished, ())
+    Some(take response)
 }
 
 fn loopback(port: u16) -> Addr {
@@ -136,11 +139,15 @@ type BridgeOrders: send {
     clock: Clock,
     until: u64,
     orders: Sender[signal.PoolOrder[signal.Signal]],
-    reports: Receiver[signal.PoolReport]
+    reports: Receiver[signal.PoolReport],
+    browser: Receiver[()],
+    random: Random,
+    key: Bytes
 }
 
 fn bridge_order(take work: BridgeOrders) -> bool waits {
-    let BridgeOrders(clock: c, until: until, orders: take orders, reports: take reports) = take work
+    let BridgeOrders(clock: c, until: until, orders: take orders, reports: take reports,
+        browser: take browser, random: random, key: take key) = take work
     let name = signal.room_name(b"room")
     let mut phase = 0u64
     while host.mono_ns(c) < until {
@@ -167,7 +174,12 @@ fn bridge_order(take work: BridgeOrders) -> bool waits {
                 let _ = channel.send(orders, AttachBridge(name: name, max_frame_bytes: 512))
                 phase = 5
             },
-            Ok(BridgeAttached(name: n, room: _)) if n == name && phase == 5 => return true,
+            Ok(BridgeAttached(name: n, room: _)) if n == name && phase == 5 => {
+                if let Error(_) = channel.receive_until(browser, At(c, until)) {
+                    return false
+                }
+                return close_and_reseat(orders, c, until, name, random, take key)
+            },
             Ok(BridgeRefused(..)) => return false,
             Ok(_) => (),
             Error(_) => host.sleep_until(c, host.mono_ns(c) + MS),
@@ -176,12 +188,50 @@ fn bridge_order(take work: BridgeOrders) -> bool waits {
     false
 }
 
+// The Place granted one handle and the room has one Join seat. The returned handle
+// must be able to occupy that seat again while the pool is still running.
+fn close_and_reseat(orders: Sender[signal.PoolOrder[signal.Signal]], c: Clock, until: u64,
+    name: signal.RoomName, random: Random, take key: Bytes) -> bool waits {
+    let (to, returned): (Sender[Option[runner.RoomHandle]], Receiver[Option[runner.RoomHandle]]) =
+        channel.new(1u64)
+    if let Error(_) = channel.send(orders, Close(name: name, returned: take to)) {
+        return false
+    }
+    let Ok(Some(take handle)) = channel.receive_until(returned, At(c, until)) else {
+        return false
+    }
+    let outcome: Result[runner.room_local.Membership[u32, signal.Signal], (runner.RoomHandle,
+        runner.LocalRefusal)] = runner.room_local.join(take handle, random, take key, list.new(),
+        None)
+    let Ok(take seated) = take outcome else {
+        return false
+    }
+    let mut member = take seated
+    let mut entries: List[runner.room_client.RoomIn[u32, signal.Signal]] = list.new()
+    while host.mono_ns(c) < until {
+        match runner.room_local.try_next(mut member, mut entries) {
+            Ok(Some(true)) => {
+                if runner.room_local.member(member).you != None {
+                    let _ = runner.room_local.leave(take member)
+                    return true
+                }
+                list.clear(mut entries)
+            },
+            Ok(None) => host.sleep_until(c, host.mono_ns(c) + MS),
+            _ => break,
+        }
+    }
+    let _ = runner.room_local.leave(take member)
+    false
+}
+
 /// bug: the service never joins the room, drops the browser's offer, builds the session
 /// on no unit, or answers with an address or certificate that is not a unit's.
 /// oracle: RTC-8 and RTC-3 by hand: the browser's `Offer(1, sdp)` through the relay is
 /// answered `Answer(1, sdp)`, whose SDP is ICE-Lite, `a=setup:passive`, names a 32-byte
 /// SHA-256 fingerprint other than zero, and one host candidate on 192.0.2.44 at a
-/// nonzero bound port. Servers names turn:192.0.2.100:3478.
+/// nonzero bound port. Servers names turn:192.0.2.100:3478. The service uses the room's
+/// `u32` state codec, and the handle returned by Close can take the single Join seat again.
 @test
 fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Net,
     trace_sink: Telemetry) -> Result[(), u64] waits {
@@ -210,8 +260,9 @@ fn answer_case(c: Clock, random: Random, tasks: Tasks, net: Net, trace_sink: Tel
     let address = option.unwrap(runner.fixture.status(running).addr)
     let start = host.mono_ns(c)
     let until = start + 4000 * MS
+    let (browser_done, browser_finished): (Sender[()], Receiver[()]) = channel.new(1u64)
     let browser = task.spawn(tasks, bytes 16777216, Browser(tasks: tasks, net: net, clock: c,
-        random: random, address: address, until: until), browse)
+        random: random, address: address, until: until, finished: take browser_done), browse)
     let embed = sfu_embed()
     let mut endpoints: List[signal.Endpoint] = list.new()
     list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: advertise))
@@ -236,15 +287,18 @@ fn answer_case(c: Clock, random: Random, tasks: Tasks, net: Net, trace_sink: Tel
         channel.new(8u64)
     let relay = signal.RelayLink(allocations: None, master: master("mac"), plan: plan(),
         revokes: take revokes)
+    let keys = result.unwrap(runner.fixture.entry_keys(code.describe(sfu_room)))
     let bridge_orders = task.spawn(tasks, bytes 1048576, BridgeOrders(clock: c, until: until,
-        orders: take order_to, reports: take reported), bridge_order)
-    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,
-        policy: sdp.default_policy(), session: peer.PeerLimits(sections: 8, down_tracks: 4,
-        rtx_bytes: 1048576, pacer_packets: 64, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION), limits: limits, timing: signal.DEFAULT_TIMING,
-        queues: units.DEFAULT_MEDIA_QUEUES, orders: take orders, reports: take reports,
-        until: until, relay: Some(take relay), bridge: Some(take bridge_link), cascade: None)
+        orders: take order_to, reports: take reported, browser: take browser_finished,
+        random: random, key: clone(keys[0])), bridge_order)
+    let pool: signal.Pool[u32, signal.Signal] = signal.Pool(tasks: tasks, net: net, clock: c,
+        random: random, endpoints: endpoints, policy: sdp.default_policy(),
+        session: peer.PeerLimits(sections: 8, down_tracks: 4, rtx_bytes: 1048576, pacer_packets: 64,
+        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
+        limits: limits, timing: signal.DEFAULT_TIMING, queues: units.DEFAULT_MEDIA_QUEUES,
+        orders: take orders, reports: take reports, until: until, relay: Some(take relay),
+        bridge: Some(take bridge_link), cascade: None)
     let served = signal.serve_pool(take pool)
     let answer = result.unwrap(task.join(take browser))
     let bridge_ok = result.unwrap(task.join(take bridge_orders))
@@ -329,14 +383,14 @@ fn guest(take g: Guest) -> GuestHeard waits {
             return heard
         }
     }
-    let entry: Result[runner.room_client.Membership[List[Bytes], signal.Signal],
+    let entry: Result[runner.room_client.Membership[u32, signal.Signal],
         runner.room_client.RoomError] = runner.room_client.join(sfu_dial(tasks, net, clock, random,
         address, take name))
     let mut room = match take entry {
         Ok(take r) => take r,
         Error(_) => return heard,
     }
-    let mut into: List[runner.room_client.RoomIn[List[Bytes], signal.Signal]] = list.new()
+    let mut into: List[runner.room_client.RoomIn[u32, signal.Signal]] = list.new()
     let mut announce = take ready
     let mut offered = false
     while host.mono_ns(clock) < until && list.len(heard.published) < 2 {
@@ -426,13 +480,14 @@ fn spoke_offers_reach_the_service_alone(c: Clock, random: Random, tasks: Tasks, 
     funding.inflight = 1
     let limits = signal.PoolLimits(units: 1, unit_bytes: 67108864, rooms: 1, sessions: 8,
         funding: funding, media_take: 1024, room_pps: 100000, open_pps: None)
-    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,
-        policy: sdp.default_policy(), session: peer.PeerLimits(sections: 8, down_tracks: 4,
-        rtx_bytes: 1048576, pacer_packets: 64, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION), limits: limits, timing: signal.DEFAULT_TIMING,
-        queues: units.DEFAULT_MEDIA_QUEUES, orders: take orders, reports: take reports,
-        until: until, relay: None, bridge: None, cascade: None)
+    let pool: signal.Pool[u32, signal.Signal] = signal.Pool(tasks: tasks, net: net, clock: c,
+        random: random, endpoints: endpoints, policy: sdp.default_policy(),
+        session: peer.PeerLimits(sections: 8, down_tracks: 4, rtx_bytes: 1048576, pacer_packets: 64,
+        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
+        limits: limits, timing: signal.DEFAULT_TIMING, queues: units.DEFAULT_MEDIA_QUEUES,
+        orders: take orders, reports: take reports, until: until, relay: None, bridge: None,
+        cascade: None)
     let served = signal.serve_pool(take pool)
     let heard_a = result.unwrap(task.join(take a))
     let heard_b = result.unwrap(task.join(take b))
@@ -489,7 +544,7 @@ fn sdp_words(b: Bytes) -> List[Bytes] {
 }
 
 fn startup_pool(c: Clock, random: Random, tasks: Tasks, net: Net, advertise: Option[Ip],
-    take cascade_arg: Option[cascade.CascadeLink]) -> (signal.Pool[signal.Signal], Receiver[
+    take cascade_arg: Option[cascade.CascadeLink]) -> (signal.Pool[u32, signal.Signal], Receiver[
     signal.PoolReport]) {
     let mut endpoints: List[signal.Endpoint] = list.new()
     list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: advertise))
@@ -501,13 +556,14 @@ fn startup_pool(c: Clock, random: Random, tasks: Tasks, net: Net, advertise: Opt
     funding.inflight = 1
     let limits = signal.PoolLimits(units: 1, unit_bytes: 67108864, rooms: 1, sessions: 1,
         funding: funding, media_take: 1024, room_pps: 1000, open_pps: None)
-    let pool = signal.Pool(tasks: tasks, net: net, clock: c, random: random, endpoints: endpoints,
-        policy: sdp.default_policy(), session: peer.PeerLimits(sections: 1, down_tracks: 1,
-        rtx_bytes: 65536, pacer_packets: 8, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION), limits: limits, timing: signal.DEFAULT_TIMING,
-        queues: units.DEFAULT_MEDIA_QUEUES, orders: take orders, reports: take reports,
-        until: host.mono_ns(c), relay: None, bridge: None, cascade: take cascade_arg)
+    let pool: signal.Pool[u32, signal.Signal] = signal.Pool(tasks: tasks, net: net, clock: c,
+        random: random, endpoints: endpoints, policy: sdp.default_policy(),
+        session: peer.PeerLimits(sections: 1, down_tracks: 1, rtx_bytes: 65536, pacer_packets: 8,
+        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
+        limits: limits, timing: signal.DEFAULT_TIMING, queues: units.DEFAULT_MEDIA_QUEUES,
+        orders: take orders, reports: take reports, until: host.mono_ns(c), relay: None,
+        bridge: None, cascade: take cascade_arg)
     (take pool, take reported)
 }
 

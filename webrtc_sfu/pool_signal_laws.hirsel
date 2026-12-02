@@ -3,7 +3,7 @@
 // `serve_pool` steps them: the harness plays each room's room client and every browser.
 type PoolSig {
     h: Hall,
-    p: signal.Rooms[signal.Signal],
+    p: signal.Rooms[(), signal.Signal],
     // Room `a`'s client cannot take its messages: each is refused and counted, as
     // `serve_pool` counts a full client queue.
     stalled: Option[peer.RoomId],
@@ -104,7 +104,7 @@ fn pool_tick(mut t: PoolSig) waits {
 }
 
 fn pool_say(mut t: PoolSig, room: peer.RoomId, p: u32, take s: signal.Signal) {
-    let e: runner.room_client.RoomIn[List[Bytes], signal.Signal] = Message(p, true, take s)
+    let e: runner.room_client.RoomIn[(), signal.Signal] = Message(p, true, take s)
     signal.enter(mut t.p, room, take e)
 }
 

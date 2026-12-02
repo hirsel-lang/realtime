@@ -355,7 +355,7 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
     }
     // Caller reclaims the empty room via close_room: Closed(Asked) and ledger back at baseline.
     let mark7 = list.len(reports)
-    signal.close_room(mut t.p, name)
+    let _ = signal.close_room(mut t.p, name)
     for _ in 0u64 .. 32 {
         pool_tick(mut t)
         drain_reports(mut t, mut reports)

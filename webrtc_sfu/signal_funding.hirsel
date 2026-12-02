@@ -81,7 +81,8 @@ fn check_funding(f: Funding, sections: u8) -> Result[(), ServeError] {
     if f.finished_bytes < finished || f.finished_bytes > max_room {
         return Error(FundingBound("place.sfu.finished_bytes"))
     }
-    if f.room_client_bytes == 0 || charge.task(bytes[()], f.room_client_bytes) == None {
+    if f.room_client_bytes == 0 || charge.task(bytes[runner.RoomHandle], f.room_client_bytes) ==
+        None {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }
     if f.room_out == 0 {
@@ -109,31 +110,31 @@ fn reserve_unit(index: u16, limits: PoolLimits, session: peer.PeerLimits,
 }
 
 /// The control-unit ledger holds these bytes before admitting the room's client.
-pub opaque type ClientReservation[M] {
+pub opaque type ClientReservation[S, M] {
     width: u64,
     task_grant: u64,
     price: u64
 }
 
-pub fn client_reservation[M: send](f: Funding, message: Option[M]) -> Result[ClientReservation[M],
-    ServeError] {
+pub fn client_reservation[S: send, M: send](f: Funding, state: Option[S], message: Option[M]) ->
+    Result[ClientReservation[S, M], ServeError] {
     let n: u64 = int.widen(f.room_out)
     if n == 0 {
         return Error(FundingBound("place.sfu.room_out"))
     }
-    let Some(task_bytes) = charge.task(bytes[()], f.room_client_bytes) else {
+    let Some(task_bytes) = charge.task(bytes[runner.RoomHandle], f.room_client_bytes) else {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }
     if f.room_client_bytes == 0 {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }
-    let Some(entries) = charge.channel(bytes[Entry[M]], n) else {
+    let Some(entries) = charge.channel(bytes[Entry[S, M]], n) else {
         return Error(FundingBound("place.sfu.room_out"))
     }
-    let Some(outs) = charge.channel(bytes[Outgoing[M]], n) else {
+    let Some(outs) = charge.channel(bytes[Outgoing[S, M]], n) else {
         return Error(FundingBound("place.sfu.room_out"))
     }
-    let Some(buffer) = charge.seq(bytes[runner.room_client.RoomOut[List[Bytes], M]], n) else {
+    let Some(buffer) = charge.seq(bytes[runner.room_client.RoomOut[S, M]], n) else {
         return Error(FundingBound("place.sfu.room_out"))
     }
     // The room client's note channel (signal_serve.run_room_client).

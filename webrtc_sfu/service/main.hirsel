@@ -311,7 +311,8 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
         let _ = channel.send(order_to, Open(name: name, seat: take seat, limits: c.limits,
             embed: take embed))
     }
-    let pool = webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: media_endpoints,
+    let pool: webrtc_sfu.signal.Pool[List[Bytes], webrtc_sfu.signal.Signal] =
+        webrtc_sfu.signal.Pool(tasks, net: n, clock, random, endpoints: media_endpoints,
         policy: webrtc_sfu.sdp.default_policy(), session: c.session, limits: c.pool,
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
         reports: take reports, until: until, relay: Some(webrtc_sfu.signal.RelayLink(

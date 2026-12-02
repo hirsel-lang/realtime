@@ -41,9 +41,12 @@ pub type RoomSeat: send {
     arg: Bytes,
 }
 
+/// For `Close`, supply a fresh one-slot reply channel. It receives the handle after
+/// the SFU fence and Runner leave. It receives `None` if the room is absent, a
+/// close is already pending, the client failed, or the pool stops before the fence.
 pub type PoolOrder[M]: send =
     Open(name: RoomName, seat: RoomSeat, limits: router.RoomLimits, embed: Embed[M])
-    | Close(name: RoomName)
+    | Close(name: RoomName, returned: Sender[Option[runner.RoomHandle]])
     | AttachBridge(name: RoomName, max_frame_bytes: u64)
     | DetachBridge(name: RoomName)
 
@@ -66,17 +69,17 @@ pub type PoolRefusal: send =
 pub type CloseWhy: send = Asked | Fault(router.RouterError)
 
 /// A room retains at most the number of output messages its admission paid for.
-pub opaque type Output[M] {
-    messages: List[runner.room_client.RoomOut[List[Bytes], M]],
+pub opaque type Output[S, M] {
+    messages: List[runner.room_client.RoomOut[S, M]],
     width: u64,
     dropped: u64
 }
 
-pub fn output[M](client: ClientReservation[M]) -> Output[M] {
+pub fn output[S, M](client: ClientReservation[S, M]) -> Output[S, M] {
     Output(messages: list.new(), width: client.width, dropped: 0)
 }
 
-fn emit[M](mut out: Output[M], take message: runner.room_client.RoomOut[List[Bytes], M]) {
+fn emit[S, M](mut out: Output[S, M], take message: runner.room_client.RoomOut[S, M]) {
     if list.len(out.messages) == out.width {
         out.dropped += 1
         return
@@ -87,7 +90,7 @@ fn emit[M](mut out: Output[M], take message: runner.room_client.RoomOut[List[Byt
     list.push(mut out.messages, take message)
 }
 
-pub fn take_messages[M](mut out: Output[M]) -> List[runner.room_client.RoomOut[List[Bytes], M]] {
+pub fn take_messages[S, M](mut out: Output[S, M]) -> List[runner.room_client.RoomOut[S, M]] {
     replace(mut out.messages, list.new())
 }
 
@@ -96,20 +99,20 @@ pub fn take_messages[M](mut out: Output[M]) -> List[runner.room_client.RoomOut[L
 type Occupancy: key = Unopened | Occupied | Vacant(since: u64, reported: bool, seen: bool)
 
 // One open room on the control unit.
-type Served[M] {
+type Served[S, M] {
     name: RoomName,
     a: Adapter[M],
-    out: Output[M],
+    out: Output[S, M],
     why: CloseWhy,
     occupancy: Occupancy
 }
 
 /// The control unit's rooms (RTC-10) and every unit's ledger, which homes and
 /// reserves each room's sessions.
-pub opaque type Rooms[M] {
+pub opaque type Rooms[S, M] {
     rooms: u32,
-    l: Ledger[M],
-    served: List[Served[M]],
+    l: Ledger[S, M],
+    served: List[Served[S, M]],
     reports: List[PoolReport],
     ended: List[peer.RoomId],
     relaying: Option[Relaying],
@@ -117,27 +120,27 @@ pub opaque type Rooms[M] {
     empty_idle_ns: u64
 }
 
-pub fn rooms[M](most: u32, take l: Ledger[M]) -> Rooms[M] {
+pub fn rooms[S, M](most: u32, take l: Ledger[S, M]) -> Rooms[S, M] {
     Rooms(rooms: most, l: take l, served: list.new(), reports: list.new(), ended: list.new(),
         relaying: None, unix_s: 0, empty_idle_ns: DEFAULT_TIMING.empty_idle_ns)
 }
 
 /// How long a room stays continuously empty before `PoolReport.Empty` is raised.
-pub fn empty_idle[M](mut p: Rooms[M], idle_ns: u64) {
+pub fn empty_idle[S, M](mut p: Rooms[S, M], idle_ns: u64) {
     p.empty_idle_ns = idle_ns
 }
 
 /// Every room opened from now on mints its admissions' TURN credentials from `r`.
-pub fn relay_rooms[M](mut p: Rooms[M], take r: Relaying) {
+pub fn relay_rooms[S, M](mut p: Rooms[S, M], take r: Relaying) {
     p.relaying = Some(take r)
 }
 
 /// The wall clock, in Unix seconds, for every room's credentials and relay revokes.
-pub fn wall_rooms[M](mut p: Rooms[M], unix_s: u64) {
+pub fn wall_rooms[S, M](mut p: Rooms[S, M], unix_s: u64) {
     p.unix_s = unix_s
 }
 
-fn served_at[M](p: Rooms[M], room: peer.RoomId) -> Option[u64] {
+fn served_at[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[u64] {
     for i in 0u64 .. list.len(p.served) {
         if room_of(p.served[i].a) == room {
             return Some(i)
@@ -146,7 +149,7 @@ fn served_at[M](p: Rooms[M], room: peer.RoomId) -> Option[u64] {
     None
 }
 
-fn named_at[M](p: Rooms[M], name: RoomName) -> Option[u64] {
+fn named_at[S, M](p: Rooms[S, M], name: RoomName) -> Option[u64] {
     for i in 0u64 .. list.len(p.served) {
         if p.served[i].name == name {
             return Some(i)
@@ -161,7 +164,7 @@ fn named_at[M](p: Rooms[M], name: RoomName) -> Option[u64] {
 /// returns. A name already open, a pool at `rooms` live rooms, or a unit whose ledger
 /// cannot hold the room and one participant is refused, in that order, and nothing
 /// is reserved or allocated.
-pub fn open_room[M: codec](mut p: Rooms[M], mut u: units.Unit, name: RoomName,
+pub fn open_room[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, name: RoomName,
     limits: router.RoomLimits, take embed: Embed[M]) -> Option[peer.RoomId] {
     if named_at(p, name) != None {
         list.push(mut p.reports, Refused(name: name, why: Exists))
@@ -192,22 +195,22 @@ pub fn open_room[M: codec](mut p: Rooms[M], mut u: units.Unit, name: RoomName,
 }
 
 /// Close the room named `name`, as the application asked.
-pub fn close_room[M](mut p: Rooms[M], name: RoomName) {
-    if let Some(i) = named_at(p, name) {
-        close(mut p.served[i].a)
-    }
+pub fn close_room[S, M](mut p: Rooms[S, M], name: RoomName) -> Option[peer.RoomId] {
+    let i = named_at(p, name)?
+    close(mut p.served[i].a)
+    Some(room_of(p.served[i].a))
 }
 
 /// The service's own peer number in `room`, as its room client knows it.
-pub fn you_in[M](mut p: Rooms[M], room: peer.RoomId, you_are: Option[u32]) {
+pub fn you_in[S, M](mut p: Rooms[S, M], room: peer.RoomId, you_are: Option[u32]) {
     if let Some(i) = served_at(p, room) {
         you(mut p.served[i].a, you_are)
     }
 }
 
 /// One entry of `room`'s room client, in its order.
-pub fn enter[M: codec](mut p: Rooms[M], room: peer.RoomId, take e: runner.room_client.RoomIn[List[
-    Bytes], M]) {
+pub fn enter[S, M: codec](mut p: Rooms[S, M], room: peer.RoomId, take e: runner.room_client.RoomIn[
+    S, M]) {
     let Some(i) = served_at(p, room) else {
         return
     }
@@ -217,8 +220,8 @@ pub fn enter[M: codec](mut p: Rooms[M], room: peer.RoomId, take e: runner.room_c
 }
 
 /// A build's outcome, for the room it names.
-pub fn built_in[M](mut p: Rooms[M], who: peer.Participant, take result: Result[peer.OfferAnswer,
-    router.RouterError]) {
+pub fn built_in[S, M](mut p: Rooms[S, M], who: peer.Participant, take result: Result[
+    peer.OfferAnswer, router.RouterError]) {
     let Some(i) = served_at(p, who.room) else {
         return
     }
@@ -235,7 +238,7 @@ pub fn built_in[M](mut p: Rooms[M], who: peer.Participant, take result: Result[p
 /// state is that room's fault: the room is closed with the same fence as `Close`, and
 /// reported `Closed(.., Fault(e))` once the fence has completed (RTC-10 Isolation
 /// item 2). A room whose `Close` has completed on every unit is reported and dropped.
-pub fn step_rooms[M: codec](mut p: Rooms[M], mut u: units.Unit, now: u64) {
+pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) {
     for i in 0u64 .. list.len(p.served) {
         wall(mut p.served[i].a, p.unix_s)
         let mut out = replace(mut p.served[i].out, output(p.l.client))
@@ -327,7 +330,7 @@ pub fn step_rooms[M: codec](mut p: Rooms[M], mut u: units.Unit, now: u64) {
 
 /// Take the builds every room asked for since the last call, each homed and
 /// reserved on its unit's ledger.
-pub fn take_room_builds[M](mut p: Rooms[M]) -> List[Build] {
+pub fn take_room_builds[S, M](mut p: Rooms[S, M]) -> List[Build] {
     let mut all: List[Build] = list.new()
     for i in 0u64 .. list.len(p.served) {
         let mut out = replace(mut p.served[i].out, output(p.l.client))
@@ -340,13 +343,13 @@ pub fn take_room_builds[M](mut p: Rooms[M]) -> List[Build] {
 }
 
 /// The pool's ledgers.
-pub fn ledgers[M](p: Rooms[M]) -> View[Ledger[M]] in p {
+pub fn ledgers[S, M](p: Rooms[S, M]) -> View[Ledger[S, M]] in p {
     view (p.l)
 }
 
 /// Take `room`'s messages for its room client.
-pub fn take_out[M](mut p: Rooms[M], room: peer.RoomId) -> List[runner.room_client.RoomOut[List[
-    Bytes], M]] {
+pub fn take_out[S, M](mut p: Rooms[S, M], room: peer.RoomId) -> List[runner.room_client.RoomOut[S,
+    M]] {
     let Some(i) = served_at(p, room) else {
         return list.new()
     }
@@ -354,20 +357,20 @@ pub fn take_out[M](mut p: Rooms[M], room: peer.RoomId) -> List[runner.room_clien
 }
 
 /// Count a message of `room` its room client could not take.
-pub fn drop_out[M](mut p: Rooms[M], room: peer.RoomId) {
+pub fn drop_out[S, M](mut p: Rooms[S, M], room: peer.RoomId) {
     if let Some(i) = served_at(p, room) {
         p.served[i].out.dropped += 1
     }
 }
 
 /// The messages of `room` dropped because its room client could not take them.
-pub fn room_dropped[M](p: Rooms[M], room: peer.RoomId) -> Option[u64] {
+pub fn room_dropped[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[u64] {
     let i = served_at(p, room)?
     Some(p.served[i].out.dropped)
 }
 
 /// Every room's relay revokes since the last call.
-pub fn take_room_revokes[M](mut p: Rooms[M]) -> List[RelayRevoke] {
+pub fn take_room_revokes[S, M](mut p: Rooms[S, M]) -> List[RelayRevoke] {
     let mut all: List[RelayRevoke] = list.new()
     for i in 0u64 .. list.len(p.served) {
         for take r in take_revokes(mut p.served[i].a) {
@@ -378,17 +381,17 @@ pub fn take_room_revokes[M](mut p: Rooms[M]) -> List[RelayRevoke] {
 }
 
 /// The reports for the application since the last call.
-pub fn take_reports[M](mut p: Rooms[M]) -> List[PoolReport] {
+pub fn take_reports[S, M](mut p: Rooms[S, M]) -> List[PoolReport] {
     replace(mut p.reports, list.new())
 }
 
 /// The rooms closed or refused since the last call, whose room clients end.
-pub fn take_ended[M](mut p: Rooms[M]) -> List[peer.RoomId] {
+pub fn take_ended[S, M](mut p: Rooms[S, M]) -> List[peer.RoomId] {
     replace(mut p.ended, list.new())
 }
 
 /// The open rooms, in the order they opened.
-pub fn open_rooms[M](p: Rooms[M]) -> List[peer.RoomId] {
+pub fn open_rooms[S, M](p: Rooms[S, M]) -> List[peer.RoomId] {
     let mut all: List[peer.RoomId] = list.new()
     for s in p.served {
         list.push(mut all, room_of(s.a))
@@ -397,30 +400,30 @@ pub fn open_rooms[M](p: Rooms[M]) -> List[peer.RoomId] {
 }
 
 /// Whether `room` is suspended for signaling loss, and whether its control order is idle.
-pub fn room_lost[M](p: Rooms[M], room: peer.RoomId) -> Option[bool] {
+pub fn room_lost[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[bool] {
     let i = served_at(p, room)?
     Some(lost(p.served[i].a))
 }
 
-pub fn room_idle[M](p: Rooms[M], room: peer.RoomId) -> Option[bool] {
+pub fn room_idle[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[bool] {
     let i = served_at(p, room)?
     Some(idle(p.served[i].a))
 }
 
 /// The router participant of peer `number` in `room`.
-pub fn room_participant[M](p: Rooms[M], room: peer.RoomId, number: u32) -> Option[peer.Gen] {
+pub fn room_participant[S, M](p: Rooms[S, M], room: peer.RoomId, number: u32) -> Option[peer.Gen] {
     let i = served_at(p, room)?
     participant(p.served[i].a, number)
 }
 
 /// The number of admitted non-service peers currently in `room`.
-pub fn room_peers[M](p: Rooms[M], room: peer.RoomId) -> Option[u64] {
+pub fn room_peers[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[u64] {
     let i = served_at(p, room)?
     Some(peers(p.served[i].a))
 }
 
 /// The join-time capabilities carried on peer `number`'s seat in `room`.
-pub fn room_rights[M](p: Rooms[M], room: peer.RoomId, number: u32) -> Option[PeerRights] {
+pub fn room_rights[S, M](p: Rooms[S, M], room: peer.RoomId, number: u32) -> Option[PeerRights] {
     let i = served_at(p, room)?
     rights(p.served[i].a, number)
 }

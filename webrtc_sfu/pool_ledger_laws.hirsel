@@ -127,7 +127,7 @@ fn ledger_run(net: Net, clock: Clock) waits {
         fail("a leave did not refund its session")
     }
     // Room a closes: every unit is back to two rooms' shares less than it started.
-    signal.close_room(mut t.p, signal.room_name(b"a"))
+    let _ = signal.close_room(mut t.p, signal.room_name(b"a"))
     for _ in 0u64 .. 32 {
         pool_tick(mut t)
     }

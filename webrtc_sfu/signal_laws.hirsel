@@ -19,8 +19,8 @@ type Member {
 type Sig {
     h: Hall,
     a: signal.Adapter[signal.Signal],
-    l: signal.Ledger[signal.Signal],
-    out: signal.Output[signal.Signal],
+    l: signal.Ledger[(), signal.Signal],
+    out: signal.Output[(), signal.Signal],
     members: List[Member],
     // Published (peer, publication), Fenced (peer, epoch, capture index when sent),
     // Refused (peer, code), the peers sent an Answer, the re-offers sent (peer, origin
@@ -115,13 +115,13 @@ fn read_room_out(mut r: Sig) {
     }
 }
 
-fn enter_room(mut r: Sig, take e: runner.room_client.RoomIn[List[Bytes], signal.Signal]) {
+fn enter_room(mut r: Sig, take e: runner.room_client.RoomIn[(), signal.Signal]) {
     signal.room_in(mut r.a, take e, mut r.out)
     read_room_out(mut r)
 }
 
 fn say_as(mut r: Sig, p: u32, take s: signal.Signal) {
-    let e: runner.room_client.RoomIn[List[Bytes], signal.Signal] = Message(p, true, take s)
+    let e: runner.room_client.RoomIn[(), signal.Signal] = Message(p, true, take s)
     enter_room(mut r, take e)
 }
 
@@ -779,7 +779,7 @@ fn signaling_loss_fails_closed(tasks: Tasks) -> Result[(), router.RouterError] w
 /// the laws' builds make. Unit 0 has 2 GiB and the others 1 GiB, so unit 0 stays every
 /// room's primary unit; the cap splits a room's peers across units: they fill unit 0,
 /// then the next.
-fn law_ledger(units: u64, sessions: u32) -> signal.Ledger[signal.Signal] {
+fn law_ledger(units: u64, sessions: u32) -> signal.Ledger[(), signal.Signal] {
     let mut free: List[u64] = list.new()
     for k in 0u64 .. units {
         list.push(mut free, if k == 0 {
@@ -794,7 +794,7 @@ fn law_ledger(units: u64, sessions: u32) -> signal.Ledger[signal.Signal] {
         session_profile: peer.DEFAULT_SESSION), law_client())
 }
 
-fn law_client() -> signal.ClientReservation[signal.Signal] {
+fn law_client() -> signal.ClientReservation[(), signal.Signal] {
     let message: Option[signal.Signal] = None
-    result.unwrap(signal.client_reservation(signal.DEFAULT_FUNDING, message))
+    result.unwrap(signal.client_reservation(signal.DEFAULT_FUNDING, (None : Option[()]), message))
 }
