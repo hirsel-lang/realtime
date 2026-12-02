@@ -55,7 +55,7 @@ pub opaque type Session {
     extra: Bytes
 }
 
-pub fn tag_room(p: schedule.SrtpProfile) -> u64 {
+pub fn tag_room(p: schedule.SrtpProfile) -> u64 noalloc {
     if let Aes128CmHmacSha1_80 = p {
         10
     } else {
@@ -63,7 +63,7 @@ pub fn tag_room(p: schedule.SrtpProfile) -> u64 {
     }
 }
 
-fn schedule_error(e: schedule.ScheduleError) -> SrtpError {
+fn schedule_error(e: schedule.ScheduleError) -> SrtpError noalloc {
     match e {
         Invalid => Direction,
         Issued => Retired,
@@ -155,7 +155,7 @@ pub fn send_from(mut s: Session, ssrc: u32, roc: u32, seq: u16, srtcp: u32) -> R
 }
 
 /// Highest RTP packet index sealed for this live sender. An RTCP-only sender has none.
-pub fn sealed_index(s: Session, ssrc: u32) -> Option[u64] {
+pub fn sealed_index(s: Session, ssrc: u32) -> Option[u64] noalloc {
     if let Some(Some(stream)) = map.get(s.senders, ssrc) {
         if stream.sent_rtp {
             return stream.reference

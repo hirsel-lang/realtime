@@ -24,7 +24,7 @@ pub type Nals {
 const LIMB: u64 = 1 << 32
 
 // ---------------------------------------------------------------- lengths
-pub fn wire_bound(f: Framing, n: u64) -> u64 {
+pub fn wire_bound(f: Framing, n: u64) -> u64 noalloc {
     match f {
         Ranged(AnnexB) => n + n / 2 + 1,
         _ => n,
@@ -32,16 +32,16 @@ pub fn wire_bound(f: Framing, n: u64) -> u64 {
 }
 
 // T(l): tag, longest header, longest layout and L.
-pub fn trailer_bound(l: sframe.Limits) -> u64 {
+pub fn trailer_bound(l: sframe.Limits) -> u64 noalloc {
     16 + 17 + 5 + 10 * l.ranges + 2
 }
 
 // ---------------------------------------------------------------- layouts
-pub fn none() -> Layout {
+pub fn none() -> Layout noalloc {
     Layout(ranges: list.new())
 }
 
-pub fn canonical(layout: Layout, n: u64, most: u64) -> bool {
+pub fn canonical(layout: Layout, n: u64, most: u64) -> bool noalloc {
     if list.len(layout.ranges) > most {
         return false
     }
@@ -72,7 +72,7 @@ fn put_uleb(mut out: Bytes, v: u64) {
     list.push(mut out, last)
 }
 
-fn uleb_len(v: u64) -> u64 {
+fn uleb_len(v: u64) -> u64 noalloc {
     let mut n: u64 = 1
     let mut x = v
     while x >= 128 {
@@ -82,7 +82,7 @@ fn uleb_len(v: u64) -> u64 {
     n
 }
 
-pub fn layout_len(layout: Layout) -> u64 {
+pub fn layout_len(layout: Layout) -> u64 noalloc {
     let mut n = uleb_len(list.len(layout.ranges))
     let mut end: u64 = 0
     for r in layout.ranges {
@@ -103,7 +103,7 @@ pub fn encode_layout(layout: Layout, mut out: Bytes) {
     }
 }
 
-fn get_uleb(b: Bytes, mut at: u64, end: u64) -> Option[u64] {
+fn get_uleb(b: Bytes, mut at: u64, end: u64) -> Option[u64] noalloc {
     let mut v: u64 = 0
     let mut shift: u64 = 0
     while at < end && shift < 35 {
@@ -126,7 +126,7 @@ fn get_uleb(b: Bytes, mut at: u64, end: u64) -> Option[u64] {
 
 // Validates the layout and its start-code coverage without allocating a range list.
 pub fn layout_count(b: Bytes, lo: u64, hi: u64, n: u64, most: u64, starts: List[u64]) -> Option[
-    u64] {
+    u64] noalloc {
     let mut at = lo
     let count = get_uleb(b, mut at, hi)?
     if count > most {
@@ -239,7 +239,7 @@ fn unescape(src: Bytes, lo: u64, hi: u64, mut out: Bytes) {
 }
 
 // Checks the interior escape, with a final prevention byte allowed only in codec form.
-fn canonical_escape(src: Bytes, lo: u64, hi: u64, codec: bool) -> bool {
+fn canonical_escape(src: Bytes, lo: u64, hi: u64, codec: bool) -> bool noalloc {
     let mut zeros: u64 = 0
     for i in lo .. hi {
         let x = src[i]
@@ -286,7 +286,7 @@ pub fn wire_unescape(w: Bytes, lo: u64, hi: u64, mut out: Bytes) -> bool {
 }
 
 // ---------------------------------------------------------------- Annex B splitting
-fn is_start(b: Bytes, i: u64) -> bool {
+fn is_start(b: Bytes, i: u64) -> bool noalloc {
     i + 4 <= list.len(b) && b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 0 && b[i + 3] == 1
 }
 
@@ -370,7 +370,7 @@ pub fn unwire(frame: Bytes) -> Option[Nals] {
     }
 }
 
-pub fn nal_end(nals: Nals, k: u64) -> u64 {
+pub fn nal_end(nals: Nals, k: u64) -> u64 noalloc {
     if k + 1 < list.len(nals.starts) {
         nals.starts[k + 1]
     } else {
@@ -380,7 +380,7 @@ pub fn nal_end(nals: Nals, k: u64) -> u64 {
 
 // enc(starts): the NAL count, then each start code's gap from the end of the previous start
 // code (from 0 for the first), all minimal ULEB128. A Bare frame has no starts, so it is 00.
-pub fn starts_len(nals: Nals) -> u64 {
+pub fn starts_len(nals: Nals) -> u64 noalloc {
     let mut n = uleb_len(list.len(nals.starts))
     let mut end: u64 = 0
     for p in nals.starts {
@@ -400,7 +400,7 @@ pub fn encode_starts(nals: Nals, mut out: Bytes) {
 }
 
 // Every start code lies inside a clear range.
-pub fn starts_clear(nals: Nals, layout: Layout) -> bool {
+pub fn starts_clear(nals: Nals, layout: Layout) -> bool noalloc {
     let mut r: u64 = 0
     let count = list.len(layout.ranges)
     for p in nals.starts {
@@ -457,11 +457,11 @@ type Bits {
     end: u64
 }
 
-fn bits_of(lo: u64, hi: u64) -> Bits {
+fn bits_of(lo: u64, hi: u64) -> Bits noalloc {
     Bits(at: lo * 8, end: hi * 8)
 }
 
-fn bit(b: Bytes, mut r: Bits) -> Option[u64] {
+fn bit(b: Bytes, mut r: Bits) -> Option[u64] noalloc {
     if r.at >= r.end {
         return None
     }
@@ -471,7 +471,7 @@ fn bit(b: Bytes, mut r: Bits) -> Option[u64] {
     Some(v)
 }
 
-fn read(b: Bytes, mut r: Bits, n: u64) -> Option[u64] {
+fn read(b: Bytes, mut r: Bits, n: u64) -> Option[u64] noalloc {
     let mut v: u64 = 0
     for _ in 0u64 .. n {
         v = (v << 1) | bit(b, mut r)?
@@ -480,7 +480,7 @@ fn read(b: Bytes, mut r: Bits, n: u64) -> Option[u64] {
 }
 
 // ue(v), H.264 §9.1, with libwebrtc's 32-bit reader bound.
-fn ue(b: Bytes, mut r: Bits) -> Option[u64] {
+fn ue(b: Bytes, mut r: Bits) -> Option[u64] noalloc {
     let mut zeros: u64 = 0
     while bit(b, mut r)? == 0 {
         zeros += 1
@@ -492,7 +492,7 @@ fn ue(b: Bytes, mut r: Bits) -> Option[u64] {
     Some((1u64 << zeros) - 1 + rest)
 }
 
-fn se_step(b: Bytes, mut r: Bits) -> Option[(bool, u64)] {
+fn se_step(b: Bytes, mut r: Bits) -> Option[(bool, u64)] noalloc {
     let k = ue(b, mut r)?
     if k % 2 == 1 {
         Some((false, (k + 1) / 2))
@@ -515,7 +515,7 @@ type Sps {
     dec_buf: u64
 }
 
-fn scaling_list(b: Bytes, mut r: Bits, size: u64) -> Option[()] {
+fn scaling_list(b: Bytes, mut r: Bits, size: u64) -> Option[()] noalloc {
     let mut last: u64 = 8
     let mut next: u64 = 8
     for _ in 0u64 .. size {
@@ -537,7 +537,7 @@ fn scaling_list(b: Bytes, mut r: Bits, size: u64) -> Option[()] {
     Some(())
 }
 
-fn hrd(b: Bytes, mut r: Bits) -> Option[()] {
+fn hrd(b: Bytes, mut r: Bits) -> Option[()] noalloc {
     let count = ue(b, mut r)?
     let _ = read(b, mut r, 8)?
     let mut i: u64 = 0
@@ -551,13 +551,13 @@ fn hrd(b: Bytes, mut r: Bits) -> Option[()] {
     Some(())
 }
 
-fn high_profile(p: u64) -> bool {
+fn high_profile(p: u64) -> bool noalloc {
     p == 100 || p == 110 || p == 122 || p == 244 || p == 44 || p == 83 || p == 86 || p == 118 ||
         p == 128 || p == 138 || p == 139 || p == 134
 }
 
 // Parses an SPS RBSP [lo, hi) as libwebrtc's ParseSpsUpToVui and CopyAndRewriteVui read it.
-fn parse_sps(b: Bytes, lo: u64, hi: u64) -> Option[Sps] {
+fn parse_sps(b: Bytes, lo: u64, hi: u64) -> Option[Sps] noalloc {
     let mut r = bits_of(lo, hi)
     let profile = read(b, mut r, 8)?
     let _ = read(b, mut r, 16)?
@@ -673,7 +673,7 @@ fn parse_sps(b: Bytes, lo: u64, hi: u64) -> Option[Sps] {
 }
 
 // libwebrtc's incoming SpsVuiRewriter changes exactly these SPSs (no colour space given).
-fn unstable(s: Sps) -> bool {
+fn unstable(s: Sps) -> bool noalloc {
     !s.vui || !s.restricted || s.reorder != 0 || s.dec_buf > s.max_ref
 }
 
@@ -765,7 +765,7 @@ fn h264_kind(nals: Nals, lo: u64) -> Result[u64, RangeError] {
 }
 
 // Bits of first_mb_in_slice, slice_type and pic_parameter_set_id (H.264 §7.3.3).
-fn h264_prefix(b: Bytes, mut r: Bits) -> Option[u64] {
+fn h264_prefix(b: Bytes, mut r: Bits) -> Option[u64] noalloc {
     let first = r.at
     for _ in 0u64 .. 3 {
         let _ = ue(b, mut r)?
@@ -774,7 +774,7 @@ fn h264_prefix(b: Bytes, mut r: Bits) -> Option[u64] {
 }
 
 // Bits of the leading flags and slice_pic_parameter_set_id (H.265 §7.3.6.1).
-fn h265_prefix(b: Bytes, mut r: Bits, flags: u64) -> Option[u64] {
+fn h265_prefix(b: Bytes, mut r: Bits, flags: u64) -> Option[u64] noalloc {
     let first = r.at
     let _ = read(b, mut r, flags)?
     let _ = ue(b, mut r)?

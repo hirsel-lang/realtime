@@ -97,7 +97,7 @@ pub fn assign(mut s: SendLog, sent_ns: u64, size: u32) -> u16 {
 }
 
 // The first byte of the FCI, after both SSRCs.
-fn fci(pkt: Bytes, p: rtcp.Packet) -> Result[u64, Error] {
+fn fci(pkt: Bytes, p: rtcp.Packet) -> Result[u64, Error] noalloc {
     if list.len(pkt) != p.len || p.end > p.len || p.body > p.end {
         return Error(Buffer)
     }
@@ -111,7 +111,7 @@ fn fci(pkt: Bytes, p: rtcp.Packet) -> Result[u64, Error] {
 }
 
 // Symbol j of a vector chunk: 0 not received, 1 small delta, 2 large delta.
-fn symbol(word: u16, bits: u8, j: u64) -> u8 {
+fn symbol(word: u16, bits: u8, j: u64) -> u8 noalloc {
     let k: u16 = int.narrow(j)
     if bits == 1 {
         int.truncate((word >> (13 - k)) & 1)
@@ -120,7 +120,7 @@ fn symbol(word: u16, bits: u8, j: u64) -> u8 {
     }
 }
 
-fn chunk(pkt: Bytes, mut at: u64, end: u64, left: u64) -> Result[Chunk, Error] {
+fn chunk(pkt: Bytes, mut at: u64, end: u64, left: u64) -> Result[Chunk, Error] noalloc {
     if end - at < 2 {
         return Error(Chunk)
     }
@@ -164,14 +164,14 @@ fn chunk(pkt: Bytes, mut at: u64, end: u64, left: u64) -> Result[Chunk, Error] {
     Ok(Vector(word, bits, n))
 }
 
-fn chunk_symbol(c: Chunk, j: u64) -> u8 {
+fn chunk_symbol(c: Chunk, j: u64) -> u8 noalloc {
     match c {
         Run(s, _) => s,
         Vector(word, bits, _) => symbol(word, bits, j),
     }
 }
 
-fn chunk_len(c: Chunk) -> u64 {
+fn chunk_len(c: Chunk) -> u64 noalloc {
     match c {
         Run(_, n) => n,
         Vector(_, _, n) => n,
@@ -180,7 +180,7 @@ fn chunk_len(c: Chunk) -> u64 {
 
 // Validate the FCI and answer its first byte, its status count and where
 // its deltas start. One forward cursor, never past the unpadded end.
-fn layout(pkt: Bytes, p: rtcp.Packet) -> Result[(u64, u64, u64), Error] {
+fn layout(pkt: Bytes, p: rtcp.Packet) -> Result[(u64, u64, u64), Error] noalloc {
     let from = fci(pkt, p)?
     let raw: u16 = list.word_be(pkt, from + 2)
     let count: u64 = int.widen(raw)
@@ -223,7 +223,7 @@ fn layout(pkt: Bytes, p: rtcp.Packet) -> Result[(u64, u64, u64), Error] {
     Ok((from, count, start))
 }
 
-pub fn parse(pkt: Bytes, p: rtcp.Packet) -> Result[u32, Error] {
+pub fn parse(pkt: Bytes, p: rtcp.Packet) -> Result[u32, Error] noalloc {
     let (_, count, _) = layout(pkt, p)?
     Ok(int.narrow(count))
 }
@@ -323,7 +323,7 @@ pub fn recv_log_heap(slots: u32) -> u64 {
     option.unwrap(charge.seq(bytes[Arrival], int.widen(slots)))
 }
 
-fn quantize(at_ns: u64, origin: u64) -> i64 {
+fn quantize(at_ns: u64, origin: u64) -> i64 noalloc {
     if at_ns >= origin {
         int.narrow((at_ns - origin) / QUANTUM_NS)
     } else {

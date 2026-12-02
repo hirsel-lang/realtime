@@ -448,7 +448,7 @@ pub fn close(mut c: Client, now: Now) {
     let _ = fail(mut c, Local)
 }
 
-fn padded(n: u64) -> u64 {
+fn padded(n: u64) -> u64 noalloc {
     (n + 3) & 0xfffffffffffffffc
 }
 

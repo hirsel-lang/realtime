@@ -26,7 +26,8 @@ pub type RecordHeader {
     end: u64
 }
 
-pub fn record_header(datagram: Bytes, at: u64, version: RecordVersion) -> Option[RecordHeader] {
+pub fn record_header(datagram: Bytes, at: u64, version: RecordVersion) -> Option[
+    RecordHeader] noalloc {
     let size = list.len(datagram)
     if at > size || size - at < RECORD_HEADER {
         return None
@@ -59,27 +60,30 @@ pub fn record_header(datagram: Bytes, at: u64, version: RecordVersion) -> Option
         start: start, end: end))
 }
 
-fn record_number(epoch: u16, sequence: u64) -> u64 {
+fn record_number(epoch: u16, sequence: u64) -> u64 noalloc {
     let wide: u64 = int.widen(epoch)
     (wide << 48) | sequence
 }
 
-fn record_prefix(mut out: Bytes, kind: u8, version: u16, number: u64, length: u16) {
-    list.push(mut out, kind)
-    list.put_word_be(mut out, version)
-    list.put_word_be(mut out, number)
-    list.put_word_be(mut out, length)
+fn record_prefix(mut out: Bytes, kind: u8, version: u16, number: u64, length: u16) noalloc {
+    let at = list.len(out)
+    let _ = list.fill_within(mut out, RECORD_HEADER, 0)
+    out[at] = kind
+    list.set_word_be(mut out, at + 1, version)
+    list.set_word_be(mut out, at + 3, number)
+    list.set_word_be(mut out, at + 11, length)
 }
 
-/// Fallible, so a refused allocation is Capacity and the endpoint stays usable (DTLS-8).
-fn record_aad(kind: u8, number: u64, length: u16) -> Result[Bytes, Capacity] {
+fn aad_buffer() -> Result[Bytes, Capacity] {
     let mut aad: Bytes = list.new()
-    if let Error(c) = list.try_reserve(mut aad, RECORD_HEADER) {
-        return Error(c)
-    }
-    list.put_word_be(mut aad, number)
-    list.push(mut aad, kind)
-    list.put_word_be(mut aad, 0xfefdu16)
-    list.put_word_be(mut aad, length)
+    list.try_reserve(mut aad, RECORD_HEADER)?
+    let _ = list.fill_within(mut aad, RECORD_HEADER, 0)
     Ok(take aad)
+}
+
+fn record_aad(mut aad: Bytes, kind: u8, number: u64, length: u16) noalloc {
+    list.set_word_be(mut aad, 0, number)
+    aad[8] = kind
+    list.set_word_be(mut aad, 9, 0xfefdu16)
+    list.set_word_be(mut aad, 11, length)
 }

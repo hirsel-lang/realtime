@@ -154,14 +154,19 @@ fn check_write(mut s: schedule.Schedule, suite: schedule.Suite12, zero: Bytes, r
     let mut r = dtls.records(4)
     let mut out: Bytes = list.with_capacity(256)
     let ccs = unhex("14fefd0000000000000004000101")
-    let n = result.unwrap(dtls.write_record(mut r, 256, 20, b"\x01", mut out))
+    let ccs_body = b"\x01"
+    let n = result.unwrap(result.unwrap(bound bytes 0 {
+        dtls.write_record(mut r, 256, 20, ccs_body, mut out)
+    }))
     if n != 14 || out != ccs {
         fail("ChangeCipherSpec framing")
     }
     result.unwrap(dtls.start_sending_protected(mut r, mut s, suite))
     let finished = unhex("1400000c000500000000000c000102030405060708090a0b")
     let used = list.len(out)
-    let wrote = result.unwrap(dtls.write_record(mut r, 256, 22, finished, mut out))
+    let wrote = result.unwrap(result.unwrap(bound bytes 0 {
+        dtls.write_record(mut r, 256, 22, finished, mut out)
+    }))
     if wrote != list.len(zero) || list.compare_bytes(list.slice(out, used, list.len(out)), zero) !=
         Equal {
         fail("epoch-1 record ciphertext, number, explicit nonce or length")

@@ -123,7 +123,7 @@ pub fn rewrite_heap(ranges: u32, frames: u32) -> u64 {
         bytes[Frame], int.widen(frames)))
 }
 
-pub fn target(mut r: Rewrite, t: Target) -> Result[(), TargetError] {
+pub fn target(mut r: Rewrite, t: Target) -> Result[(), TargetError] noalloc {
     match t {
         Off => {
             // Going to Off takes effect at once.
@@ -166,28 +166,28 @@ pub fn target(mut r: Rewrite, t: Target) -> Result[(), TargetError] {
     Ok(())
 }
 
-fn phase_closed(phase: Phase) -> bool {
+fn phase_closed(phase: Phase) -> bool noalloc {
     match phase {
         Closed => true,
         Open(..) => false
     }
 }
 
-fn phase_current(phase: Phase) -> Option[Layer] {
+fn phase_current(phase: Phase) -> Option[Layer] noalloc {
     match phase {
         Closed => None,
         Open(current: cur, ..) => cur
     }
 }
 
-fn phase_want(phase: Phase) -> Option[Layer] {
+fn phase_want(phase: Phase) -> Option[Layer] noalloc {
     match phase {
         Closed => None,
         Open(current: _, want: want) => want
     }
 }
 
-fn has(mask: u32, bit: u8) -> bool {
+fn has(mask: u32, bit: u8) -> bool noalloc {
     let shift: u32 = int.widen(bit)
     ((mask >> shift) & 1) != 0
 }
@@ -277,7 +277,7 @@ fn offset_at(r: Rewrite, index: u64) -> Option[i64] {
 }
 
 // floor(delta_ns * clock / 10^9), exact.
-fn ticks(delta_ns: i64, clock: i64) -> i64 {
+fn ticks(delta_ns: i64, clock: i64) -> i64 noalloc {
     let mut q = delta_ns / SECOND_NS
     let mut rest = delta_ns % SECOND_NS
     if rest < 0 {
@@ -287,12 +287,12 @@ fn ticks(delta_ns: i64, clock: i64) -> i64 {
     q * clock + (rest * clock) / SECOND_NS
 }
 
-fn since(now_ns: u64, then_ns: u64) -> i64 {
+fn since(now_ns: u64, then_ns: u64) -> i64 noalloc {
     int.truncate(int.wrapping_sub(now_ns, then_ns))
 }
 
 // floor((ntp_b - ntp_a) * clock / 2^32), exact, for 32.32 NTP values.
-fn ntp_ticks(ntp_b: u64, ntp_a: u64, clock: i64) -> i64 {
+fn ntp_ticks(ntp_b: u64, ntp_a: u64, clock: i64) -> i64 noalloc {
     let d: i64 = int.truncate(int.wrapping_sub(ntp_b, ntp_a))
     let high = d >> 32
     let low: u64 = int.narrow(d & 0xffffffff)
@@ -302,7 +302,7 @@ fn ntp_ticks(ntp_b: u64, ntp_a: u64, clock: i64) -> i64 {
 }
 
 // The switch packet's capture time on A's timeline, minus A's offset.
-fn projected(r: Rewrite, a: Report, b: Report, ts: i64) -> Option[i64] {
+fn projected(r: Rewrite, a: Report, b: Report, ts: i64) -> Option[i64] noalloc {
     let rtp_a = seq.estimate32(r.last_src_ts, a.rtp)
     let rtp_b = seq.estimate32(ts, b.rtp)
     let t_a = int.checked_add(int.checked_add(rtp_a, int.checked_sub(ts, rtp_b)?)?, ntp_ticks(b.ntp,
@@ -454,7 +454,7 @@ pub fn on_packet(mut r: Rewrite, source: u32, index: u64, ts: i64, at_ns: u64, p
 }
 
 /// Whether `pad` would answer a number now.
-pub fn paddable(r: Rewrite) -> bool {
+pub fn paddable(r: Rewrite) -> bool noalloc {
     if phase_closed(r.phase) {
         return false
     }
@@ -507,7 +507,7 @@ pub fn on_sr(mut r: Rewrite, source: u32, info: rtcp.SenderInfo, at_ns: u64) {
     }
 }
 
-pub fn sr_timestamp(mut r: Rewrite, now_ns: u64) -> Option[u32] {
+pub fn sr_timestamp(mut r: Rewrite, now_ns: u64) -> Option[u32] noalloc {
     if phase_closed(r.phase) || r.reported {
         return None
     }
@@ -530,11 +530,11 @@ pub fn sr_timestamp(mut r: Rewrite, now_ns: u64) -> Option[u32] {
     Some(int.truncate(value))
 }
 
-pub fn switch_index(r: Rewrite) -> Option[u64] {
+pub fn switch_index(r: Rewrite) -> Option[u64] noalloc {
     r.switch_at
 }
 
-pub fn pending(r: Rewrite) -> Option[u32] {
+pub fn pending(r: Rewrite) -> Option[u32] noalloc {
     match r.phase {
         Closed => None,
         Open(current: cur, want: want) => match want {
@@ -555,7 +555,7 @@ pub fn pending(r: Rewrite) -> Option[u32] {
 }
 
 /// The layer this rewrite forwards on `source` now, if it is the current source.
-pub fn current(r: Rewrite, source: u32) -> Option[u8] {
+pub fn current(r: Rewrite, source: u32) -> Option[u8] noalloc {
     match phase_current(r.phase) {
         Some(c) => {
             if c.source == source {

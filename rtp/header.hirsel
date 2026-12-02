@@ -29,7 +29,7 @@ pub type Fields {
 
 pub type WriteError = Full | Form
 
-pub fn parse(pkt: Bytes) -> Result[Header, Error] {
+pub fn parse(pkt: Bytes) -> Result[Header, Error] noalloc {
     let len = list.len(pkt)
     if len < 12 {
         return Error(Short)
@@ -71,7 +71,7 @@ pub fn parse(pkt: Bytes) -> Result[Header, Error] {
         block: block, end: end, len: len))
 }
 
-pub fn payload(h: Header, pkt: Bytes) -> Result[(u64, u64), Error] {
+pub fn payload(h: Header, pkt: Bytes) -> Result[(u64, u64), Error] noalloc {
     if list.len(pkt) != h.len || h.end < 12 || h.end > h.len {
         return Error(Buffer)
     }
@@ -89,7 +89,7 @@ pub fn payload(h: Header, pkt: Bytes) -> Result[(u64, u64), Error] {
     Ok((h.end, size - pad))
 }
 
-pub fn csrc(h: Header, pkt: Bytes, i: u8) -> Result[u32, Error] {
+pub fn csrc(h: Header, pkt: Bytes, i: u8) -> Result[u32, Error] noalloc {
     if list.len(pkt) != h.len {
         return Error(Buffer)
     }

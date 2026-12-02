@@ -1,6 +1,6 @@
 pub type Rtx = Repair(u16, u64) | Probe
 
-pub fn unwrap(h: header.Header, pkt: Bytes) -> Result[Rtx, header.Error] {
+pub fn unwrap(h: header.Header, pkt: Bytes) -> Result[Rtx, header.Error] noalloc {
     let (at, len) = header.payload(h, pkt)?
     if len == 0 {
         return Ok(Probe)

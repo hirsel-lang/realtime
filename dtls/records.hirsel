@@ -5,7 +5,7 @@ pub type ReplayWidthError = ReplayFloor | ReplayBacking
 
 const _: () = require_replay_width(REPLAY_WIDTH)
 
-pub fn check_replay_width(width: u64) -> Result[(), ReplayWidthError] {
+pub fn check_replay_width(width: u64) -> Result[(), ReplayWidthError] noalloc {
     if width < 32 {
         return Error(ReplayFloor)
     }
@@ -68,12 +68,14 @@ pub opaque type Ahead {
 
 type ReceiveKeys {
     cipher: packet.Opener,
+    aad: Bytes,
     explicit: u64,
     window: replay.Window
 }
 
 type SendKeys {
     cipher: packet.Sealer,
+    aad: Bytes,
     explicit: u64,
     next: u64
 }
@@ -91,11 +93,11 @@ fn queue() -> RecordQueue {
     RecordQueue(entries: list.new(), head: 0)
 }
 
-fn queued(q: RecordQueue) -> u64 {
+fn queued(q: RecordQueue) -> u64 noalloc {
     list.len(q.entries) - q.head
 }
 
-fn ahead_full(a: Ahead) -> bool {
+fn ahead_full(a: Ahead) -> bool noalloc {
     a.fragments + queued(a.encrypted) + queued(a.application) >= a.limit
 }
 
@@ -140,20 +142,20 @@ pub fn records(first_plain_sequence: u64) -> Records {
         overflow: 0, early_alert: 0))
 }
 
-pub fn record_discards(r: Records) -> Discards {
+pub fn record_discards(r: Records) -> Discards noalloc {
     r.dropped
 }
 
-pub fn record_close(r: Records) -> Option[Close] {
+pub fn record_close(r: Records) -> Option[Close] noalloc {
     r.close
 }
 
 /// The handshake calls this only after verifying Finished, possession and the pin.
-pub fn records_connected(mut r: Records) {
+pub fn records_connected(mut r: Records) noalloc {
     r.connected = true
 }
 
-fn explicit_nonce(suite: schedule.Suite12) -> u64 {
+fn explicit_nonce(suite: schedule.Suite12) -> u64 noalloc {
     match suite {
         ChaCha20Poly1305Sha256 => 0,
         _ => EXPLICIT_NONCE,
@@ -168,9 +170,11 @@ pub fn start_sending_protected(mut r: Records, mut s: schedule.Schedule, suite: 
     if let Some(_) = r.write {
         return Error(InvalidRecord)
     }
+    let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.sealer(mut s, Application, 0, 0) {
         Ok(take cipher) => {
-            r.write = Some(SendKeys(cipher: take cipher, explicit: explicit_nonce(suite), next: 0))
+            r.write = Some(SendKeys(cipher: take cipher, aad: take aad, explicit: explicit_nonce(
+                suite), next: 0))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
@@ -187,10 +191,11 @@ pub fn start_receiving_protected(mut r: Records, s: schedule.Schedule, suite: sc
     if let Some(_) = r.read {
         return Ok(())
     }
+    let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.opener(s, Application) {
         Ok(take cipher) => {
-            r.read = Some(ReceiveKeys(cipher: take cipher, explicit: explicit_nonce(suite),
-                window: result.unwrap(replay.window(REPLAY_WIDTH))))
+            r.read = Some(ReceiveKeys(cipher: take cipher, aad: take aad, explicit: explicit_nonce(
+                suite), window: result.unwrap(replay.window(REPLAY_WIDTH))))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
@@ -225,22 +230,22 @@ fn copy_record(data: Bytes, lo: u64, hi: u64) -> Result[Bytes, RecordError] {
     Ok(take out)
 }
 
-fn malformed(mut dropped: Discards) -> RecordEvent {
+fn malformed(mut dropped: Discards) -> RecordEvent noalloc {
     dropped.malformed += 1
     Discarded
 }
 
-fn tampered(mut dropped: Discards) -> RecordEvent {
+fn tampered(mut dropped: Discards) -> RecordEvent noalloc {
     dropped.tampered += 1
     Discarded
 }
 
-fn overflow(mut dropped: Discards) -> RecordEvent {
+fn overflow(mut dropped: Discards) -> RecordEvent noalloc {
     dropped.overflow += 1
     Discarded
 }
 
-fn plain_alert(mut dropped: Discards, payload: Bytes) -> RecordEvent {
+fn plain_alert(mut dropped: Discards, payload: Bytes) -> RecordEvent noalloc {
     if list.len(payload) != 2 || (payload[0] != 1 && payload[0] != 2) {
         return malformed(mut dropped)
     }
@@ -251,7 +256,7 @@ fn plain_alert(mut dropped: Discards, payload: Bytes) -> RecordEvent {
     Ignored
 }
 
-fn alert(mut closed: Option[Close], mut dropped: Discards, payload: Bytes) -> RecordEvent {
+fn alert(mut closed: Option[Close], mut dropped: Discards, payload: Bytes) -> RecordEvent noalloc {
     if list.len(payload) != 2 || (payload[0] != 1 && payload[0] != 2) {
         return malformed(mut dropped)
     }
@@ -357,12 +362,7 @@ fn receive_protected(mut k: ReceiveKeys, mut a: Ahead, connected: bool, mut drop
         list.word_be(datagram, h.start)
     }
     let length: u16 = int.narrow(size - TAG - k.explicit)
-    let aad = match record_aad(h.kind, number, length) {
-        Ok(take built) => built,
-        Error(c) => {
-            return Error(Capacity(c))
-        },
-    }
+    record_aad(mut k.aad, h.kind, number, length)
     let ciphertext = list.slice(datagram, h.start + k.explicit, h.end)
     let mut body: Bytes = list.new()
     match list.try_reserve(mut body, int.widen(length)) {
@@ -371,7 +371,7 @@ fn receive_protected(mut k: ReceiveKeys, mut a: Ahead, connected: bool, mut drop
         },
         Ok(()) => (),
     }
-    match packet.open_into(k.cipher, 0, nonce, ciphertext, 0, 0, aad, mut body) {
+    match packet.open_into(k.cipher, 0, nonce, ciphertext, 0, 0, k.aad, mut body) {
         Error(Tampered) => {
             return Ok(tampered(mut dropped))
         },
@@ -449,7 +449,7 @@ pub fn next_held_application(r: Records, mut a: Ahead) -> Option[Bytes] {
     Some(dequeue(mut a.application))
 }
 
-fn output_room(out: Bytes, n: u64) -> Result[(), RecordError] {
+fn output_room(out: Bytes, n: u64) -> Result[(), RecordError] noalloc {
     let available = list.capacity(out) - list.len(out)
     if available < n {
         return Error(Capacity(Capacity(requested: n, available: available)))
@@ -458,7 +458,7 @@ fn output_room(out: Bytes, n: u64) -> Result[(), RecordError] {
 }
 
 fn write_plain_record(sequence: u64, kind: u8, body: Bytes, mut out: Bytes) -> Result[u64,
-    RecordError] {
+    RecordError] noalloc {
     if sequence > MAX_RECORD_SEQUENCE {
         return Error(SequenceExhausted)
     }
@@ -471,20 +471,22 @@ fn write_plain_record(sequence: u64, kind: u8, body: Bytes, mut out: Bytes) -> R
         0xfefd
     }
     record_prefix(mut out, kind, version, sequence, int.narrow(len))
-    list.append(mut out, body)
+    let at = list.len(out)
+    let _ = list.fill_within(mut out, len, 0)
+    list.copy_from_slice(mut out, at, body)
     Ok(size)
 }
 
 /// For the stateless HelloVerifyRequest, which echoes the received record number.
 pub fn write_verify_request(sequence: u64, body: Bytes, mut out: Bytes) -> Result[u64,
-    RecordError] {
+    RecordError] noalloc {
     if list.len(body) == 0 || list.len(body) > MAX_PLAINTEXT || body[0] != 3 {
         return Error(InvalidRecord)
     }
     write_plain_record(sequence, HANDSHAKE, body, mut out)
 }
 
-fn record_overhead(r: Records, protected: bool) -> u64 {
+fn record_overhead(r: Records, protected: bool) -> u64 noalloc {
     match r.write {
         Some(k) if protected => RECORD_HEADER + TAG + k.explicit,
         _ => RECORD_HEADER,
@@ -492,18 +494,18 @@ fn record_overhead(r: Records, protected: bool) -> u64 {
 }
 
 /// A Cookie server learns its first record number from the ClientHello it answers.
-pub fn set_plain_sequence(mut r: Records, sequence: u64) {
+pub fn set_plain_sequence(mut r: Records, sequence: u64) noalloc {
     r.plain_next = sequence
 }
 
-fn sending_protected(r: Records) -> bool {
+fn sending_protected(r: Records) -> bool noalloc {
     match r.write {
         Some(_) => true,
         None => false,
     }
 }
 
-fn protected_sequences_available(r: Records, count: u64) -> bool {
+fn protected_sequences_available(r: Records, count: u64) -> bool noalloc {
     if count == 0 {
         return true
     }
@@ -548,18 +550,13 @@ pub fn write_record_in(mut r: Records, mtu: u16, protected: bool, kind: u8, body
             }
             output_room(out, size)?
             let number = record_number(1, k.next)
-            let aad = match record_aad(kind, number, int.narrow(len)) {
-                Ok(take built) => built,
-                Error(c) => {
-                    return Error(Capacity(c))
-                },
-            }
+            record_aad(mut k.aad, kind, number, int.narrow(len))
             record_prefix(mut out, kind, 0xfefd, number, int.narrow(len + TAG + k.explicit))
             if k.explicit != 0 {
                 list.put_word_be(mut out, number)
             }
             let start = list.len(out)
-            match packet.seal_into(mut k.cipher, k.next, body, 0, mut out, start, aad) {
+            match packet.seal_into(mut k.cipher, k.next, body, 0, mut out, start, k.aad) {
                 Ok(_) => {
                     k.next += 1
                     return Ok(size)

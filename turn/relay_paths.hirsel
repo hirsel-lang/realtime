@@ -1,6 +1,6 @@
 // TURN-7: what the relay receives. Requests go through TURN-5's admit; Refresh,
 // CreatePermission and ChannelBind are here, and the Send, Data and ChannelData paths.
-fn grant_index(l: Lease, ip: Ip) -> Option[u64] {
+fn grant_index(l: Lease, ip: Ip) -> Option[u64] noalloc {
     option.copied(map.get(l.grant_by_ip, ip))
 }
 
@@ -278,7 +278,7 @@ fn serve_request(mut r: Relay, now: Now, rnd: Random, o: Origin, local: Addr, h:
     }
 }
 
-fn grant_live(l: Lease, ip: Ip) -> bool {
+fn grant_live(l: Lease, ip: Ip) -> bool noalloc {
     if let Some(_) = grant_index(l, ip) {
         true
     } else {
@@ -409,6 +409,20 @@ pub fn from_client(mut r: Relay, now: Now, rnd: Random, o: Origin, mut packet: B
     }
 }
 
+fn frame_channel(o: Origin, number: u16, len16: u16, mut slot: Bytes, lo: u64, hi: u64) ->
+    Out noalloc {
+    let len = hi - lo
+    let end = lo + if stream_of(o) {
+        padded(len)
+    } else {
+        len
+    }
+    list.set_word_be(mut slot, lo - 4, number)
+    list.set_word_be(mut slot, lo - 2, len16)
+    list.fill_slice(mut slot, hi, end - hi, 0)
+    ToClient(o, stun_ice.Range(lo: lo - 4, hi: end))
+}
+
 /// A datagram received on relayed from peer into slot[lo..hi], with HEADROOM before lo and
 /// 3 bytes after hi. The ChannelData or Data indication header is written in place.
 pub fn from_peer(mut r: Relay, now: Now, relayed: Addr, peer: Addr, mut slot: Bytes, lo: u64,
@@ -441,15 +455,7 @@ pub fn from_peer(mut r: Relay, now: Now, relayed: Addr, peer: Addr, mut slot: By
     if let Some(k) = option.copied(map.get(r.leases[i].binding_by_peer, peer)) {
         let b = r.leases[i].bindings[k]
         if b.live {
-            list.set_word_be(mut slot, lo - 4, b.number)
-            list.set_word_be(mut slot, lo - 2, len16)
-            let end = if stream_of(o) {
-                padded(len)
-            } else {
-                len
-            }
-            list.fill_slice(mut slot, hi, lo + end - hi, 0)
-            return Ok(ToClient(o, stun_ice.Range(lo: lo - 4, hi: lo + end)))
+            return Ok(frame_channel(o, b.number, len16, mut slot, lo, hi))
         }
     }
     let start = lo - 4 - (4 + xlen) - 20

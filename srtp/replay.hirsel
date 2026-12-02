@@ -7,7 +7,7 @@ pub type ReplayWidthError = ReplayFloor | ReplayBacking
 
 const _: () = require_replay_width(REPLAY_WIDTH)
 
-pub fn check_replay_width(width: u64) -> Result[(), ReplayWidthError] {
+pub fn check_replay_width(width: u64) -> Result[(), ReplayWidthError] noalloc {
     if width < 64 {
         return Error(ReplayFloor)
     }
@@ -70,14 +70,14 @@ fn check_window(w: ReceiveWindow, index: u64) -> Result[(), SrtpError] {
     }
 }
 
-fn index_or(index: Option[u64], fallback: u64) -> u64 {
+fn index_or(index: Option[u64], fallback: u64) -> u64 noalloc {
     match index {
         Some(value) => value,
         None => fallback,
     }
 }
 
-fn start_index(roc: u32, seq: u16) -> u64 {
+fn start_index(roc: u32, seq: u16) -> u64 noalloc {
     let high: u64 = int.widen(roc)
     let low: u64 = int.widen(seq)
     (high << 16) | low

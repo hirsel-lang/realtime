@@ -48,7 +48,7 @@ pub fn map(form: Form) -> ExtMap {
     ExtMap(form: form, ids: [0u8; 11], voice: false)
 }
 
-fn slot(k: Kind) -> u64 {
+fn slot(k: Kind) -> u64 noalloc {
     match k {
         Mid => 0,
         Rid => 1,
@@ -64,7 +64,7 @@ fn slot(k: Kind) -> u64 {
     }
 }
 
-fn valid_id(form: Form, id: u8) -> bool {
+fn valid_id(form: Form, id: u8) -> bool noalloc {
     id != 0 && (form != OneOnly || id <= 14)
 }
 
@@ -89,13 +89,13 @@ pub fn vad(mut m: ExtMap, on: bool) {
     m.voice = on
 }
 
-fn block_fits(h: header.Header, start: u64, len: u64) -> bool {
+fn block_fits(h: header.Header, start: u64, len: u64) -> bool noalloc {
     start >= 16 && h.end <= h.len && start <= h.end && len <= h.end - start
 }
 
 // The cursor is relative to the start of the extension block. The returned
 // value offset is relative to the packet.
-pub fn next(pkt: Bytes, h: header.Header, mut at: u64) -> Result[Option[Element], Error] {
+pub fn next(pkt: Bytes, h: header.Header, mut at: u64) -> Result[Option[Element], Error] noalloc {
     if list.len(pkt) != h.len {
         return Error(Buffer)
     }
@@ -157,7 +157,7 @@ pub opaque type Found {
     len: Inline[u8, 11]
 }
 
-pub fn scan(m: ExtMap, pkt: Bytes, h: header.Header) -> Result[Found, Error] {
+pub fn scan(m: ExtMap, pkt: Bytes, h: header.Header) -> Result[Found, Error] noalloc {
     if list.len(pkt) != h.len {
         return Error(Buffer)
     }
@@ -213,7 +213,7 @@ pub fn scan(m: ExtMap, pkt: Bytes, h: header.Header) -> Result[Found, Error] {
     Ok(f)
 }
 
-pub fn found(f: Found, k: Kind) -> Option[Element] {
+pub fn found(f: Found, k: Kind) -> Option[Element] noalloc {
     let s = slot(k)
     let at = f.at[s]
     if at == 0 {
@@ -223,11 +223,12 @@ pub fn found(f: Found, k: Kind) -> Option[Element] {
     Some(Element(id: f.ids[s], at: f.start + offset, len: int.widen(f.len[s])))
 }
 
-pub fn find(m: ExtMap, pkt: Bytes, h: header.Header, k: Kind) -> Result[Option[Element], Error] {
+pub fn find(m: ExtMap, pkt: Bytes, h: header.Header, k: Kind) -> Result[Option[Element],
+    Error] noalloc {
     Ok(found(scan(m, pkt, h)?, k))
 }
 
-fn value_in_block(h: header.Header, e: Element) -> bool {
+fn value_in_block(h: header.Header, e: Element) -> bool noalloc {
     let (start, size) = match h.block {
         OneByte(at: start, len: size) => (start, size),
         TwoByte(at: start, len: size) => (start, size),
@@ -240,16 +241,16 @@ fn value_in_block(h: header.Header, e: Element) -> bool {
     offset <= size && e.len <= size - offset
 }
 
-fn alphanumeric(b: u8) -> bool {
+fn alphanumeric(b: u8) -> bool noalloc {
     (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9')
 }
 
-fn valid_token(b: u8, mid: bool) -> bool {
+fn valid_token(b: u8, mid: bool) -> bool noalloc {
     alphanumeric(b) || (mid && (b == b'!' || (b >= b'#' && b <= b'\'') || b == b'*' || b == b'+' ||
         b == b'-' || b == b'.' || (b >= b'^' && b <= b'`') || (b >= b'{' && b <= b'~')))
 }
 
-fn valid_value(value: Bytes, from: u64, len: u64, k: Kind) -> bool {
+fn valid_value(value: Bytes, from: u64, len: u64, k: Kind) -> bool noalloc {
     match k {
         AudioLevel => return len == 1,
         AbsSendTime => return len == 3,
@@ -289,7 +290,7 @@ fn valid_value(value: Bytes, from: u64, len: u64, k: Kind) -> bool {
     true
 }
 
-fn check_value(pkt: Bytes, h: header.Header, e: Element, k: Kind) -> Result[(), Error] {
+fn check_value(pkt: Bytes, h: header.Header, e: Element, k: Kind) -> Result[(), Error] noalloc {
     if list.len(pkt) != h.len {
         return Error(Buffer)
     }
@@ -300,7 +301,7 @@ fn check_value(pkt: Bytes, h: header.Header, e: Element, k: Kind) -> Result[(), 
 }
 
 pub fn audio_level(m: ExtMap, pkt: Bytes, h: header.Header, e: Element) -> Result[(Option[bool],
-    u8), Error] {
+    u8), Error] noalloc {
     check_value(pkt, h, e, AudioLevel)?
     let b = pkt[e.at]
     Ok((if m.voice {
@@ -310,19 +311,19 @@ pub fn audio_level(m: ExtMap, pkt: Bytes, h: header.Header, e: Element) -> Resul
     }, b & 127))
 }
 
-pub fn abs_send_time(pkt: Bytes, h: header.Header, e: Element) -> Result[u32, Error] {
+pub fn abs_send_time(pkt: Bytes, h: header.Header, e: Element) -> Result[u32, Error] noalloc {
     check_value(pkt, h, e, AbsSendTime)?
     let high: u32 = int.widen(pkt[e.at])
     let low: u16 = list.word_be(pkt, e.at + 1)
     Ok((high << 16) | int.widen(low))
 }
 
-pub fn transport_seq(pkt: Bytes, h: header.Header, e: Element) -> Result[u16, Error] {
+pub fn transport_seq(pkt: Bytes, h: header.Header, e: Element) -> Result[u16, Error] noalloc {
     check_value(pkt, h, e, TransportSeq)?
     Ok(list.word_be(pkt, e.at))
 }
 
-pub fn token(pkt: Bytes, h: header.Header, k: Kind, e: Element) -> Result[Element, Error] {
+pub fn token(pkt: Bytes, h: header.Header, k: Kind, e: Element) -> Result[Element, Error] noalloc {
     if list.len(pkt) != h.len {
         return Error(Buffer)
     }
@@ -335,13 +336,14 @@ pub fn token(pkt: Bytes, h: header.Header, k: Kind, e: Element) -> Result[Elemen
 
 // The CVO byte `0 0 0 0 C F R1 R0` (3GPP TS 26.114 section 7.4.5), unchanged:
 // the forwarder carries it, it does not rotate.
-pub fn orientation(pkt: Bytes, h: header.Header, e: Element) -> Result[u8, Error] {
+pub fn orientation(pkt: Bytes, h: header.Header, e: Element) -> Result[u8, Error] noalloc {
     check_value(pkt, h, e, VideoOrientation)?
     Ok(pkt[e.at])
 }
 
 // 12-bit MIN then 12-bit MAX, in 10 ms units.
-pub fn playout_delay(pkt: Bytes, h: header.Header, e: Element) -> Result[(u16, u16), Error] {
+pub fn playout_delay(pkt: Bytes, h: header.Header, e: Element) -> Result[(u16, u16),
+    Error] noalloc {
     check_value(pkt, h, e, PlayoutDelay)?
     let a: u16 = int.widen(pkt[e.at])
     let b: u16 = int.widen(pkt[e.at + 1])
@@ -352,7 +354,7 @@ pub fn playout_delay(pkt: Bytes, h: header.Header, e: Element) -> Result[(u16, u
 // The UQ32.32 NTP capture timestamp, and the Q32.32 estimated capture clock
 // offset when the value is 16 bytes.
 pub fn abs_capture_time(pkt: Bytes, h: header.Header, e: Element) -> Result[(u64, Option[i64]),
-    Error] {
+    Error] noalloc {
     check_value(pkt, h, e, AbsCaptureTime)?
     let ts: u64 = list.word_be(pkt, e.at)
     if e.len == 8 {
@@ -363,7 +365,7 @@ pub fn abs_capture_time(pkt: Bytes, h: header.Header, e: Element) -> Result[(u64
 }
 
 // Two's complement between a Q32.32 offset and its 64 wire bits.
-fn signed(raw: u64) -> i64 {
+fn signed(raw: u64) -> i64 noalloc {
     if raw < 0x8000000000000000 {
         return int.narrow(raw)
     }
@@ -371,7 +373,7 @@ fn signed(raw: u64) -> i64 {
     -below - 1
 }
 
-fn unsigned(v: i64) -> u64 {
+fn unsigned(v: i64) -> u64 noalloc {
     if v >= 0 {
         return int.narrow(v)
     }
@@ -402,7 +404,7 @@ pub fn empty_allocation() -> Allocation {
 
 // The highest stream index with an active layer, or None when the allocation
 // is empty.
-pub fn last_stream(a: Allocation) -> Option[u64] {
+pub fn last_stream(a: Allocation) -> Option[u64] noalloc {
     let mut s = 4u64
     while s > 0 {
         s -= 1
@@ -416,7 +418,7 @@ pub fn last_stream(a: Allocation) -> Option[u64] {
 // The cumulative target of stream s's top layer, its highest active spatial
 // layer at its highest temporal layer: all the stream sends, in kbps. None
 // when the stream has no active layer.
-pub fn stream_kbps(a: Allocation, s: u64) -> Option[u32] {
+pub fn stream_kbps(a: Allocation, s: u64) -> Option[u32] noalloc {
     if s >= 4 || a.masks[s] == 0 {
         return None
     }
@@ -611,7 +613,7 @@ fn reserve_element(mut w: ExtWriter, form: Form, id: u8, len: u64) -> Result[u64
     Ok(start)
 }
 
-fn fits(value: Bytes, from: u64, len: u64) -> bool {
+fn fits(value: Bytes, from: u64, len: u64) -> bool noalloc {
     let size = list.len(value)
     from <= size && len <= size - from
 }
@@ -716,7 +718,7 @@ pub fn put_abs_capture_time(mut w: ExtWriter, m: ExtMap, ts: u64, offset: Option
     Ok(())
 }
 
-fn leb128_size(v: u32) -> u64 {
+fn leb128_size(v: u32) -> u64 noalloc {
     let mut n = 1u64
     let mut x = v >> 7
     while x != 0 {
@@ -730,7 +732,7 @@ fn leb128_size(v: u32) -> u64 {
 // refuse: a temporal count outside 1 to 4 on an active layer, a rate above
 // 1,000,000 kbps, a zero width or height when sized, or a sending stream
 // index above the last active stream.
-fn allocation_size(a: Allocation) -> Option[u64] {
+fn allocation_size(a: Allocation) -> Option[u64] noalloc {
     let Some(last) = last_stream(a) else {
         return if a.stream == 0 {
             Some(1)

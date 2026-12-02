@@ -65,23 +65,23 @@ const LOST_MIN: i32 = -8388608
 
 const LOST_MAX: i32 = 8388607
 
-pub fn is_rtcp(pkt: Bytes) -> bool {
+pub fn is_rtcp(pkt: Bytes) -> bool noalloc {
     list.len(pkt) >= 4 && pkt[1] >= 192 && pkt[1] <= 223
 }
 
 // Everything but TWCC is laid out in 32-bit words, so its padding count is too.
-fn word_bodied(pt: u8, fmt: u8) -> bool {
+fn word_bodied(pt: u8, fmt: u8) -> bool noalloc {
     (pt >= SR && pt <= BYE) || (pt == RTPFB && fmt == 1) || (pt == PSFB && (fmt == 1 || fmt == 4))
 }
 
-fn round4(n: u64) -> u64 {
+fn round4(n: u64) -> u64 noalloc {
     (n + 3) / 4 * 4
 }
 
 // Walk an SDES body of count chunks over [body, end). Answers the first CNAME
 // of the chunk whose SSRC is want, if any.
 fn sdes_walk(pkt: Bytes, body: u64, end: u64, count: u8, want: Option[u32]) -> Result[Option[(u64,
-    u64)], Error] {
+    u64)], Error] noalloc {
     let mut pos = body
     let mut found: Option[(u64, u64)] = None
     let mut i = 0u8
@@ -137,7 +137,8 @@ fn sdes_walk(pkt: Bytes, body: u64, end: u64, count: u8, want: Option[u32]) -> R
     Ok(found)
 }
 
-fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64, u64)], Error] {
+fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64, u64)],
+    Error] noalloc {
     let wide: u64 = int.widen(count)
     let ssrcs = 4 * wide
     if ssrcs > end - body {
@@ -166,13 +167,14 @@ fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64,
     Ok(Some((text, size)))
 }
 
-fn sender_info(pkt: Bytes, at: u64) -> SenderInfo {
+fn sender_info(pkt: Bytes, at: u64) -> SenderInfo noalloc {
     SenderInfo(ssrc: list.word_be(pkt, at), ntp: list.word_be(pkt, at + 4), rtp: list.word_be(pkt,
         at + 12), packets: list.word_be(pkt, at + 16), octets: list.word_be(pkt, at + 20))
 }
 
 // The item of one packet whose unpadded body is [body, end).
-fn item(pkt: Bytes, pt: u8, count: u8, padded: bool, body: u64, end: u64) -> Result[Item, Error] {
+fn item(pkt: Bytes, pt: u8, count: u8, padded: bool, body: u64, end: u64) -> Result[Item,
+    Error] noalloc {
     let size = end - body
     let reports: u64 = BLOCK * int.widen(count)
     if pt == SR {
@@ -233,7 +235,7 @@ fn item(pkt: Bytes, pt: u8, count: u8, padded: bool, body: u64, end: u64) -> Res
 
 // Read and check the packet at at. A refusal leaves at unchanged; the end of
 // the datagram answers None.
-pub fn next(pkt: Bytes, mut at: u64) -> Result[Option[Packet], Error] {
+pub fn next(pkt: Bytes, mut at: u64) -> Result[Option[Packet], Error] noalloc {
     let len = list.len(pkt)
     if at == len {
         return Ok(None)
@@ -273,7 +275,7 @@ pub fn next(pkt: Bytes, mut at: u64) -> Result[Option[Packet], Error] {
     Ok(Some(Packet(item: it, at: start, body: body, end: end, len: len)))
 }
 
-fn sender_ssrc(it: Item) -> Option[u32] {
+fn sender_ssrc(it: Item) -> Option[u32] noalloc {
     match it {
         Sr(info, _) => Some(info.ssrc),
         Rr(ssrc, _) => Some(ssrc),
@@ -281,7 +283,7 @@ fn sender_ssrc(it: Item) -> Option[u32] {
     }
 }
 
-pub fn check(pkt: Bytes, mode: Mode) -> Result[u64, Error] {
+pub fn check(pkt: Bytes, mode: Mode) -> Result[u64, Error] noalloc {
     let mut at = 0u64
     let mut packets = 0u64
     while let Some(p) = next(pkt, mut at)? {
@@ -307,14 +309,14 @@ pub fn check(pkt: Bytes, mode: Mode) -> Result[u64, Error] {
 }
 
 // A view is bound to its datagram and stays inside its unpadded body.
-fn bounded(pkt: Bytes, p: Packet) -> Result[(), Error] {
+fn bounded(pkt: Bytes, p: Packet) -> Result[(), Error] noalloc {
     if list.len(pkt) != p.len || p.end > p.len || p.body > p.end {
         return Error(Buffer)
     }
     Ok(())
 }
 
-pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] {
+pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] noalloc {
     bounded(pkt, p)?
     let (first, count) = match p.item {
         Sr(_, n) => (24u64, n),
@@ -344,7 +346,7 @@ pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] {
         pkt, at + 16), dlsr: list.word_be(pkt, at + 20)))
 }
 
-pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Error] {
+pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Error] noalloc {
     bounded(pkt, p)?
     let Sdes(count) = p.item else {
         return Ok(None)
@@ -353,7 +355,8 @@ pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Err
 }
 
 // The cursor is relative to the start of the FCI, after both SSRCs.
-fn fci_next(pkt: Bytes, p: Packet, pt: u8, entry: u64, mut at: u64) -> Result[Option[u64], Error] {
+fn fci_next(pkt: Bytes, p: Packet, pt: u8, entry: u64, mut at: u64) -> Result[Option[u64],
+    Error] noalloc {
     bounded(pkt, p)?
     if p.end - p.body < 8 {
         return Error(Buffer)
@@ -371,7 +374,7 @@ fn fci_next(pkt: Bytes, p: Packet, pt: u8, entry: u64, mut at: u64) -> Result[Op
     Ok(Some(pos))
 }
 
-pub fn nack_next(pkt: Bytes, p: Packet, mut at: u64) -> Result[Option[(u16, u16)], Error] {
+pub fn nack_next(pkt: Bytes, p: Packet, mut at: u64) -> Result[Option[(u16, u16)], Error] noalloc {
     bounded(pkt, p)?
     let Nack(_, _) = p.item else {
         return Ok(None)
@@ -382,7 +385,7 @@ pub fn nack_next(pkt: Bytes, p: Packet, mut at: u64) -> Result[Option[(u16, u16)
     Ok(Some((list.word_be(pkt, pos), list.word_be(pkt, pos + 2))))
 }
 
-pub fn fir_next(pkt: Bytes, p: Packet, mut at: u64) -> Result[Option[(u32, u8)], Error] {
+pub fn fir_next(pkt: Bytes, p: Packet, mut at: u64) -> Result[Option[(u32, u8)], Error] noalloc {
     bounded(pkt, p)?
     let Fir(_) = p.item else {
         return Ok(None)

@@ -8,7 +8,7 @@ fn low32(x: u64) -> Ip {
 }
 
 /// An IPv4-mapped address (::ffff:0:0/96) as its IPv4 address; any other as written.
-fn unmapped(ip: Ip) -> Ip {
+fn unmapped(ip: Ip) -> Ip noalloc {
     match ip {
         V6(0, 0, 0, 0, 0, 0xffff, hi, lo) => V4(int.truncate(hi >> 8), int.truncate(hi),
             int.truncate(lo >> 8), int.truncate(lo)),

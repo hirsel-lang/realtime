@@ -455,7 +455,10 @@ fn fan_row(ssrc: u32, seq: u16, src: Bytes, take key: Bytes, wire: Bytes) -> Res
     rtp_prefix(mut header, ssrc, seq)
     let mut out: Bytes = list.with_capacity(1030)
     list.append(mut out, b"hi")
-    let appended = srtp.protect_rtp_into(mut send, header, src, 3, mut out)?
+    srtp.send_from(mut send, ssrc, 0, seq, 0)?
+    let appended = result.unwrap(bound bytes 0 {
+        srtp.protect_rtp_into(mut send, header, src, 3, mut out)
+    })?
     if appended != 1028 || list.len(out) != 1030 || out[0] != b'h' || out[1] != b'i' {
         fail("seal_into wrote outside its destination suffix")
     }

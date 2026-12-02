@@ -410,10 +410,14 @@ fn header_vectors() -> Result[(), ()] {
         let want = unhex(c.header)
         let h = sframe.Header(kid: c.kid, ctr: c.ctr)
         let mut out = room(17)
-        let n = result.unwrap(sframe.encode_header(h, mut out))
+        let n = result.unwrap(result.unwrap(bound bytes 0 {
+            sframe.encode_header(h, mut out)
+        }))
         check(out == want && n == list.len(want) && sframe.header_len(h) == n,
             "encode_header differs from C.1")
-        match sframe.decode_header(want, 0) {
+        match result.unwrap(bound bytes 0 {
+            sframe.decode_header(want, 0)
+        }) {
             Ok((d, len)) => check(d.kid == c.kid && d.ctr == c.ctr && len == n,
                 "decode_header differs from C.1"),
             Error(_) => fail("a C.1 header is refused"),
@@ -437,10 +441,14 @@ fn header_vectors() -> Result[(), ()] {
         let want = unhex(want_hex)
         let h = sframe.Header(kid: kid, ctr: ctr)
         let mut out = room(17)
-        let n = result.unwrap(sframe.encode_header(h, mut out))
+        let n = result.unwrap(result.unwrap(bound bytes 0 {
+            sframe.encode_header(h, mut out)
+        }))
         check(out == want && n == list.len(want) && sframe.header_len(h) == n,
             "inline/extended boundary 7/8 header encoding differs from RFC 9605 §4.3")
-        match sframe.decode_header(want, 0) {
+        match result.unwrap(bound bytes 0 {
+            sframe.decode_header(want, 0)
+        }) {
             Ok((d, len)) => check(d.kid == kid && d.ctr == ctr && len == n,
                 "inline/extended boundary 7/8 header decode differs"),
             Error(_) => fail("inline/extended boundary 7/8 header refused"),
@@ -794,8 +802,12 @@ fn sender_counters() -> Result[(), ()] {
     })
     check(scratch && list.len(out) == 0,
         "an AAD scratch one byte short is not Capacity, or out changed")
-    check(result.unwrap(seal_result(mut s, b"abc", 20)).ctr == 0,
-        "a Capacity refusal consumed a CTR")
+    let empty = b""
+    let plain = b"abc"
+    let sealed = result.unwrap(result.unwrap(bound bytes 0 {
+        sframe.seal(mut s, empty, plain, mut out)
+    }))
+    check(sealed.ctr == 0 && sealed.len == 20, "a Capacity refusal consumed a CTR")
     {
         let mut resumed = made(sframe.sender(suite(), Rfc, Fixed(1), sending(base_of(2), 1, 0), 0,
             mark, l))

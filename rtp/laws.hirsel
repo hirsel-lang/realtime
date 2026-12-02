@@ -19,7 +19,9 @@ fn found(m: ext.ExtMap, pkt: Bytes, h: header.Header, k: ext.Kind) -> ext.Elemen
 @test
 fn header_chrome_vector() -> Result[(), ()] {
     let pkt = chrome()
-    let h = result.unwrap(header.parse(pkt))
+    let h = result.unwrap(result.unwrap(bound bytes 0 {
+        header.parse(pkt)
+    }))
     if h.marker || h.pt != 111 || h.seq != 47000 || h.ts != 10000 || h.ssrc != 777459193 ||
         h.csrcs != 0 || !h.padded || h.end != 32 || h.len != 48 {
         fail("Chrome fixed header")
@@ -30,7 +32,9 @@ fn header_chrome_vector() -> Result[(), ()] {
     if at != 16 || len != 16 {
         fail("Chrome extension extent")
     }
-    let (start, size) = result.unwrap(header.payload(h, pkt))
+    let (start, size) = result.unwrap(result.unwrap(bound bytes 0 {
+        header.payload(h, pkt)
+    }))
     if start != 32 || size != 4 || list.slice(pkt, start, start + size) != b"\x01\x02\x03\x04" {
         fail("Chrome payload and padding")
     }

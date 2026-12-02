@@ -357,12 +357,12 @@ pub fn relay(take c: RelayConfig, rnd: Random, take master: Secret, take nonce_k
 }
 
 /// Total lookup steps performed by stream, channel and permission dispatch.
-pub fn relay_lookup_steps(r: Relay) -> u64 {
+pub fn relay_lookup_steps(r: Relay) -> u64 noalloc {
     r.lookup_steps
 }
 
 /// The gate's pre-authentication discards are the relay's malformed, throttled and challenged.
-pub fn relay_discards(r: Relay) -> RelayDiscards {
+pub fn relay_discards(r: Relay) -> RelayDiscards noalloc {
     let gc = gate_counts(r.g)
     let mut d = r.discards
     d.malformed += gc.malformed
@@ -371,7 +371,7 @@ pub fn relay_discards(r: Relay) -> RelayDiscards {
     d
 }
 
-pub fn relay_counts(r: Relay) -> RelayCounts {
+pub fn relay_counts(r: Relay) -> RelayCounts noalloc {
     let mut permissions = 0u64
     let mut channels = 0u64
     for i in 0u64 .. list.len(r.leases) {
@@ -387,12 +387,12 @@ pub fn relay_counts(r: Relay) -> RelayCounts {
 }
 
 /// Changes whenever a relayed address is assigned or returned.
-pub fn relay_allocation_revision(r: Relay) -> u64 {
+pub fn relay_allocation_revision(r: Relay) -> u64 noalloc {
     r.allocation_revision
 }
 
 /// The address of the live allocation at index i, in unspecified order.
-pub fn relay_allocation_at(r: Relay, i: u64) -> Option[Addr] {
+pub fn relay_allocation_at(r: Relay, i: u64) -> Option[Addr] noalloc {
     if i < list.len(r.leases) {
         Some(r.leases[i].relayed)
     } else {
@@ -401,7 +401,7 @@ pub fn relay_allocation_at(r: Relay, i: u64) -> Option[Addr] {
 }
 
 /// Whether relayed currently has an allocation.
-pub fn relay_allocated(r: Relay, relayed: Addr) -> bool {
+pub fn relay_allocated(r: Relay, relayed: Addr) -> bool noalloc {
     map.contains(r.at_relayed, relayed)
 }
 
@@ -500,12 +500,12 @@ pub fn relay_poll(mut r: Relay, now: Now) -> Poll {
 }
 
 /// The index of the allocation on o's 5-tuple.
-fn lease_on(r: Relay, o: Origin) -> Option[u64] {
+fn lease_on(r: Relay, o: Origin) -> Option[u64] noalloc {
     option.copied(map.get(r.on_origin, o))
 }
 
 /// The index of the allocation relaying from relayed.
-fn lease_at(r: Relay, relayed: Addr) -> Option[u64] {
+fn lease_at(r: Relay, relayed: Addr) -> Option[u64] noalloc {
     option.copied(map.get(r.at_relayed, relayed))
 }
 

@@ -1,13 +1,13 @@
 // The ranged framing's seal and open (docs/spec/sframe.md SFRAME-9), part of module sframe.
 // ---------------------------------------------------------------- the ranged framing (SFRAME-9)
-fn is_annexb(f: ranges.Framing) -> bool {
+fn is_annexb(f: ranges.Framing) -> bool noalloc {
     match f {
         Ranged(AnnexB) => true,
         _ => false,
     }
 }
 
-fn clear_len(layout: ranges.Layout) -> u64 {
+fn clear_len(layout: ranges.Layout) -> u64 noalloc {
     let mut n: u64 = 0
     for r in layout.ranges {
         n += r.len

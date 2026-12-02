@@ -4,7 +4,7 @@ type Header {
     ssrc: u32
 }
 
-fn rtp_header(buf: Bytes, length: u64) -> Result[Header, SrtpError] {
+fn rtp_header(buf: Bytes, length: u64) -> Result[Header, SrtpError] noalloc {
     if length < 12 || buf[0] >> 6 != 2 {
         return Error(Discarded(Malformed))
     }
@@ -24,14 +24,14 @@ fn rtp_header(buf: Bytes, length: u64) -> Result[Header, SrtpError] {
     Ok(Header(end, seq: list.word_be(buf, 2), ssrc: list.word_be(buf, 8)))
 }
 
-fn rtcp_ssrc(buf: Bytes, length: u64) -> Result[u32, SrtpError] {
+fn rtcp_ssrc(buf: Bytes, length: u64) -> Result[u32, SrtpError] noalloc {
     if length < 8 || buf[0] >> 6 != 2 {
         return Error(Discarded(Malformed))
     }
     Ok(list.word_be(buf, 4))
 }
 
-fn send_index(s: SendStream, seq: u16) -> Result[u64, SrtpError] {
+fn send_index(s: SendStream, seq: u16) -> Result[u64, SrtpError] noalloc {
     let reference = index_or(s.reference, int.widen(seq))
     let index = match rtp.seq.estimate(reference, seq) {
         Index(index) => index,
@@ -44,7 +44,7 @@ fn send_index(s: SendStream, seq: u16) -> Result[u64, SrtpError] {
     Ok(index)
 }
 
-fn sealed_error(e: packet.PacketError) -> SrtpError {
+fn sealed_error(e: packet.PacketError) -> SrtpError noalloc {
     match e {
         Reused => Reused,
         Range => Exhausted,
@@ -54,7 +54,7 @@ fn sealed_error(e: packet.PacketError) -> SrtpError {
     }
 }
 
-fn opened_error(e: packet.PacketError) -> SrtpError {
+fn opened_error(e: packet.PacketError) -> SrtpError noalloc {
     match e {
         TooLong => Discarded(Malformed),
         Capacity(c) => Capacity(c),
@@ -62,7 +62,8 @@ fn opened_error(e: packet.PacketError) -> SrtpError {
     }
 }
 
-fn check_send_size(cm: bool, spare: u64, body: u64, overhead: u64) -> Result[(), SrtpError] {
+fn check_send_size(cm: bool, spare: u64, body: u64, overhead: u64) -> Result[(),
+    SrtpError] noalloc {
     if spare < overhead || spare - overhead < body {
         return Error(Short)
     }
@@ -166,7 +167,7 @@ pub fn protect_rtcp(mut s: Session, mut buf: Bytes) -> Result[u64, SrtpError] {
 }
 
 // GCM authenticates the RTCP header followed by the trailer as one span.
-fn rtcp_aad(mut scratch: Bytes, buf: Bytes, cm: bool, trailer: u32) -> (u64, u64) {
+fn rtcp_aad(mut scratch: Bytes, buf: Bytes, cm: bool, trailer: u32) -> (u64, u64) noalloc {
     if cm {
         list.set_word_be(mut scratch, 0, trailer)
         return (0, 4)

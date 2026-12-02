@@ -269,7 +269,10 @@ fn from_peer_bytes(mut rl: turn.Relay, now: turn.Now, relayed: Addr, peer: Addr,
     for i in 0u64 .. list.len(payload) {
         slot[lo + i] = payload[i]
     }
-    match result.unwrap(turn.from_peer(mut rl, now, relayed, peer, mut slot, lo, hi)) {
+    let forwarded = result.unwrap(bound bytes 0 {
+        turn.from_peer(mut rl, now, relayed, peer, mut slot, lo, hi)
+    })
+    match result.unwrap(forwarded) {
         ToClient(o, range) => Some((o, copy_of(list.slice(slot, range.lo, range.hi)))),
         Nothing => None,
         _ => fail("from_peer answered other than ToClient or Nothing"),

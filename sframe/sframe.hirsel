@@ -1,7 +1,7 @@
 // RFC 9605 SFrame for AES_128_GCM_SHA256_128 (docs/spec/sframe.md).
 pub type Suite = Aes128GcmSha256_128()
 
-pub fn suite_id(s: Suite) -> u16 {
+pub fn suite_id(s: Suite) -> u16 noalloc {
     match s {
         Aes128GcmSha256_128() => 4,
     }
@@ -69,11 +69,11 @@ const VOLUME_LIMIT: u64 = 1 << 34
 const TAG: u64 = 16
 
 // ---------------------------------------------------------------- header (SFRAME-3)
-fn w8(x: u8) -> u64 {
+fn w8(x: u8) -> u64 noalloc {
     int.widen(x)
 }
 
-fn value_len(x: u64) -> u64 {
+fn value_len(x: u64) -> u64 noalloc {
     if x < 8 {
         return 0
     }
@@ -84,15 +84,15 @@ fn value_len(x: u64) -> u64 {
     n
 }
 
-pub fn header_len(h: Header) -> u64 {
+pub fn header_len(h: Header) -> u64 noalloc {
     1 + value_len(h.kid) + value_len(h.ctr)
 }
 
-fn spare(out: Bytes) -> u64 {
+fn spare(out: Bytes) -> u64 noalloc {
     list.capacity(out) - list.len(out)
 }
 
-fn short_of(out: Bytes, n: u64) -> Result[(), Capacity] {
+fn short_of(out: Bytes, n: u64) -> Result[(), Capacity] noalloc {
     let room = spare(out)
     if room < n {
         return Error(Capacity(requested: n, available: room))
@@ -100,16 +100,16 @@ fn short_of(out: Bytes, n: u64) -> Result[(), Capacity] {
     Ok(())
 }
 
-fn put_value(mut out: Bytes, x: u64, n: u64) {
+fn put_value(mut out: Bytes, x: u64, n: u64) noalloc {
     let mut i = n
     while i > 0 {
         i -= 1
         let b: u8 = int.truncate(x >> (8 * i))
-        list.push(mut out, b)
+        let _ = list.push_within(mut out, b)
     }
 }
 
-pub fn encode_header(h: Header, mut out: Bytes) -> Result[u64, Capacity] {
+pub fn encode_header(h: Header, mut out: Bytes) -> Result[u64, Capacity] noalloc {
     let k = value_len(h.kid)
     let c = value_len(h.ctr)
     short_of(out, 1 + k + c)?
@@ -124,13 +124,13 @@ pub fn encode_header(h: Header, mut out: Bytes) -> Result[u64, Capacity] {
         8 | (c - 1)
     }
     let config: u8 = int.narrow((high << 4) | low)
-    list.push(mut out, config)
+    let _ = list.push_within(mut out, config)
     put_value(mut out, h.kid, k)
     put_value(mut out, h.ctr, c)
     Ok(1 + k + c)
 }
 
-fn read_value(b: Bytes, at: u64, n: u64) -> Result[u64, HeaderError] {
+fn read_value(b: Bytes, at: u64, n: u64) -> Result[u64, HeaderError] noalloc {
     if b[at] == 0 {
         return Error(Malformed)
     }
@@ -144,7 +144,7 @@ fn read_value(b: Bytes, at: u64, n: u64) -> Result[u64, HeaderError] {
     Ok(x)
 }
 
-pub fn decode_header(b: Bytes, at: u64) -> Result[(Header, u64), HeaderError] {
+pub fn decode_header(b: Bytes, at: u64) -> Result[(Header, u64), HeaderError] noalloc {
     let end = list.len(b)
     if at >= end {
         return Error(Short)
@@ -210,7 +210,7 @@ type Slot {
 // The most steps one call moves a schedule from the step of its imported bytes (TLS-8).
 const MAX_STEPS: u64 = 65536
 
-fn distance(at: u64, step: u64) -> Result[u64, SframeError] {
+fn distance(at: u64, step: u64) -> Result[u64, SframeError] noalloc {
     if at > step || step - at > MAX_STEPS {
         return Error(Invalid)
     }
@@ -225,7 +225,7 @@ fn commit_ratchet(mut keys: schedule.Schedule, steps: u64) {
     }
 }
 
-fn blocks(n: u64) -> u64 {
+fn blocks(n: u64) -> u64 noalloc {
     (n + 15) / 16
 }
 
@@ -246,12 +246,12 @@ pub opaque type Sender {
     ceiling: Mark
 }
 
-fn ratchet_kid(generation: u64, bits: u8, step: u64) -> u64 {
+fn ratchet_kid(generation: u64, bits: u8, step: u64) -> u64 noalloc {
     let b: u64 = w8(bits)
     (generation << b) | (step & ((1 << b) - 1))
 }
 
-fn check_generation(generation: u64, bits: u8) -> Result[(), SframeError] {
+fn check_generation(generation: u64, bits: u8) -> Result[(), SframeError] noalloc {
     if bits < 1 || bits > 16 {
         return Error(Invalid)
     }
@@ -302,11 +302,11 @@ pub fn sender(suite: Suite, framing: ranges.Framing, scheme: Scheme, take keys: 
         next: from.ctr, volume: from.volume, ceiling: from))
 }
 
-pub fn current_kid(s: Sender) -> u64 {
+pub fn current_kid(s: Sender) -> u64 noalloc {
     s.kid
 }
 
-pub fn next_ctr(s: Sender) -> u64 {
+pub fn next_ctr(s: Sender) -> u64 noalloc {
     s.next
 }
 
@@ -358,7 +358,7 @@ pub fn ratchet(mut s: Sender) -> Result[(), SframeError] {
 }
 
 // The refusals every seal makes before any work, in SFRAME-5's order after Framing and Invalid.
-fn admit(s: Sender, cost: u64) -> Result[(), SframeError] {
+fn admit(s: Sender, cost: u64) -> Result[(), SframeError] noalloc {
     if s.next >= CTR_LIMIT || s.volume >= VOLUME_LIMIT || cost > VOLUME_LIMIT - s.volume {
         return Error(Exhausted)
     }
@@ -368,12 +368,12 @@ fn admit(s: Sender, cost: u64) -> Result[(), SframeError] {
     Ok(())
 }
 
-fn spend(mut s: Sender, cost: u64) {
+fn spend(mut s: Sender, cost: u64) noalloc {
     s.next += 1
     s.volume += cost
 }
 
-fn is_rfc(f: ranges.Framing) -> bool {
+fn is_rfc(f: ranges.Framing) -> bool noalloc {
     match f {
         Rfc => true,
         Ranged(_) => false,
@@ -484,7 +484,7 @@ pub fn receiver(suite: Suite, framing: ranges.Framing, l: Limits) -> Result[Rece
         pending: map.new(), claims: list.new(), used: 0))
 }
 
-fn claimed(r: Receiver, id: u64) -> Option[Claim] {
+fn claimed(r: Receiver, id: u64) -> Option[Claim] noalloc {
     for c in r.claims {
         let b: u64 = w8(c.bits)
         if id >> b == c.first >> b {
@@ -756,7 +756,7 @@ pub fn remove_generation(mut r: Receiver, bits: u8, generation: u64) -> bool {
 // Where a frame's key comes from: a held slot, or a forward candidate d steps past the current one.
 type Found = Held | Candidate(first: u64, d: u64)
 
-fn locate(r: Receiver, id: u64) -> Result[Found, OpenError] {
+fn locate(r: Receiver, id: u64) -> Result[Found, OpenError] noalloc {
     if let Some(_) = map.get(r.slots, id) {
         return Ok(Held)
     }
@@ -776,7 +776,7 @@ fn locate(r: Receiver, id: u64) -> Result[Found, OpenError] {
     Error(NoKey(id))
 }
 
-fn opened(e: packet.PacketError) -> OpenError {
+fn opened(e: packet.PacketError) -> OpenError noalloc {
     match e {
         Tampered => Discarded(Tampered),
         Capacity(c) => Capacity(c),

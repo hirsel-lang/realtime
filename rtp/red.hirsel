@@ -22,7 +22,7 @@ pub const MAX_BLOCK: u64 = 1023
 pub const MAX_DISTANCE: u8 = 2
 
 // Validate the header chain and locate the primary.
-fn layout(pkt: Bytes, from: u64, len: u64) -> Result[(u64, Block), Error] {
+fn layout(pkt: Bytes, from: u64, len: u64) -> Result[(u64, Block), Error] noalloc {
     if from > list.len(pkt) || len > list.len(pkt) - from || len == 0 {
         return Error(Short)
     }
@@ -80,7 +80,7 @@ pub fn parse(mut out: List[Block], pkt: Bytes, from: u64, len: u64, max: u32) ->
 }
 
 /// The primary block of a RED payload, checked as `parse` checks it, with no list.
-pub fn primary(pkt: Bytes, from: u64, len: u64) -> Result[Block, Error] {
+pub fn primary(pkt: Bytes, from: u64, len: u64) -> Result[Block, Error] noalloc {
     let (_, block) = layout(pkt, from, len)?
     Ok(block)
 }
