@@ -10,7 +10,7 @@ edges = ["replay@1", "std@1"]
 [[package]]
 id = "hirsel.ai/h2@4"
 version = "4.1.0"
-root = "sha256:e5a7e611d61e1bffdf4625b72783d528be006aa7b6346a374fb9d2ed676ce389"
+root = "sha256:bbf14fdc411a7a8e23323dfe9fb83a2794f6dda7efd66c0d4e1f439f31a977fc"
 source = "via:runner@1"
 edges = ["std@1"]
 
