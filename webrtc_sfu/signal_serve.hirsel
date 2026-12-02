@@ -66,9 +66,18 @@ fn share_allocations(route: Option[Shared[units.AllocationRoute]]) -> Option[Sha
     }
 }
 
-pub type ServeError: cross + send = Router(router.RouterError) | Bind(NetError, Addr) | Identity
-    | Spawn | Units | FundingBound(String) | Timers(TimingError) | Queues | Bridge(
-    bridge.StartError) | CascadeUnavailable | AdvertisedAddress
+pub type ServeError: cross + send =
+    Router(router.RouterError)
+    | Bind(NetError, Addr)
+    | Identity
+    | Spawn
+    | Units
+    | FundingBound(String)
+    | Timers(TimingError)
+    | Queues
+    | Bridge(bridge.StartError)
+    | CascadeUnavailable
+    | AdvertisedAddress
 
 // What the entry moves into unit `index`'s task.
 type Start: cross {

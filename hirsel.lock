@@ -8,6 +8,13 @@ source = "member:dtls"
 edges = ["replay@1", "std@1"]
 
 [[package]]
+id = "hirsel.ai/h2@4"
+version = "4.0.2"
+root = "sha256:d15d5e5b8e062c4b96c1d34e382e1a4c16c3199553e93688e16cb51b23774297"
+source = "via:runner@1"
+edges = ["std@1"]
+
+[[package]]
 id = "hirsel.ai/media_bits@1"
 version = "1.0.0"
 source = "member:media_bits"
@@ -110,7 +117,7 @@ edges = ["std@1"]
 [[package]]
 id = "runner@1"
 source = "toolchain"
-edges = ["std@1", "store@1"]
+edges = ["hirsel.ai/h2@4", "std@1", "store@1"]
 
 [[package]]
 id = "std@1"
