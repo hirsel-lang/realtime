@@ -1,6 +1,6 @@
 # Realtime
 
-Hirsel libraries for real-time media transport: RTP, SRTP, SFrame, DTLS, ICE, TURN, QUIC,
+Hirsel libraries for real-time media transport: RTP, SRTP, SFrame, DTLS, ICE, TURN,
 WebTransport, MoQ and a WebRTC selective forwarding unit.
 
 | Package | Purpose |
@@ -13,7 +13,6 @@ WebTransport, MoQ and a WebRTC selective forwarding unit.
 | [hirsel.ai/dtls](dtls/) | DTLS 1.2 with the DTLS-SRTP key exporter |
 | [hirsel.ai/stun_ice](stun_ice/) | STUN messages and ICE connectivity checks |
 | [hirsel.ai/turn](turn/) | TURN client and relay |
-| [hirsel.ai/quic](quic/) | QUIC v1 transport with TLS 1.3 |
 | [hirsel.ai/webtransport](webtransport/) | WebTransport over HTTP/3 |
 | [hirsel.ai/moq](moq/) | Media over QUIC transport |
 | [hirsel.ai/rtp_jitter](rtp_jitter/) | Jitter buffers and sender-report clock sync |
@@ -25,7 +24,8 @@ The workspace also holds the WebTransport browser echo
 ([`webrtc_sfu/service`](webrtc_sfu/service/)).
 
 Each package binds `std`, and the SFU binds `store`, `runner` and `lease_directory`, from the
-installed Hirsel toolchain.
+installed Hirsel toolchain. WebTransport, MoQ and the SFU use the pinned
+[QUIC transport](https://github.com/hirsel-lang/quic).
 
 ```sh
 hirsel fetch rtp --locked

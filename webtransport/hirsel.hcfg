@@ -17,14 +17,25 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("quic", Path(package: "hirsel.ai/quic", major: 1, path: "../quic", authority: [Net, Clock, Random, Secret])),
+        ("quic", Published(
+            package: "hirsel.ai/quic",
+            major: 1,
+            root: "sha256:f1b60d02e9a3874f15867df797332a12624b96b4da204a1ce30ee51bddce1939",
+            locator: Git(
+                url: "https://github.com/hirsel-lang/quic",
+                rev: "a5748c22884d8d3458ca756599f0e289aff046d4",
+                reference: None,
+                dir: None,
+            ),
+            authority: [Net, Clock, Random, Secret],
+        )),
         ("h3", Published(
             package: "hirsel.ai/h3",
             major: 1,
-            root: "sha256:68e0e187fe9edd24d05ea9a1f47072bdc4f403c57fee6a2f9a195ad491bb81e4",
+            root: "sha256:58ec4f421318afbed74bac79ecc203c318e3b6614565256cfd2f890a4f1a0389",
             locator: Git(
                 url: "https://github.com/hirsel-lang/h3",
-                rev: "15c92089c6ce052b0ad4a674e322cf483080f7c7",
+                rev: "1ba68bddde4d67493099dd7b11693d4846652357",
                 reference: None,
                 dir: None,
             ),
@@ -42,7 +53,8 @@ pkg_v1.Package(
             ("certificate_laws.hirsel", "laws"),
         ],
         root_limit: Some(67108864),
-        grants: [Clock, Tasks, Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)), Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535))],
+        grants: [Clock, Tasks, Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535))],
         runs: [],
     )),
 )

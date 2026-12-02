@@ -201,19 +201,19 @@ fn new_k10_node(clock: Clock, random: Random, nid: webrtc_sfu.cascade.NodeId,
 fn k10_apply(mut n: K10Node, mut hub: webrtc_sfu.cascade.LinkHub, now_ns: u64,
     c: webrtc_sfu.router.Change) -> Result[webrtc_sfu.router.Answer,
     webrtc_sfu.router.RouterError] {
-    let ans = webrtc_sfu.router.apply(mut n.r, now_ns, c, mut n.out)?
+    let ans = webrtc_sfu.router.apply(mut n.r, now_ns, clone(c), mut n.out)?
     let resolved: webrtc_sfu.router.Change = match c {
         PublishRemote(room: room, who: who, section: sec, id: _, shape: sh, via: via) => match ans {
             Shaped(id: assigned, shape: _) => PublishRemote(room: room, who: who, section: sec,
                 id: assigned, shape: sh, via: via),
-            _ => c,
+            _ => clone(c),
         },
-        other => other,
+        other => clone(other),
     }
     n.seq += 1
     let seq = n.seq
     let _ = webrtc_sfu.cascade.control(mut n.a, mut hub, webrtc_sfu.router.MonotonicNs(ns: now_ns),
-        Order(room: K10_ROOM, seq: seq, change: resolved))
+        Order(room: K10_ROOM, seq: seq, change: clone(resolved)))
     let _ = webrtc_sfu.router.observer_apply(mut n.obs2, K10_ROOM, seq, resolved)
     Ok(ans)
 }

@@ -31,7 +31,6 @@ jobs:
         dtls
         stun_ice
         turn
-        quic
         webtransport
         moq
         rtp_jitter
@@ -126,7 +125,6 @@ jobs:
               git -C "$2" checkout -q "$3"
           }
           pin https://github.com/algesten/dimpl /tmp/ref-dimpl e341a90
-          pin https://github.com/quinn-rs/quinn /tmp/ref-quinn 75d08d9
           pin https://github.com/coturn/coturn /tmp/ref-coturn 04fad0c85e0c03acc16dbd56ee0134c6a57b45a3
           pin https://github.com/libevent/libevent /tmp/ref-libevent 5df3037d10556bfcb675bc73e516978b75fc7bc7
           pin https://github.com/pion/turn /tmp/ref-pion-turn 7bffbda6e8137fbfe15e239f8c3655ec4024d562
@@ -135,21 +133,11 @@ jobs:
         run: >-
           python3 hirsel/core/programs/dtls/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
           --cc "$HIRSEL_CC" --scratch "$SCRATCH/dtls"
-      - name: QUIC against quinn
-        if: success() || failure()
-        run: >-
-          python3 hirsel/core/programs/quic/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
-          --cc "$HIRSEL_CC" --scratch "$SCRATCH/quic"
       - name: TURN against coturn and Pion
         if: success() || failure()
         run: >-
           python3 hirsel/core/programs/turn/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
           --cc "$HIRSEL_CC" --scratch "$SCRATCH/turn"
-      - name: QUIC Interop Runner endpoint image builds
-        if: success() || failure()
-        run: >-
-          python3 hirsel/core/programs/quic/qns/run.py build --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
-          --cc "$HIRSEL_CC" --scratch "$SCRATCH/qns"
       - name: RTC-10 N3 builds against the release sources
         if: success() || failure()
         run: >-

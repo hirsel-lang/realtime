@@ -19,20 +19,13 @@ Usage:
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'tools/toolchain-dist'))
-import hcfg
-
 HERE = Path(__file__).resolve().parent
-SFU = HERE.parents[1]
-ROOT = SFU.parents[2] if len(SFU.parents) >= 3 else HERE
 DISPATCH = Path('/workspace/code/hirsel-briefs/tools/boat-dispatch')
 GRANTS = [
     '--grant', 'Clock', '--grant', 'Random', '--grant', 'Stdout',
@@ -40,89 +33,25 @@ GRANTS = [
 ]
 
 
-def library(name, extra=()):
-    base = ROOT / 'core' / name
-    files = sorted(base.glob('*.hirsel')) + [
-        f for d in extra for f in sorted((base / d).glob('*.hirsel'))
-    ]
-    return [{
-        'file': str(f),
-        'modules': list(f.relative_to(base).with_suffix('').parts),
-        'signatures': name == 'core',
-    } for f in files]
-
-
-def build_inputs(scratch):
-    core = {'name': 'core', 'version': '1'}
-    std = {'name': 'std', 'version': '1'}
-    packages = [
-        {'package': core, 'dependencies': [], 'sources': library('core')},
-        {'package': std, 'dependencies': [core], 'sources': library('std', ['sim'])},
-    ]
-    done = {}
-
-    def visit(directory):
-        directory = directory.resolve()
-        if directory in done:
-            return done[directory]
-        manifest = hcfg.package(directory)
-        deps = [core]
-        for name, dep in manifest.get('dependencies', {}).items():
-            if 'path' in dep:
-                deps.append(visit(directory / dep['path']))
-            else:
-                deps.append({'name': name, 'version': str(dep['major'])})
-        pkg = {'name': manifest['name'], 'version': str(manifest['version'].split('.')[0])}
-        packages.append({
-            'package': pkg,
-            'dependencies': deps,
-            'sources': [
-                {'file': str(directory / f), 'modules': m.split('.'), 'signatures': False}
-                for f, m in manifest['sources'].items()
-            ],
-        })
-        done[directory] = pkg
-        return pkg
-
-    sfu_pkg = visit(SFU)
-    quic_pkg = done[(SFU.parent / 'quic').resolve()]
-    rtp_pkg = done[(SFU.parent / 'rtp').resolve()]
-    packages.append({
-        'package': {'name': 'cascade_k10', 'version': '1'},
-        'dependencies': [core, std, quic_pkg, rtp_pkg, sfu_pkg],
-        'sources': [{'file': str(HERE / 'node.hirsel'), 'modules': ['main'], 'signatures': False}],
-    })
-    inputs_path = scratch / 'inputs.json'
-    inputs_path.write_text(json.dumps({'core': core, 'packages': packages}) + '\n')
-    return inputs_path
-
-
 def cmd_build(args):
     bundle = args.scratch / 'bundle'
     shutil.rmtree(bundle, ignore_errors=True)
     bundle.mkdir(parents=True)
-    inputs_path = build_inputs(args.scratch)
     binary = bundle / 'k10-node'
-    cmd = [
-        str(args.compiler), 'build', '--source-core',
-        '--inputs', str(inputs_path),
-        '--store', str(args.scratch / 'store'),
-        '--entry', 'cascade_k10@1/main/main',
+    compiler = args.compiler.resolve()
+    subprocess.run([compiler, 'fetch', HERE, '--locked'], check=True)
+    subprocess.run([
+        compiler, 'build', HERE, '--frozen',
+        '--store', args.scratch / 'store',
+        '--entry', 'hirsel.ai/cascade_k10@1/main/main',
         '--backend', args.backend,
-        '--runtime', str(args.runtime),
+        '--runtime', args.runtime.resolve(),
         '--set', 'build.root_limit=1073741824',
         '--dir', '.',
         *GRANTS,
-        '--cc', str(args.cc),
-        '--json', '-o', str(binary),
-    ]
-    env = os.environ.copy()
-    lld_dir = ROOT / 'tools/buck2/toolchains/llvm-files/bin'
-    if lld_dir.is_dir():
-        env['PATH'] = f'{lld_dir}:{env.get("PATH", "")}'
-    res = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
-    if res.returncode != 0:
-        raise SystemExit(res.stdout[-20000:] + res.stderr[-20000:])
+        '--cc', args.cc,
+        '-o', binary,
+    ], check=True)
     shutil.copy(HERE / 'run.py', bundle / 'run.py')
     print(binary)
 

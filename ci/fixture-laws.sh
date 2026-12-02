@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the compiler-owned fixture suites (decoder replay and STUN binding vectors) shipped in the
-# fixture companion at $HIRSEL_FIXTURES against this checkout's members, using the prefix in
-# $HIRSEL. A suite member missing from this checkout is a red, not a skip.
+# fixture companion at $HIRSEL_FIXTURES against the realtime workspace, using the prefix
+# in $HIRSEL. The QUIC fixture runs in hirsel-lang/quic.
 set -euo pipefail
 
 suites="$(dirname "$HIRSEL_FIXTURES")/suites.json"
@@ -18,5 +18,6 @@ while read -r suite member; do
 done < <(python3 -c 'import json,sys
 for suite, inventory in json.load(open(sys.argv[1])).items():
     for member in inventory["members"]:
-        print(suite, member)' "$suites")
+        if member != "quic":
+            print(suite, member)' "$suites")
 exit "$status"

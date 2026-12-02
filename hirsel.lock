@@ -2,6 +2,12 @@
 version = 2
 
 [[package]]
+id = "hirsel.ai/cascade_k10@1"
+version = "1.0.0"
+source = "member:webrtc_sfu/cascade/k10"
+edges = ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@1", "std@1"]
+
+[[package]]
 id = "hirsel.ai/dtls@1"
 version = "1.0.0"
 source = "member:dtls"
@@ -17,8 +23,8 @@ edges = ["std@1"]
 [[package]]
 id = "hirsel.ai/h3@1"
 version = "1.0.0"
-root = "sha256:68e0e187fe9edd24d05ea9a1f47072bdc4f403c57fee6a2f9a195ad491bb81e4"
-source = "git:https://github.com/hirsel-lang/h3#15c92089c6ce052b0ad4a674e322cf483080f7c7"
+root = "sha256:58ec4f421318afbed74bac79ecc203c318e3b6614565256cfd2f890a4f1a0389"
+source = "git:https://github.com/hirsel-lang/h3#1ba68bddde4d67493099dd7b11693d4846652357"
 edges = ["hirsel.ai/quic@1", "std@1"]
 
 [[package]]
@@ -48,8 +54,8 @@ edges = ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "
 [[package]]
 id = "hirsel.ai/quic@1"
 version = "1.0.0"
-root = "sha256:221216c7acc6a2cdc2396bad50bb2b204cfb3dae6f26614a32764fb934ce9c0f"
-source = "member:quic"
+root = "sha256:f1b60d02e9a3874f15867df797332a12624b96b4da204a1ce30ee51bddce1939"
+source = "git:https://github.com/hirsel-lang/quic#a5748c22884d8d3458ca756599f0e289aff046d4"
 edges = ["std@1"]
 
 [[package]]
