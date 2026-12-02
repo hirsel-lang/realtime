@@ -365,7 +365,11 @@ fn pooled_datagrams_stay_with_their_session() -> Result[(), ()] {
     let full = 0xffffffffffffffffu64
     // Equal full-width tags: dropping a's leaves b's.
     send_on(mut client, a, b"a1", full)
-    send_on(mut client, b, b"b1", full)
+    let data = quic.framed_from(quic.payload_whole(shared.new(b"b1")))
+    result.unwrap(result.unwrap(bound bytes 0 {
+        webtransport.send_datagram(mut client.wt, mut client.q, b, take data, quic.Priority(
+            urgency: 3, then_high: 0, order: 0, then: 0), full)
+    }))
     let removed = result.unwrap(bound bytes 0 {
         webtransport.drop_datagrams(client.wt, mut client.q, a, full)
     })

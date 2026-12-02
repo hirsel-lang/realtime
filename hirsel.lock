@@ -17,8 +17,8 @@ edges = ["std@1"]
 [[package]]
 id = "hirsel.ai/h3@1"
 version = "1.0.0"
-root = "sha256:a77f5aae90e986f90b7d32d04674342db13dd91877867f566f1915d4626e3c1a"
-source = "git:https://github.com/hirsel-lang/h3#08752550f123aaf6383bd16d16bb30f53287ee08"
+root = "sha256:9fc1395899a2a03c8c9b235ff79f25f012c246771c4c3ded98db6dc8080e640f"
+source = "git:https://github.com/hirsel-lang/h3#bb422e190d00daf6a7bb4fba435a61d09e9efdf6"
 edges = ["hirsel.ai/quic@1", "std@1"]
 
 [[package]]
@@ -48,7 +48,7 @@ edges = ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "
 [[package]]
 id = "hirsel.ai/quic@1"
 version = "1.0.0"
-root = "sha256:1931ea4e40c905668fc35df6b79056be02fc68bfe6133a28f632dc8a0d233e25"
+root = "sha256:b01dc2341ebc47d0b2e707d066198510f55f2e83f5441327ca8a85fd82c83fdd"
 source = "member:quic"
 edges = ["std@1"]
 

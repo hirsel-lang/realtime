@@ -273,11 +273,8 @@ pub fn send_datagram(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle,
         return Error(State)
     }
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
-    let quarter = sid / 4
-    let mut prefix: Bytes = list.with_capacity(h3.wire.varint_len(quarter))
-    h3.wire.write_varint(quarter, mut prefix)
     let mut framed = take data
-    if !quic.framed_prepend(mut framed, prefix) {
+    if !quic.framed_prepend_varint(mut framed, sid / 4) {
         return Error(State)
     }
     match quic.send_datagram(mut e, w.conns[i].handle, take framed, p, quic.DatagramTag(
@@ -290,7 +287,8 @@ pub fn send_datagram(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle,
 /// Drop session s's queued datagrams tagged `tag`, those in a polled but uncommitted
 /// suffix included, and return how many (QUIC-7). Another session's datagrams, whatever
 /// their tag, are not touched (WT-4).
-pub fn drop_datagrams(w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, tag: u64) -> u64 {
+pub fn drop_datagrams(w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, tag: u64) ->
+    u64 noalloc {
     let Ok((i, k)) = find(w, s) else {
         return 0
     }
