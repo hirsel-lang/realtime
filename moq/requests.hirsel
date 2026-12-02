@@ -976,6 +976,16 @@ pub fn accept[D](mut s: Session, mut io: LinkIo[D], id: RequestId, ok: Result[()
     }
 }
 
+/// Whether the peer accepted this local SUBSCRIBE and it is still active.
+pub fn subscription_accepted(s: Session, id: RequestId) -> bool {
+    let RequestId(n) = id
+    let Some(i) = req_by_id(s, n) else {
+        return false
+    }
+    let r = s.requests[i]
+    r.local && r.kind == ReqSubscribe && r.state == Active
+}
+
 pub fn subscribe[D](mut s: Session, mut io: LinkIo[D], now: u64, track: codec.TrackName,
     f: codec.Filter, priority: u8, token: Option[Bytes]) -> Result[RequestId, MoqError] {
     subscribe_with(mut s, mut io, now, track, f, priority, Ascending, 0, 0, token)

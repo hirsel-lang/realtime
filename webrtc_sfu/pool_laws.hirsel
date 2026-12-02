@@ -1055,8 +1055,22 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
         fail("M12: the higher generation did not reuse the track name")
     }
     list.clear(mut r.sub_events)
-    let _ = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock), clone(
-        tr_x), NoFilter, 10, None))
+    let fresh_sub = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock),
+        clone(tr_x), NoFilter, 10, None))
+    // As with the preceding request errors, let QUIC recover lost control packets.
+    // The media window starts once SUBSCRIBE_OK has installed the new track alias.
+    for _ in 0u64 .. 180 {
+        if moq.subscription_accepted(r.sub_sess, fresh_sub) {
+            break
+        }
+        m12_tick(mut r, false)
+    }
+    if !moq.subscription_accepted(r.sub_sess, fresh_sub) {
+        fail("M12: the publisher did not accept a new subscription for the fresh generation")
+    }
+    if moq.track_rx_bytes_past_header(r.sub_sess, clone(tr_x)) != x_bytes_at_fence {
+        fail("M12: the new subscription received object bytes before the fresh publisher sent any")
+    }
     for k in 0u64 .. 32 {
         if k >= 8 && k % 4 == 0 {
             m12_speak_x(mut r, true, 500)
