@@ -590,7 +590,8 @@ fn start(mut w: Endpoint, mut e: quic.Endpoint, i: u64, mut out: List[Event]) {
     list.push(mut pairs, (wt_wire.SETTINGS_WT_INITIAL_MAX_STREAMS_UNI, w.limits.streams_uni))
     list.push(mut pairs, (wt_wire.SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI, w.limits.streams_bidi))
     list.push(mut pairs, (wt_wire.SETTINGS_WT_INITIAL_MAX_DATA, w.limits.data))
-    let preludes = h3.control.local_preludes(header, 0, 0, !w.conns[i].client, pairs)
+    let enable_connect_protocol = !w.conns[i].client
+    let preludes = h3.control.local_preludes(header, 0, 0, enable_connect_protocol, pairs)
     for prelude in preludes {
         let id = match quic.open(mut e, c, false) {
             Ok(id) => id,

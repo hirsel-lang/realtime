@@ -22,8 +22,9 @@ fn moq_identity() -> quic.handshake.Identity {
     }
     list.push(mut scalar, 3)
     let mut point: Bytes = list.with_capacity(65)
-    let key = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar), "sign(p256)",
-        mut point))
+    let generated = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar),
+        "tls_serve sign(p256)", mut point))
+    let key = result.unwrap(secret.narrow(generated, "tls_serve"))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, moq_cert())
     Identity(chain: take chain, key: take key, alg: P256)
@@ -90,7 +91,7 @@ fn web_session(mut io: moq.LinkIo[moq.MixedDriver], s: webtransport.SessionHandl
 fn native_server(seed: u64, limits: moq.Limits) -> Peer {
     let t = moq.transport_config(limits)
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(moq_identity()), transport: take t))
     let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), take profiles))
     Peer(io: moq.mixed_driver(take q, None, 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())
@@ -106,7 +107,7 @@ fn wt_server(seed: u64) -> Peer {
     let wt = wt_endpoint()
     let t = webtransport.transport(wt)
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(moq_identity()), transport: take t))
     let q = result.unwrap(quic.endpoint(provide.random(seed), moq_endpoint_config(), take profiles))
     Peer(io: moq.mixed_driver(take q, Some(take wt), 32), sess: None, pooled: None,
         pooled_events: list.new(), events: list.new(), raw: list.new(), wt_events: list.new())

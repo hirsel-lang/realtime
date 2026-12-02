@@ -147,8 +147,9 @@ fn dup(d: units.Doors) -> units.Doors {
 // A unit's self-signed certificate (RFC 8827 section 6.5: WebRTC pins it by its
 // fingerprint in the answer, so it names no host).
 fn unit_identity(r: Random, clock: Clock) -> Result[dtls.Identity, ServeError] {
-    let (take key, take der) = unit_certificate(r, clock)?
-    Ok(dtls.identity(take key, take der, r) ?=> |_| Identity)
+    let (key, take der) = unit_certificate(r, clock)?
+    let dtls_key = secret.narrow(key, "sign(p256)") ?=> |_| Identity
+    Ok(dtls.identity(take dtls_key, take der, r) ?=> |_| Identity)
 }
 
 /// A unit's key and self-signed certificate. Every unit, of this service and of any
@@ -158,7 +159,7 @@ fn unit_identity(r: Random, clock: Clock) -> Result[dtls.Identity, ServeError] {
 /// `SEC_ERROR_REUSED_ISSUER_AND_SERIAL` on its second call to another unit).
 pub fn unit_certificate(r: Random, clock: Clock) -> Result[(Secret, Bytes), ServeError] {
     let mut point: Bytes = list.with_capacity(65)
-    let key = secret.sign_key(P256, r, "sign(p256)", mut point) ?=> |_| Identity
+    let key = secret.sign_key(P256, r, "tls_serve sign(p256)", mut point) ?=> |_| Identity
     let now: i64 = int.narrow(host.wall_ms(clock) / 1000)
     let Some(start) = std.time.from_unix(now - 86400, 0) else {
         return Error(Identity)

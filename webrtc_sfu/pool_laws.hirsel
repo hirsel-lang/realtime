@@ -342,8 +342,9 @@ fn m12_identity() -> quic.handshake.Identity {
     }
     list.push(mut scalar, 3)
     let mut point: Bytes = list.with_capacity(65)
-    let key = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar), "sign(p256)",
-        mut point))
+    let generated = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar),
+        "tls_serve sign(p256)", mut point))
+    let key = result.unwrap(secret.narrow(generated, "tls_serve"))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, m12_cert())
     Identity(chain: take chain, key: take key, alg: P256)
@@ -684,14 +685,14 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(2)
     let (take server_w, take client_w) = if web {
         let server = m12_web_endpoint()
-        list.push(mut profiles, quic.ListenerProfile(identity: m12_identity(),
+        list.push(mut profiles, quic.ListenerProfile(identity: Some(m12_identity()),
             transport: webtransport.transport(server)))
         let client = m12_web_endpoint()
         (Some(take server), Some(take client))
     } else {
         (None, None)
     }
-    list.push(mut profiles, quic.ListenerProfile(identity: m12_identity(),
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(m12_identity()),
         transport: moq.transport_config(mlim)))
     let b_quic = result.unwrap(quic.endpoint(provide.random(8803), m12_ep_cfg(), take profiles))
     let br = result.unwrap(bridge.bridge(clock, b_cfg, take b_quic, take server_w, 1200, mlim, 4,

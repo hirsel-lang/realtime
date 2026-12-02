@@ -151,14 +151,15 @@ fn bind(take l: BridgeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueue
                 memory_bytes: transport_bytes)
             let wt = webtransport.endpoint(take admission, take web_limits,
                 webtransport.default_settings(), grant) ?=> |e| WebTransport(e)
-            list.push(mut profiles, quic.ListenerProfile(identity: Identity(chain: clone(chain),
-                key: secret.share(signing_key), alg: alg), transport: webtransport.transport(wt)))
+            list.push(mut profiles, quic.ListenerProfile(identity: Some(Identity(chain: clone(
+                chain), key: secret.share(signing_key), alg: alg)),
+                transport: webtransport.transport(wt)))
             Some(take wt)
         },
         None => None,
     }
-    list.push(mut profiles, quic.ListenerProfile(identity: Identity(chain: take chain,
-        key: take signing_key, alg: alg), transport: moq.transport_config(limits)))
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(Identity(chain: take chain,
+        key: take signing_key, alg: alg)), transport: moq.transport_config(limits)))
     let mtu = ep.max_mtu
     let server = quic.endpoint(r, take ep, take profiles) ?=> |e| Quic(e)
     let (take socket, local) = host.udp_bind(n, at, options) ?=> |e| Bind(e)

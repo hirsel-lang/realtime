@@ -147,7 +147,7 @@ fn relay_transport_config(lim: moq.Limits) -> quic.TransportConfig {
 fn new_relay_rig(seed: u64, lim: moq.Limits, rlim: moq.RelayLimits, max_conns: u32) -> RelayRig {
     let t = relay_transport_config(lim)
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: moq_identity(), transport: take t))
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(moq_identity()), transport: take t))
     let q = result.unwrap(quic.endpoint(provide.random(seed), relay_endpoint_config(max_conns),
         take profiles))
     RelayRig(io: moq.mixed_driver(take q, None, int.widen(max_conns)), r: moq.relay(rlim),

@@ -21,10 +21,10 @@ pkg_v1.Package(
         ("h3", Published(
             package: "hirsel.ai/h3",
             major: 1,
-            root: "sha256:9fc1395899a2a03c8c9b235ff79f25f012c246771c4c3ded98db6dc8080e640f",
+            root: "sha256:68e0e187fe9edd24d05ea9a1f47072bdc4f403c57fee6a2f9a195ad491bb81e4",
             locator: Git(
                 url: "https://github.com/hirsel-lang/h3",
-                rev: "bb422e190d00daf6a7bb4fba435a61d09e9efdf6",
+                rev: "15c92089c6ce052b0ad4a674e322cf483080f7c7",
                 reference: None,
                 dir: None,
             ),

@@ -265,7 +265,7 @@ pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
     let flat_pins = flatten_peer_pins(bindings)
     let transport = cascade_transport(limits, Some(take flat_pins))
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: take identity,
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(take identity),
         transport: take transport))
     let ep = quic.endpoint(r, take cfg, take profiles) ?=> |e| Quic(e)
     let send = LinkSendBatch(wire: list.with_capacity(batch * mtu), tx: list.with_capacity(batch),
