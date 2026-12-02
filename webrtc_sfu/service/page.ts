@@ -242,9 +242,9 @@ async function start(o: Start) {
     config.iceTransportPolicy = 'relay';
   }
   // Firefox offers loopback and private host candidates only to a page that is capturing
-  // (with media.navigator.permission.fake), so a page that publishes nothing still opens
-  // the fake microphone and holds it while the call lasts.
-  if (!o.audio && !o.video) held = await navigator.mediaDevices.getUserMedia({audio: true}).catch(() => undefined);
+  // (with media.navigator.permission.fake). The generated tone is not a capture device,
+  // so audio-only publishers and receive-only pages also keep a fake microphone open.
+  if (!o.video) held = await navigator.mediaDevices.getUserMedia({audio: true}).catch(() => undefined);
   pc = new RTCPeerConnection(config);
   pc.oniceconnectionstatechange = async () => {
     note(`ice ${pc!.iceConnectionState}`);
