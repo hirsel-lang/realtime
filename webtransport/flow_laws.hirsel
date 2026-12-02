@@ -328,13 +328,13 @@ fn capsule_gen() -> std.prop.Gen[Bytes] {
         let mut caps: Bytes = list.new()
         for _ in 0u64 .. 1 + std.prop.below(mut src, 3) {
             let kind: u64 = match std.prop.below(mut src, 9) {
-                0 => h3_wire.CAPSULE_WT_CLOSE_SESSION,
-                1 => h3_wire.CAPSULE_WT_DRAIN_SESSION,
-                2 => h3_wire.CAPSULE_WT_MAX_DATA,
-                3 => h3_wire.CAPSULE_WT_MAX_STREAMS_BIDI,
-                4 => h3_wire.CAPSULE_WT_MAX_STREAMS_UNI,
-                5 => h3_wire.CAPSULE_WT_DATA_BLOCKED,
-                6 => h3_wire.CAPSULE_DATAGRAM,
+                0 => wt_wire.CAPSULE_WT_CLOSE_SESSION,
+                1 => wt_wire.CAPSULE_WT_DRAIN_SESSION,
+                2 => wt_wire.CAPSULE_WT_MAX_DATA,
+                3 => wt_wire.CAPSULE_WT_MAX_STREAMS_BIDI,
+                4 => wt_wire.CAPSULE_WT_MAX_STREAMS_UNI,
+                5 => wt_wire.CAPSULE_WT_DATA_BLOCKED,
+                6 => wt_wire.CAPSULE_DATAGRAM,
                 7 => 0x3fffffffffffffffu64,
                 _ => std.prop.below(mut src, 64),
             }
@@ -347,11 +347,11 @@ fn capsule_gen() -> std.prop.Gen[Bytes] {
                 3 => 1028u64,
                 _ => n,
             }
-            h3_wire.write_head(kind, len, mut caps)
+            h3.wire.write_head(kind, len, mut caps)
             list.append(mut caps, value)
         }
         let mut frame: Bytes = list.new()
-        h3_wire.write_head(h3_wire.FRAME_DATA, list.len(caps), mut frame)
+        h3.wire.write_head(h3.wire.FRAME_DATA, list.len(caps), mut frame)
         list.append(mut frame, caps)
         take frame
     }, fn(b: Bytes, mut out: String) {

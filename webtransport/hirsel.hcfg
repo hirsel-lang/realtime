@@ -4,10 +4,7 @@ pkg_v1.Package(
     min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [
-        ("h3_wire.hirsel", "h3_wire"),
-        ("field_coding.hirsel", "field_coding"),
-        ("qpack_tables.hirsel", "qpack"),
-        ("qpack.hirsel", "qpack"),
+        ("wt_wire.hirsel", "wt_wire"),
         ("endpoint.hirsel", "webtransport"),
         ("limit_settings.hirsel", "limit_settings"),
         ("control.hirsel", "webtransport"),
@@ -21,6 +18,18 @@ pkg_v1.Package(
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("quic", Path(package: "hirsel.ai/quic", major: 1, path: "../quic", authority: [Net, Clock, Random, Secret])),
+        ("h3", Published(
+            package: "hirsel.ai/h3",
+            major: 1,
+            root: "sha256:a77f5aae90e986f90b7d32d04674342db13dd91877867f566f1915d4626e3c1a",
+            locator: Git(
+                url: "https://github.com/hirsel-lang/h3",
+                rev: "08752550f123aaf6383bd16d16bb30f53287ee08",
+                reference: None,
+                dir: None,
+            ),
+            authority: [Net, Clock, Random, Secret],
+        )),
     ],
     tests: Some(Tests(
         sources: [

@@ -56,13 +56,13 @@ pub fn open(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, bidi: bool)
     }
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
     let kind = if bidi {
-        h3_wire.SIGNAL_WT_BIDI
+        wt_wire.SIGNAL_WT_BIDI
     } else {
-        h3_wire.STREAM_WT
+        wt_wire.STREAM_WT
     }
     let mut header: Bytes = list.with_capacity(16)
-    h3_wire.write_varint(kind, mut header)
-    h3_wire.write_varint(sid, mut header)
+    h3.wire.write_varint(kind, mut header)
+    h3.wire.write_varint(sid, mut header)
     let size = list.len(header)
     let _ = add_stream(mut w.conns[i], k, owned_stream(id, size, 0, bidi, true))
     if flow(w, i) {
@@ -208,7 +208,7 @@ pub fn reset_at(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream:
     if queued(w.conns[i], stream) {
         return Error(Blocked)
     }
-    if reliable > h3_wire.MAX_VARINT - header {
+    if reliable > h3.wire.MAX_VARINT - header {
         return Error(Quic(StreamState))
     }
     let mut prefix = header + reliable
@@ -219,7 +219,7 @@ pub fn reset_at(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream:
             }
         }
     }
-    match quic.reset(mut e, c, stream, h3_wire.application_code(code), prefix) {
+    match quic.reset(mut e, c, stream, wt_wire.application_code(code), prefix) {
         Ok(()) => {
             let mut later = replace(mut w.backlog, list.new())
             refund_reset(mut w, e, i, k, stream, mut later)
@@ -251,7 +251,7 @@ pub fn stop(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, stream: qui
     if !w.conns[i].sessions[k].streams[j].recv || w.conns[i].sessions[k].streams[j].discarded {
         return Error(State)
     }
-    match quic.stop(mut e, w.conns[i].handle, stream, h3_wire.application_code(code)) {
+    match quic.stop(mut e, w.conns[i].handle, stream, wt_wire.application_code(code)) {
         Ok(()) => {
             // STOP_SENDING does not settle the peer's final size.
             w.conns[i].sessions[k].streams[j].discarded = true
@@ -274,8 +274,8 @@ pub fn send_datagram(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle,
     }
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
     let quarter = sid / 4
-    let mut prefix: Bytes = list.with_capacity(h3_wire.varint_len(quarter))
-    h3_wire.write_varint(quarter, mut prefix)
+    let mut prefix: Bytes = list.with_capacity(h3.wire.varint_len(quarter))
+    h3.wire.write_varint(quarter, mut prefix)
     let mut framed = take data
     if !quic.framed_prepend(mut framed, prefix) {
         return Error(State)

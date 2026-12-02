@@ -202,8 +202,8 @@ fn raw_streams(mut side: Side, c: quic.ConnectionHandle, control: Bytes, fin: bo
 
 /// The CONNECT of RFC 9220 §3 and draft-17 §3.2, with the fields a row changes.
 fn connect_fields(protocol: Bytes, authority: Option[Bytes], origin: Option[Bytes]) -> List[
-    qpack.Field] {
-    let mut f: List[qpack.Field] = list.new()
+    h3.qpack.Field] {
+    let mut f: List[h3.qpack.Field] = list.new()
     list.push(mut f, field(b":method", b"CONNECT"))
     list.push(mut f, field(b":protocol", protocol))
     list.push(mut f, field(b":scheme", b"https"))
@@ -218,7 +218,7 @@ fn connect_fields(protocol: Bytes, authority: Option[Bytes], origin: Option[Byte
 }
 
 /// A request on a new bidirectional stream: one HEADERS frame (RFC 9114 §4.1).
-fn send_request(mut side: Side, c: quic.ConnectionHandle, fields: List[qpack.Field]) ->
+fn send_request(mut side: Side, c: quic.ConnectionHandle, fields: List[h3.qpack.Field]) ->
     quic.StreamId {
     let id = result.unwrap(quic.open(mut side.q, c, true))
     write_headers(mut side, c, id, fields)
@@ -226,11 +226,11 @@ fn send_request(mut side: Side, c: quic.ConnectionHandle, fields: List[qpack.Fie
 }
 
 fn write_headers(mut side: Side, c: quic.ConnectionHandle, id: quic.StreamId, fields: List[
-    qpack.Field]) {
+    h3.qpack.Field]) {
     let mut section: Bytes = list.new()
-    qpack.encode_section(fields, mut section)
+    h3.qpack.encode_section(fields, mut section)
     let mut frame: Bytes = list.new()
-    h3_wire.write_head(h3_wire.FRAME_HEADERS, list.len(section), mut frame)
+    h3.wire.write_head(h3.wire.FRAME_HEADERS, list.len(section), mut frame)
     list.append(mut frame, section)
     write_all(mut side, c, id, frame, false)
 }
@@ -239,14 +239,14 @@ fn write_headers(mut side: Side, c: quic.ConnectionHandle, id: quic.StreamId, fi
 fn status_of(mut side: Side, c: quic.ConnectionHandle, id: quic.StreamId) -> u64 {
     let mut buf: Bytes = list.with_capacity(4096)
     let _ = quic.read(mut side.q, c, id, mut buf)
-    let Some(h) = h3_wire.read_head(buf, 0, list.len(buf)) else {
+    let Some(h) = h3.wire.read_head(buf, 0, list.len(buf)) else {
         return 0
     }
-    if h.kind != h3_wire.FRAME_HEADERS || list.len(buf) < h.head + h.len {
+    if h.kind != h3.wire.FRAME_HEADERS || list.len(buf) < h.head + h.len {
         return 0
     }
-    let mut fields: List[qpack.Field] = list.new()
-    result.unwrap(qpack.decode_section(buf, h.head, h.head + h.len, 4096, mut fields))
+    let mut fields: List[h3.qpack.Field] = list.new()
+    result.unwrap(h3.qpack.decode_section(buf, h.head, h.head + h.len, 4096, mut fields))
     for f in fields {
         if f.name == b":status" {
             let mut n = 0u64
@@ -303,7 +303,7 @@ fn expect(got: u64, want: u64, take what: String) {
 
 /// A raw client sends one request after its SETTINGS; returns the status answered, or the
 /// stream reset code with bit 32 set.
-fn raw_row(take l: Profile, control: Bytes, fields: List[qpack.Field]) -> (u64, u64) {
+fn raw_row(take l: Profile, control: Bytes, fields: List[h3.qpack.Field]) -> (u64, u64) {
     let mut server = server_side(clone(l), true)
     let mut client = client_side(clone(l), false)
     let c = raw_client(mut client, mut server)
@@ -316,8 +316,8 @@ fn raw_row(take l: Profile, control: Bytes, fields: List[qpack.Field]) -> (u64, 
 }
 
 /// Every request below is refused before the application sees it.
-fn refused_row(take l: Profile, control: Bytes, fields: List[qpack.Field], status: u64, reset: u64,
-    take what: String) {
+fn refused_row(take l: Profile, control: Bytes, fields: List[h3.qpack.Field], status: u64,
+    reset: u64, take what: String) {
     let (got_status, rest) = raw_row(take l, control, fields)
     expect(got_status, status, clone(what))
     expect(rest, reset, take what)
@@ -429,10 +429,10 @@ fn explicit_endpoint_settings(control: Bytes) {
     let c = raw_client(mut client, mut server)
     let _ = raw_streams(mut client, c, control, false)
     let mut section: Bytes = list.new()
-    qpack.encode_section(connect_fields(b"webtransport-h3", Some(b"server"), Some(
+    h3.qpack.encode_section(connect_fields(b"webtransport-h3", Some(b"server"), Some(
         b"https://good.example")), mut section)
     let mut prefix: Bytes = list.new()
-    h3_wire.write_head(h3_wire.FRAME_HEADERS, list.len(section), mut prefix)
+    h3.wire.write_head(h3.wire.FRAME_HEADERS, list.len(section), mut prefix)
     let first = result.unwrap(quic.open(mut client.q, c, true))
     write_all(mut client, c, first, prefix, false)
     settle(mut client, mut server, 2)
@@ -458,6 +458,64 @@ fn settings_document(trust: bool, fields: List[String], skip: Option[u64]) -> By
     }
     string.push(mut input, ")")
     string.into_bytes(take input)
+}
+
+fn malformed_connect_response(case: u64) {
+    let l = limits(1024, 4, false)
+    let mut server = server_side(clone(l), false)
+    let mut client = client_side(clone(l), true)
+    let mut offer: List[String] = list.new()
+    list.push(mut offer, "chat")
+    let s = result.unwrap(webtransport.connect(mut client.wt, mut client.q, 0, SERVER_ADDR,
+        "https://server/chat", pins(), take offer))
+    let webtransport.SessionHandle(id: id, ..) = s
+    settle(mut client, mut server, 1)
+    let c = connected(server.raw)
+    let _ = raw_streams(mut server, c, hex_text(SERVER_CONTROL), false)
+    settle(mut client, mut server, 2)
+    let mut fields: List[h3.qpack.Field] = list.new()
+    list.push(mut fields, field(b":status", b"200"))
+    if case == 0 {
+        list.push(mut fields, field(b":status", b"200"))
+    } else if case == 1 {
+        list.push(mut fields, field(b"Upper", b"x"))
+    } else if case == 2 {
+        list.push(mut fields, field(b"connection", b"keep-alive"))
+    } else if case == 3 {
+        list.clear(mut fields)
+        list.push(mut fields, field(b"x", b"1"))
+        list.push(mut fields, field(b":status", b"200"))
+    } else {
+        list.push(mut fields, field(b"wt-protocol", b"chat"))
+    }
+    write_headers(mut server, c, id, fields)
+    settle(mut client, mut server, 3)
+    expect(reset_code(server.raw, id), 0x10e, "malformed fields reset CONNECT")
+    expect(closed_code(server.raw), 0, "the malformed response leaves HTTP/3 open")
+    assert(!ready_session(client.app, s))
+}
+
+/// RFC 9114 §4.3.2 requires exactly one :status pseudo-header.
+@test
+fn duplicate_status_resets_connect() -> Result[(), ()] {
+    malformed_connect_response(0)
+    Ok(())
+}
+
+/// RFC 9114 §§4.2–4.3 restrict field names, connection fields and pseudo-header order.
+@test
+fn invalid_response_fields_reset_connect() -> Result[(), ()] {
+    for case in 1u64 .. 4 {
+        malformed_connect_response(case)
+    }
+    Ok(())
+}
+
+/// A present WT-Protocol must parse as a Structured Fields String.
+@test
+fn malformed_protocol_resets_connect() -> Result[(), ()] {
+    malformed_connect_response(4)
+    Ok(())
 }
 
 /// bug: a CONNECT the package must refuse reaches the application, or a refusal carries the
@@ -559,7 +617,7 @@ fn refusals() -> Result[(), ()] {
         }
     }
     // RFC 9651 Item parsing and draft-17 §3.3's client membership check.
-    for selected in[b"\"outside\"", b"\"chat\";hint=\"x,y\"", b"chat"] {
+    for selected in[b"\"outside\"", b"\"chat\";hint=\"x,y\""] {
         let l = limits(1024, 4, false)
         let mut server = server_side(clone(l), false)
         let mut client = client_side(clone(l), true)
@@ -572,7 +630,7 @@ fn refusals() -> Result[(), ()] {
         let c = connected(server.raw)
         let _ = raw_streams(mut server, c, hex_text(SERVER_CONTROL), false)
         settle(mut client, mut server, 2)
-        let mut fields: List[qpack.Field] = list.new()
+        let mut fields: List[h3.qpack.Field] = list.new()
         list.push(mut fields, field(b":status", b"200"))
         list.push(mut fields, field(b"wt-protocol", selected))
         write_headers(mut server, c, id, fields)
@@ -591,11 +649,7 @@ fn refusals() -> Result[(), ()] {
                 fail("an unoffered choice must close its session without Ready")
             }
         } else {
-            let expected: Option[String] = if selected == b"chat" {
-                None
-            } else {
-                Some("chat")
-            }
+            let expected: Option[String] = Some("chat")
             let mut ready = false
             for event in client.app {
                 if let Ready(s: got, protocol: p) = event {
@@ -662,7 +716,7 @@ fn refusals() -> Result[(), ()] {
         b"webtransport-h3", Some(b"server"), good), 0, 0x10e, "a client without H3_DATAGRAM")
     // RFC 9114 §4.1: a well-formed request that is not WebTransport is answered 404.
     {
-        let mut f: List[qpack.Field] = list.new()
+        let mut f: List[h3.qpack.Field] = list.new()
         list.push(mut f, field(b":method", b"GET"))
         list.push(mut f, field(b":scheme", b"https"))
         list.push(mut f, field(b":authority", b"server"))

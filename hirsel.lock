@@ -15,6 +15,13 @@ source = "via:runner@1"
 edges = ["std@1"]
 
 [[package]]
+id = "hirsel.ai/h3@1"
+version = "1.0.0"
+root = "sha256:a77f5aae90e986f90b7d32d04674342db13dd91877867f566f1915d4626e3c1a"
+source = "git:https://github.com/hirsel-lang/h3#08752550f123aaf6383bd16d16bb30f53287ee08"
+edges = ["hirsel.ai/quic@1", "std@1"]
+
+[[package]]
 id = "hirsel.ai/media_bits@1"
 version = "1.0.0"
 source = "member:media_bits"
@@ -41,6 +48,7 @@ edges = ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "
 [[package]]
 id = "hirsel.ai/quic@1"
 version = "1.0.0"
+root = "sha256:1931ea4e40c905668fc35df6b79056be02fc68bfe6133a28f632dc8a0d233e25"
 source = "member:quic"
 edges = ["std@1"]
 
@@ -96,7 +104,7 @@ edges = ["hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "sto
 id = "hirsel.ai/webtransport@1"
 version = "1.0.0"
 source = "member:webtransport"
-edges = ["hirsel.ai/quic@1", "std@1"]
+edges = ["hirsel.ai/h3@1", "hirsel.ai/quic@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/webtransport_browser_echo@1"

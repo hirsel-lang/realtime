@@ -80,7 +80,7 @@ fn web_close(mut w: webtransport.Endpoint, mut q: quic.Endpoint, s: webtransport
 fn web_max_datagram(q: quic.Endpoint, s: webtransport.SessionHandle) -> u64 {
     let webtransport.SessionHandle(conn: c, id: id) = s
     let quic.StreamId(n) = id
-    int.saturating_sub(quic.max_datagram_payload(q, c), webtransport.h3_wire.varint_len(n / 4))
+    int.saturating_sub(quic.max_datagram_payload(q, c), quic.codec.varint_len(n / 4))
 }
 
 fn web_link_event(q: quic.Endpoint, ev: webtransport.Event) -> Option[(webtransport.SessionHandle,

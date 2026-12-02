@@ -7,80 +7,51 @@ type Step = Go | Done
 /// The longest WT_CLOSE_SESSION reason (draft-17 §6).
 const REASON_MAX: u64 = 1024
 
-/// Read a live session's CONNECT stream as far as quic holds it.
+/// A live session reads DATA as capsules. Unknown frame types are skipped by HTTP/3.
 fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) {
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
     loop {
-        let ended = match read_more(mut e, c, id, mut w.conns[i].sessions[k].buf) {
-            Ok(f) => f,
-            Error(_) => true,
+        match h3.stream.next(mut w.conns[i].sessions[k].reader, mut e, c, id, request_bound(
+            w.limits), 256, Some(wt_wire.SIGNAL_WT_BIDI)) {
+            Ok(Pending) => return,
+            Ok(Finished) => {
+                remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
+                return
+            },
+            Ok(Headers(_)) => (),
+            Ok(Data(length)) => {
+                if length > 0 {
+                    let mut caps = replace(mut w.conns[i].sessions[k].caps, list.new())
+                    let got = h3.stream.read_data(mut w.conns[i].sessions[k].reader, mut e, c, id,
+                        mut caps)
+                    w.conns[i].sessions[k].caps = take caps
+                    match got {
+                        Ok(0) => return,
+                        Ok(_) => (),
+                        Error(StreamFault(_)) => {
+                            remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
+                            return
+                        },
+                        Error(ConnectionFault(code)) => {
+                            fail_conn(mut w, mut e, i, code, mut out)
+                            return
+                        },
+                    }
+                    if let Done = capsules(mut w, mut e, i, k, mut out) {
+                        return
+                    }
+                }
+            },
+            Error(StreamFault(_)) => {
+                message_error(mut w, mut e, i, k, mut out)
+                return
+            },
+            Error(ConnectionFault(code)) => {
+                fail_conn(mut w, mut e, i, code, mut out)
+                return
+            },
         }
-        let full = list.len(w.conns[i].sessions[k].buf) == list.capacity(w.conns[i].sessions[k].buf)
-        if let Done = live_frames(mut w, mut e, i, k, mut out) {
-            return
-        }
-        if ended {
-            // draft-17 §6: a CONNECT stream that ends without WT_CLOSE_SESSION closes the
-            // session with code 0 and no reason.
-            remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
-            return
-        }
-        if !full {
-            return
-        }
-    }
-}
-
-/// Consume the whole frames in the session's buf.
-fn live_frames(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) ->
-    Step {
-    loop {
-        let avail = list.len(w.conns[i].sessions[k].buf)
-        if w.conns[i].sessions[k].data_left > 0 {
-            let room = list.capacity(w.conns[i].sessions[k].caps) - list.len(
-                w.conns[i].sessions[k].caps)
-            let n = order.min(order.min(w.conns[i].sessions[k].data_left, avail), room)
-            if n == 0 {
-                return Go
-            }
-            let mut chunk: Bytes = list.with_capacity(n)
-            list.append(mut chunk, list.slice(w.conns[i].sessions[k].buf, 0, n))
-            list.append(mut w.conns[i].sessions[k].caps, chunk)
-            list.drop_prefix(mut w.conns[i].sessions[k].buf, n)
-            w.conns[i].sessions[k].data_left -= n
-            if let Done = capsules(mut w, mut e, i, k, mut out) {
-                return Done
-            }
-            continue
-        }
-        if w.conns[i].sessions[k].skip > 0 {
-            let n = order.min(w.conns[i].sessions[k].skip, avail)
-            if n == 0 {
-                return Go
-            }
-            list.drop_prefix(mut w.conns[i].sessions[k].buf, n)
-            w.conns[i].sessions[k].skip -= n
-            continue
-        }
-        let Some(h) = h3_wire.read_head(w.conns[i].sessions[k].buf, 0, avail) else {
-            return Go
-        }
-        list.drop_prefix(mut w.conns[i].sessions[k].buf, h.head)
-        if h.kind == h3_wire.FRAME_DATA {
-            w.conns[i].sessions[k].data_left = h.len
-            continue
-        }
-        let unexpected = h.kind == h3_wire.FRAME_SETTINGS || h.kind == h3_wire.FRAME_GOAWAY ||
-            h.kind == h3_wire.FRAME_MAX_PUSH_ID || h.kind == h3_wire.FRAME_CANCEL_PUSH || h.kind ==
-            h3_wire.FRAME_PUSH_PROMISE || h.kind == h3_wire.SIGNAL_WT_BIDI ||
-            h3_wire.reserved_frame(h.kind)
-        if unexpected {
-            fail_conn(mut w, mut e, i, h3_wire.H3_FRAME_UNEXPECTED, mut out)
-            return Done
-        }
-        // Trailers and unknown frames carry nothing for the session (RFC 9114 §4.1, §9).
-        w.conns[i].sessions[k].skip = h.len
     }
 }
 
@@ -98,13 +69,13 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
             continue
         }
         let mut at = 0u64
-        let Some(kind) = h3_wire.read_varint(w.conns[i].sessions[k].caps, mut at, avail) else {
+        let Some(kind) = h3.wire.read_varint(w.conns[i].sessions[k].caps, mut at, avail) else {
             return Go
         }
-        let Some(len) = h3_wire.read_varint(w.conns[i].sessions[k].caps, mut at, avail) else {
+        let Some(len) = h3.wire.read_varint(w.conns[i].sessions[k].caps, mut at, avail) else {
             return Go
         }
-        if kind == h3_wire.CAPSULE_WT_CLOSE_SESSION {
+        if kind == wt_wire.CAPSULE_WT_CLOSE_SESSION {
             if len < 4 || len > 4 + REASON_MAX {
                 message_error(mut w, mut e, i, k, mut out)
                 return Done
@@ -128,8 +99,8 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
             remote_close(mut w, mut e, i, k, code, take reason, mut out)
             return Done
         }
-        if w.conns[i].sessions[k].draft == Draft17 && (kind == h3_wire.CAPSULE_WT_MAX_STREAM_DATA ||
-            kind == h3_wire.CAPSULE_WT_STREAM_DATA_BLOCKED) {
+        if w.conns[i].sessions[k].draft == Draft17 && (kind == wt_wire.CAPSULE_WT_MAX_STREAM_DATA ||
+            kind == wt_wire.CAPSULE_WT_STREAM_DATA_BLOCKED) {
             flow_error(mut w, mut e, i, k, mut out)
             return Done
         }
@@ -142,7 +113,7 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
                 return Go
             }
             let mut end = at
-            let value = h3_wire.read_varint(w.conns[i].sessions[k].caps, mut end, at + len)
+            let value = h3.wire.read_varint(w.conns[i].sessions[k].caps, mut end, at + len)
             if let Some(n) = value {
                 if end == at + len && apply_credit(mut w, i, k, kind, n, mut out) {
                     list.drop_prefix(mut w.conns[i].sessions[k].caps, end)
@@ -152,7 +123,7 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
             flow_error(mut w, mut e, i, k, mut out)
             return Done
         }
-        if kind == h3_wire.CAPSULE_WT_DRAIN_SESSION && !w.conns[i].sessions[k].drained {
+        if kind == wt_wire.CAPSULE_WT_DRAIN_SESSION && !w.conns[i].sessions[k].drained {
             w.conns[i].sessions[k].drained = true
             list.push(mut out, Draining(handle_of(w, i, k)))
         }
@@ -164,7 +135,7 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
 /// draft-17 §6: a WT_CLOSE_SESSION reason past 1,024 bytes or not UTF-8 resets the CONNECT
 /// stream with H3_MESSAGE_ERROR, which ends the session.
 fn message_error(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) {
-    refuse_stream(mut e, w.conns[i].handle, w.conns[i].sessions[k].id, h3_wire.H3_MESSAGE_ERROR)
+    h3.stream.refuse(mut e, w.conns[i].handle, w.conns[i].sessions[k].id, h3.wire.H3_MESSAGE_ERROR)
     end_session(mut w, mut e, i, k, true, 0, list.new(), mut out)
 }
 
@@ -174,18 +145,18 @@ fn remote_close(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, code: u32
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
     send(mut w, mut e, i, id, list.new(), true)
-    let _ = quic.stop(mut e, c, id, h3_wire.WT_SESSION_GONE)
+    let _ = quic.stop(mut e, c, id, wt_wire.WT_SESSION_GONE)
     end_session(mut w, mut e, i, k, true, code, take reason, mut out)
 }
 
 /// One capsule in one DATA frame.
 fn capsule_frame(kind: u64, value: Bytes) -> Bytes {
     let len = list.len(value)
-    let size = h3_wire.varint_len(kind) + h3_wire.varint_len(len) + len
+    let size = h3.wire.varint_len(kind) + h3.wire.varint_len(len) + len
     let mut frame: Bytes = list.with_capacity(size + 16)
-    h3_wire.write_head(h3_wire.FRAME_DATA, size, mut frame)
-    h3_wire.write_varint(kind, mut frame)
-    h3_wire.write_varint(len, mut frame)
+    h3.wire.write_head(h3.wire.FRAME_DATA, size, mut frame)
+    h3.wire.write_varint(kind, mut frame)
+    h3.wire.write_varint(len, mut frame)
     list.append(mut frame, value)
     take frame
 }
@@ -231,17 +202,17 @@ pub fn close(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, code: u32,
                 list.push(mut value, b)
             }
             list.append(mut value, list.slice(reason, 0, cut))
-            let frame = capsule_frame(h3_wire.CAPSULE_WT_CLOSE_SESSION, value)
+            let frame = capsule_frame(wt_wire.CAPSULE_WT_CLOSE_SESSION, value)
             send(mut w, mut e, i, id, take frame, true)
-            let _ = quic.stop(mut e, c, id, h3_wire.WT_SESSION_GONE)
+            let _ = quic.stop(mut e, c, id, wt_wire.WT_SESSION_GONE)
         }
     } else if stage == 2 {
-        refuse_stream(mut e, c, id, h3_wire.H3_REQUEST_CANCELLED)
+        h3.stream.refuse(mut e, c, id, h3.wire.H3_REQUEST_CANCELLED)
     }
     end_session(mut w, mut e, i, k, false, 0, list.new(), mut ignored)
     if stage == 1 {
         // Stream 0 was promised to the caller but never opened.
-        quic.close(mut e, c, h3_wire.H3_NO_ERROR, list.new())
+        quic.close(mut e, c, h3.wire.H3_NO_ERROR, list.new())
         drop_conn(mut w, i, false, mut ignored)
     }
 }
@@ -260,7 +231,7 @@ pub fn drain(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle) {
         _ => false,
     }
     if live {
-        let frame = capsule_frame(h3_wire.CAPSULE_WT_DRAIN_SESSION, b"")
+        let frame = capsule_frame(wt_wire.CAPSULE_WT_DRAIN_SESSION, b"")
         send(mut w, mut e, i, id, take frame, false)
     }
 }

@@ -2,43 +2,8 @@
 // exactly, never past, so the bytes after a WT stream's header stay in quic for the
 // application. A WT stream or datagram whose session is not live yet is buffered by its
 // header alone, within Limits.buffered and buffered_datagrams (draft-17 §4.6).
-/// A varint read from a stream: whole, not yet whole, or never (the stream ended).
-type Pull = Got(u64) | More | Ended
-
 /// Where a session id leads: a live session, one still being set up, or none.
 type Place = At(u64) | Wait | Gone
-
-/// Read one varint onto buf, one byte at a time until its first byte gives its length.
-fn pull_varint(mut e: quic.Endpoint, c: quic.ConnectionHandle, id: quic.StreamId, mut buf: Bytes) ->
-    Pull {
-    loop {
-        let have = list.len(buf)
-        let need = if have == 0 {
-            1u64
-        } else {
-            quic.codec.varint_wire_len(buf[0])
-        }
-        if have > 0 && have == need {
-            let mut at = 0u64
-            return match h3_wire.read_varint(buf, mut at, have) {
-                Some(v) => Got(v),
-                None => Ended,
-            }
-        }
-        let mut more: Bytes = list.with_capacity(need - have)
-        let fin = match quic.read(mut e, c, id, mut more) {
-            Ok(fin) => fin,
-            Error(_) => return Ended,
-        }
-        list.append(mut buf, more)
-        if list.len(more) == 0 {
-            if fin {
-                return Ended
-            }
-            return More
-        }
-    }
-}
 
 fn bidi_of(id: quic.StreamId) -> bool {
     let quic.StreamId(n) = id
@@ -51,7 +16,7 @@ fn head_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, h: u64, mut out:
     let c = w.conns[i].handle
     let id = w.conns[i].heads[h].id
     loop {
-        let v = match pull_varint(mut e, c, id, mut w.conns[i].heads[h].buf) {
+        let v = match h3.stream.pull_varint(mut e, c, id, mut w.conns[i].heads[h].buf) {
             Got(v) => v,
             More => return,
             Ended => {
@@ -68,21 +33,21 @@ fn head_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, h: u64, mut out:
             wt_stream(mut w, mut e, i, stream, mut out)
             return
         }
-        if (bidi && v == h3_wire.SIGNAL_WT_BIDI) || (!bidi && v == h3_wire.STREAM_WT) {
+        if (bidi && v == wt_wire.SIGNAL_WT_BIDI) || (!bidi && v == wt_wire.STREAM_WT) {
             w.conns[i].heads[h].kind = Some(v)
             w.conns[i].heads[h].kind_len = list.len(w.conns[i].heads[h].buf)
             list.clear(mut w.conns[i].heads[h].buf)
             continue
         }
-        let Head(buf: first, ..) = list.remove(mut w.conns[i].heads, h)
+        let Head(..) = list.remove(mut w.conns[i].heads, h)
         if !bidi {
             typed(mut w, mut e, i, id, v, mut out)
         } else if w.conns[i].client {
             // RFC 9114 §6.1 and draft-17 §4.3: a server's bidirectional stream must be a WT
             // stream.
-            fail_conn(mut w, mut e, i, h3_wire.H3_STREAM_CREATION_ERROR, mut out)
+            fail_conn(mut w, mut e, i, h3.wire.H3_STREAM_CREATION_ERROR, mut out)
         } else {
-            request_stream(mut w, mut e, i, id, take first, mut out)
+            request_stream(mut w, mut e, i, id, v, mut out)
         }
         return
     }
@@ -90,22 +55,21 @@ fn head_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, h: u64, mut out:
 
 /// A client bidirectional stream that is not a WT stream is a request (RFC 9114 §4.1); its
 /// first frame type is already read.
-fn request_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId,
-    take first: Bytes, mut out: List[Event]) {
+fn request_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, first: u64,
+    mut out: List[Event]) {
     let limit: u64 = int.widen(w.limits.pending_connects)
     if pending(w.conns[i]) >= limit {
-        refuse_stream(mut e, w.conns[i].handle, id, h3_wire.H3_REQUEST_REJECTED)
+        h3.stream.refuse(mut e, w.conns[i].handle, id, h3.wire.H3_REQUEST_REJECTED)
         return
     }
     let quic.StreamId(n) = id
     if let Some(g) = w.conns[i].goaway {
         if n >= g {
-            refuse_stream(mut e, w.conns[i].handle, id, h3_wire.H3_REQUEST_REJECTED)
+            h3.stream.refuse(mut e, w.conns[i].handle, id, h3.wire.H3_REQUEST_REJECTED)
             return
         }
     }
-    let mut s = new_session(id, Reading, request_bound(w.limits) + 16)
-    list.append(mut s.buf, first)
+    let s = new_session(id, Reading, Some(first))
     let k = add_session(mut w.conns[i], take s)
     session_readable(mut w, mut e, i, k, mut out)
 }
@@ -138,7 +102,7 @@ fn wt_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, take stream: Parked,
     Event]) {
     if stream.sid & 3 != 0 {
         // draft-17 §4: a session id is a client-initiated bidirectional stream id.
-        fail_conn(mut w, mut e, i, h3_wire.H3_ID_ERROR, mut out)
+        fail_conn(mut w, mut e, i, h3.wire.H3_ID_ERROR, mut out)
         return
     }
     let c = w.conns[i].handle
@@ -149,12 +113,12 @@ fn wt_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, take stream: Parked,
         Wait => {
             let most: u64 = int.widen(w.limits.buffered)
             if list.len(w.conns[i].parked) >= most {
-                refuse_stream(mut e, c, stream.id, h3_wire.WT_BUFFERED_STREAM_REJECTED)
+                h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
                 return
             }
             list.push(mut w.conns[i].parked, take stream)
         },
-        Gone => refuse_stream(mut e, c, stream.id, h3_wire.WT_SESSION_GONE),
+        Gone => h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_SESSION_GONE),
     }
 }
 
@@ -174,7 +138,7 @@ fn attach(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, stream: Parked,
     if flow(w, i) {
         let x = stream_window(w.conns[i].sessions[k].rx, bidi)
         if x.used >= x.limit {
-            refuse_stream(mut e, c, id, h3_wire.WT_SESSION_GONE)
+            h3.stream.refuse(mut e, c, id, wt_wire.WT_SESSION_GONE)
             flow_error(mut w, mut e, i, k, mut out)
             return false
         }
@@ -233,7 +197,7 @@ fn unpark(mut w: Endpoint, mut e: quic.Endpoint, i: u64, sid: u64) {
     while j < list.len(w.conns[i].parked) {
         if w.conns[i].parked[j].sid == sid {
             let Parked(id: id, ..) = list.remove(mut w.conns[i].parked, j)
-            refuse_stream(mut e, c, id, h3_wire.WT_BUFFERED_STREAM_REJECTED)
+            h3.stream.refuse(mut e, c, id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
         } else {
             j += 1
         }
@@ -260,7 +224,7 @@ fn expire(mut w: Endpoint, mut e: quic.Endpoint, now: u64) -> Option[u64] {
             let due = int.saturating_add(w.conns[i].parked[j].since, wait)
             if due <= now {
                 let Parked(id: id, ..) = list.remove(mut w.conns[i].parked, j)
-                refuse_stream(mut e, c, id, h3_wire.WT_BUFFERED_STREAM_REJECTED)
+                h3.stream.refuse(mut e, c, id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
             } else {
                 next = Some(earliest(next, due))
                 j += 1
@@ -294,13 +258,13 @@ fn on_datagram(mut w: Endpoint, mut e: quic.Endpoint, i: u64, slice: quic.Payloa
     mut out: List[Event]) {
     let data = quic.payload_bytes(slice)
     let mut at = 0u64
-    let Some(quarter) = h3_wire.read_varint(data, mut at, list.len(data)) else {
-        fail_conn(mut w, mut e, i, h3_wire.H3_DATAGRAM_ERROR, mut out)
+    let Some(quarter) = h3.wire.read_varint(data, mut at, list.len(data)) else {
+        fail_conn(mut w, mut e, i, h3.wire.H3_DATAGRAM_ERROR, mut out)
         return
     }
     if quarter >= 1u64 << 60 {
         // RFC 9297 §2.1: a quarter stream id past 2^60 - 1 names no stream.
-        fail_conn(mut w, mut e, i, h3_wire.H3_DATAGRAM_ERROR, mut out)
+        fail_conn(mut w, mut e, i, h3.wire.H3_DATAGRAM_ERROR, mut out)
         return
     }
     let sid = quarter * 4
