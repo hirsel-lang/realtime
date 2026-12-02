@@ -29,10 +29,8 @@ fn add_remote_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, secti
     if r.roster[si].publications >= limit {
         return Error(Limit(int.widen(limit)))
     }
-    for p in r.publications {
-        if p.room == room && p.owner == who && p.section == section {
-            return Error(Exists)
-        }
+    if owned(r, room, who, section) != None || publication_at(r, room, id) != None {
+        return Error(Exists)
     }
     let enc_w: u64 = int.widen(shape.encodings)
     if shape.encodings == 0 || enc_w > ENCODINGS_MAX {
@@ -54,13 +52,13 @@ fn add_remote_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, secti
         0u8
     }
     let red = rtp.red.ring(depth) ?=> |c| Capacity(c)
-    list.try_reserve(mut r.publications, 1) ?=> |c| Capacity(c)
     let empty_fmtp = shared.share(r.empty)
-    list.push(mut r.publications, Publication(id: id, owner: who, origin: Remote(via: via), home: 0,
+    append_publication(mut r, ri, Publication(id: id, owner: who, origin: Remote(via: via), home: 0,
         room: room, section: section, codec: shape.codec, opus_fmtp: take empty_fmtp,
         pli: shape.pli, fir: shape.fir, encodings: take encodings, ring: Ring(slots: list.new(),
         handles: list.new()), red: take red, local: 0, clock: remote_clock(shape.codec),
-        window: None, voice: quiet(), dropped: 0, orientation: None))
+        window: None, voice: quiet(), dropped: 0, orientation: None, routes: None, room_next: None,
+        active: [0u64; 4], resume: [0u64; 4]))?
     r.roster[si].publications += 1
     Ok(shape)
 }
@@ -273,8 +271,11 @@ pub fn inject_remote_sr(mut r: Router, now: u64, room: peer.RoomId, publication:
     }
     let src = source_id(publication, encoding)
     let mut remote = 0u64
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || !clocked(r, d, publication, owner) {
+    let mut routes = r.publications[pi].routes
+    while let Some(link) = routes {
+        routes = route_links(r, link).after
+        let d = link.down
+        if !clocked(r, d, publication, owner) {
             continue
         }
         if r.downs[d].home != r.unit {

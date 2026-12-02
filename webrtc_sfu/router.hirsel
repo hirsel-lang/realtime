@@ -157,7 +157,11 @@ type Publication {
     // it; every other unit takes it from `Media`.
     dropped: u8,
     // RTC-5: the last CVO byte the publisher sent, on any of its encodings.
-    orientation: Option[u8]
+    orientation: Option[u8],
+    routes: Option[RouteRef],
+    room_next: Option[u64],
+    active: Inline[u64, 4],
+    resume: Inline[u64, 4]
 }
 
 type Down {
@@ -186,7 +190,10 @@ type Down {
     // AV1: the frame numbers this leg last forwarded per chain (AV1 RTP section A.5),
     // of its current source and of a rebind's new source.
     chains: media_bits.unit.Av1Chains,
-    next_chains: media_bits.unit.Av1Chains
+    next_chains: media_bits.unit.Av1Chains,
+    route: RouteLinks,
+    old_route: RouteLinks,
+    member_next: Option[u64]
 }
 
 // A participant every unit knows of (RTC-5, Units): its home unit, which holds its
@@ -207,7 +214,9 @@ type Member {
     estimate: u64,
     want: u64,
     // The session's `room_pps` bucket of authenticated media datagrams (RTC-10).
-    bucket: Bucket
+    bucket: Bucket,
+    binding: Option[AddressBinding],
+    tracks: Option[u64]
 }
 
 type Room {
@@ -222,8 +231,10 @@ type Room {
     over_rate: u64,
     // Fence entries (RTC-7): one per admitted id, reserved at its first join and
     // kept until the room closes. `fenced` is the highest revoked epoch, if any.
-    ids: List[u64],
-    fenced: List[Option[u64]],
+    fences: Map[u64, Option[u64]],
+    publications: Option[u64],
+    seats: u64,
+    seats_by_unit: Inline[u64, 64],
     // On the control unit: whether a score changed since the last 400 ms tick, the
     // next tick, and the top speakers last emitted (RTC-6).
     heard: bool,
@@ -231,13 +242,6 @@ type Room {
     top: List[u64],
     // CAS-5: only cascade rooms require a lease.
     lease: Option[RoutingLease]
-}
-
-// The home unit's 5-tuple table (RTC-3): the selected path of each local session.
-type Row {
-    from: Addr,
-    room: peer.RoomId,
-    who: peer.Gen
 }
 
 /// A publication's codec facts, which its home unit reads from the agreement and
@@ -378,7 +382,15 @@ pub opaque type Router {
     members: List[Member],
     publications: List[Publication],
     downs: List[Down],
-    rows: List[Row],
+    addresses: Map[Addr, AddressRoute],
+    next_address_order: u64,
+    room_index: Map[peer.RoomId, u64],
+    seat_index: Map[(peer.RoomId, peer.Gen), u64],
+    member_index: Map[(peer.RoomId, peer.Gen), u64],
+    publication_index: Map[(peer.RoomId, PublicationId), u64],
+    source_index: Map[(peer.RoomId, peer.Gen, u8), u64],
+    down_index: Map[(peer.RoomId, peer.Gen, PublicationId), u64],
+    route_work: u64,
     next_publication: u64,
     // Ring handles are unique across publications and units (the unit's index in the
     // low six bits), so a repair ask finds its plaintext in the one ring that holds it,
@@ -423,16 +435,24 @@ pub fn router(r: Random, clock: Clock) -> Router {
 pub fn on_unit(r: Random, clock: Clock, unit: u16) -> Router {
     Router(random: r, clock: clock, unit: unit, score_cascade: None, rooms: list.new(),
         roster: list.new(), members: list.new(), publications: list.new(), downs: list.new(),
-        rows: list.new(), next_publication: 1, next_handle: int.widen(unit), counts: Counts(
-        unrequested: 0, ring_misses: 0, unparsed: 0, unmapped: 0, refused: 0, unknown: 0, stale: 0,
-        over_open: 0), posts: list.new(), parked: list.new(), empty: shared.new(list.new()),
-        notices: list.new(), moved: false, rates: None, opens: full(), pool: None,
-        speaker: DEFAULT_SPEAKER, keyframe_min_ns: DEFAULT_KEYFRAME_MIN_NS)
+        addresses: map.new(), next_address_order: 0, room_index: map.new(), seat_index: map.new(),
+        member_index: map.new(), publication_index: map.new(), source_index: map.new(),
+        down_index: map.new(), route_work: 0, next_publication: 1, next_handle: int.widen(unit),
+        counts: Counts(unrequested: 0, ring_misses: 0, unparsed: 0, unmapped: 0, refused: 0,
+        unknown: 0, stale: 0, over_open: 0), posts: list.new(), parked: list.new(),
+        empty: shared.new(list.new()), notices: list.new(), moved: false, rates: None,
+        opens: full(), pool: None, speaker: DEFAULT_SPEAKER,
+        keyframe_min_ns: DEFAULT_KEYFRAME_MIN_NS)
 }
 
 /// Route RTC-6 score changes to the configured cascade door.
 pub fn set_score_cascade(mut r: Router, unit: u16) {
     r.score_cascade = Some(unit)
+}
+
+/// Logical ingress and fan-out lookups, candidate visits and mask updates since the last reset.
+pub fn take_route_work(mut r: Router) -> u64 {
+    replace(mut r.route_work, 0)
 }
 
 pub fn counts(r: Router) -> Counts {
@@ -453,53 +473,6 @@ fn post_bare(mut r: Router, to: u16, take carry: Carry) {
     post(mut r, to, take carry, take none)
 }
 
-fn room_at(r: Router, room: peer.RoomId) -> Option[u64] {
-    for i in 0u64 .. list.len(r.rooms) {
-        if r.rooms[i].id == room {
-            return Some(i)
-        }
-    }
-    None
-}
-
-fn seat_at(r: Router, room: peer.RoomId, who: peer.Gen) -> Option[u64] {
-    for i in 0u64 .. list.len(r.roster) {
-        if r.roster[i].who.room == room && r.roster[i].who.gen == who {
-            return Some(i)
-        }
-    }
-    None
-}
-
-fn member_at(r: Router, room: peer.RoomId, who: peer.Gen) -> Option[u64] {
-    for i in 0u64 .. list.len(r.members) {
-        if r.members[i].who.room == room && r.members[i].who.gen == who {
-            return Some(i)
-        }
-    }
-    None
-}
-
-fn publication_at(r: Router, room: peer.RoomId, p: PublicationId) -> Option[u64] {
-    for i in 0u64 .. list.len(r.publications) {
-        if r.publications[i].id == p && r.publications[i].room == room {
-            return Some(i)
-        }
-    }
-    None
-}
-
-fn down_at(r: Router, room: peer.RoomId, sub: peer.Gen, p: PublicationId) -> Option[u64] {
-    for i in 0u64 .. list.len(r.downs) {
-        let d = r.downs[i]
-        if d.room == room && d.sub == sub && d.publication == p {
-            return Some(i)
-        }
-    }
-    None
-}
-
-// ---- The calls on a single unit, each one change ----
 pub fn open_room(mut r: Router, room: peer.RoomId, limits: RoomLimits) -> Result[(), RouterError] {
     open(mut r, room, limits)
 }
@@ -530,7 +503,7 @@ pub fn park(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterE
     }
     list.try_reserve(mut r.parked, 1) ?=> |c| Capacity(c)
     list.push(mut r.parked, Member(who: who, session: take session, estimate: 0, want: 0,
-        bucket: full()))
+        bucket: full(), binding: None, tracks: None))
     Ok(())
 }
 
@@ -621,14 +594,14 @@ fn open(mut r: Router, room: peer.RoomId, limits: RoomLimits) -> Result[(), Rout
         return Error(Limit(int.widen(limits.participants)))
     }
     let n: u64 = int.widen(limits.ids)
-    let mut ids: List[u64] = list.new()
-    let mut fences: List[Option[u64]] = list.new()
-    list.try_reserve(mut ids, n) ?=> |c| Capacity(c)
-    list.try_reserve(mut fences, n) ?=> |c| Capacity(c)
+    let mut fences: Map[u64, Option[u64]] = map.new()
+    map.try_reserve(mut fences, n) ?=> |c| Capacity(c)
     list.try_reserve(mut r.rooms, 1) ?=> |c| Capacity(c)
+    map.try_reserve(mut r.room_index, 1) ?=> |c| Capacity(c)
+    map.insert(mut r.room_index, room, list.len(r.rooms))
     list.push(mut r.rooms, Room(id: room, limits: limits, causes: 0, stale: 0, full: 0,
-        over_rate: 0, ids: take ids, fenced: take fences, heard: false, tick: 0, top: list.new(),
-        lease: None))
+        over_rate: 0, fences: take fences, publications: None, seats: 0, seats_by_unit: [0u64; 64],
+        heard: false, tick: 0, top: list.new(), lease: None))
     Ok(())
 }
 
@@ -643,7 +616,7 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
         return Error(Suspended)
     }
     let Gen(id: id, epoch: epoch) = who.gen
-    let entry = entry_of(r, ri, id)
+    let entry = fence_entry(r, ri, id)
     for s in r.roster {
         if s.who.room == who.room {
             let Gen(id: other, epoch: _) = s.who.gen
@@ -652,23 +625,15 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
             }
         }
     }
-    if let Some(e) = entry {
-        if let Some(f) = r.rooms[ri].fenced[e] {
-            if epoch <= f {
-                return Error(Fenced)
-            }
+    if let Some(Some(f)) = entry {
+        if epoch <= f {
+            return Error(Fenced)
         }
     }
-    let mut present = 0u64
-    for s in r.roster {
-        if s.who.room == who.room {
-            present += 1
-        }
-    }
-    if present >= int.widen(r.rooms[ri].limits.participants) {
+    if r.rooms[ri].seats >= int.widen(r.rooms[ri].limits.participants) {
         return Error(Limit(int.widen(r.rooms[ri].limits.participants)))
     }
-    if entry == None && list.len(r.rooms[ri].ids) >= int.widen(r.rooms[ri].limits.ids) {
+    if entry == None && map.len(r.rooms[ri].fences) >= int.widen(r.rooms[ri].limits.ids) {
         return Error(Limit(int.widen(r.rooms[ri].limits.ids)))
     }
     // The home unit holds the session, parked since it was opened there.
@@ -683,20 +648,30 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
         return Error(NoParticipant)
     }
     list.try_reserve(mut r.roster, 1) ?=> |c| Capacity(c)
-    list.try_reserve(mut r.members, 1) ?=> |c| Capacity(c)
-    list.try_reserve(mut r.rows, 1) ?=> |c| Capacity(c)
-    if entry == None {
-        list.push(mut r.rooms[ri].ids, id)
-        list.push(mut r.rooms[ri].fenced, None)
+    map.try_reserve(mut r.seat_index, 1) ?=> |c| Capacity(c)
+    if local {
+        list.try_reserve(mut r.members, 1) ?=> |c| Capacity(c)
+        map.try_reserve(mut r.member_index, 1) ?=> |c| Capacity(c)
+        map.try_reserve(mut r.addresses, 1) ?=> |c| Capacity(c)
     }
+    if entry == None {
+        map.insert(mut r.rooms[ri].fences, id, None)
+    }
+    let key = (who.room, who.gen)
+    let unit: u64 = int.widen(home)
+    r.rooms[ri].seats += 1
+    r.rooms[ri].seats_by_unit[unit] += 1
+    map.insert(mut r.seat_index, key, list.len(r.roster))
     list.push(mut r.roster, Seat(who: who, home: home, publications: 0, downs: 0))
     if local {
-        if let Some(i) = parked {
-            let m = list.remove(mut r.parked, i)
-            if let Some(at) = peer.selected(m.session) {
-                list.push(mut r.rows, Row(from: at, room: who.room, who: who.gen))
-            }
-            list.push(mut r.members, take m)
+        let i = option.unwrap(parked)
+        let m = list.remove(mut r.parked, i)
+        let selected = peer.selected(m.session)
+        let mi = list.len(r.members)
+        map.insert(mut r.member_index, key, mi)
+        list.push(mut r.members, take m)
+        if let Some(at) = selected {
+            bind_address(mut r, mi, at)
         }
     }
     Ok(())
@@ -745,10 +720,8 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
     if r.roster[si].publications >= limit {
         return Error(Limit(int.widen(limit)))
     }
-    for p in r.publications {
-        if p.room == room && p.owner == who && p.section == section {
-            return Error(Exists)
-        }
+    if owned(r, room, who, section) != None || publication_at(r, room, id) != None {
+        return Error(Exists)
     }
     let home = r.roster[si].home
     let mut clock = 0u32
@@ -807,11 +780,11 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
         0u8
     }
     let red = rtp.red.ring(depth) ?=> |c| Capacity(c)
-    list.try_reserve(mut r.publications, 1) ?=> |c| Capacity(c)
-    list.push(mut r.publications, Publication(id: id, owner: who, origin: Local, home: home,
+    append_publication(mut r, ri, Publication(id: id, owner: who, origin: Local, home: home,
         room: room, section: section, codec: shape.codec, opus_fmtp: take opus_fmtp, pli: shape.pli,
         fir: shape.fir, encodings: take encodings, ring: take held, red: take red, local: 0,
-        clock: clock, window: None, voice: quiet(), dropped: 0, orientation: None))
+        clock: clock, window: None, voice: quiet(), dropped: 0, orientation: None, routes: None,
+        room_next: None, active: [0u64; 4], resume: [0u64; 4]))?
     r.roster[si].publications += 1
     Ok(shape)
 }
@@ -922,6 +895,8 @@ fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, s
     if r.roster[si].downs >= limit {
         return Error(Limit(limit))
     }
+    list.try_reserve(mut r.downs, 1) ?=> |c| Capacity(c)
+    map.try_reserve(mut r.down_index, 1) ?=> |c| Capacity(c)
     let home = r.roster[si].home
     let track = if home == r.unit {
         let Some(mi) = member_at(r, room, who) else {
@@ -943,11 +918,15 @@ fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, s
     } else {
         0u16
     }
-    list.try_reserve(mut r.downs, 1) ?=> |c| Capacity(c)
+    let d = list.len(r.downs)
     list.push(mut r.downs, Down(sub: who, home: home, room: room, publication: p, section: section,
         track: track, target: Off, effective: Off, allocation: empty_round(), held: false,
         sets: media_bits.unit.parameter_sets(), sets_source: None, previous: None,
-        chains: media_bits.unit.av1_chains(), next_chains: media_bits.unit.av1_chains()))
+        chains: media_bits.unit.av1_chains(), next_chains: media_bits.unit.av1_chains(),
+        route: empty_route_links(), old_route: empty_route_links(), member_next: None))
+    map.insert(mut r.down_index, (room, who, p), d)
+    link_route(mut r, pi, RouteRef(down: d, previous: false))
+    link_member_track(mut r, d)
     r.roster[si].downs += 1
     retarget(mut r, room, who, p, target, now, mut out)
 }
@@ -989,6 +968,7 @@ fn retarget(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, t
     if let Error(e) = allocate(mut r, mi, Some(di), now, mut out) {
         r.downs[di].target = old
         let _ = allocate(mut r, mi, None, now, mut out)
+        refresh_track_masks(mut r, di, mi)
         return Error(e)
     }
     Ok(())
@@ -999,9 +979,11 @@ fn retarget(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, t
 // and counted, and the down-track keeps its current target.
 fn remap(mut r: Router, pi: u64, encoding: u8) {
     let room = r.publications[pi].room
-    let id = r.publications[pi].id
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || r.downs[d].publication != id || r.downs[d].home != r.unit {
+    let mut routes = r.publications[pi].routes
+    while let Some(link) = routes {
+        routes = route_links(r, link).after
+        let d = link.down
+        if link.previous || r.downs[d].home != r.unit {
             continue
         }
         if r.downs[d].held {
@@ -1020,6 +1002,8 @@ fn remap(mut r: Router, pi: u64, encoding: u8) {
             }
             if let Error(_) = peer.set_target(mut r.members[si].session, r.downs[d].track, t) {
                 r.counts.refused += 1
+            } else {
+                refresh_track_masks(mut r, d, si)
             }
         }
     }
@@ -1057,17 +1041,29 @@ fn move_down(mut r: Router, room: peer.RoomId, who: peer.Gen, from: PublicationI
             return Error(Peer(Sdp(AnswerMismatch(section))))
         }
     }
-    // The publication the track forwards now keeps forwarding until the switch;
-    // a second rebind while one waits replaces only the pending side, and a rebind
-    // back to the forwarding publication cancels the wait.
-    if r.downs[di].previous == Some(to) {
-        r.downs[di].previous = None
-    } else if r.downs[di].previous == None {
-        r.downs[di].previous = Some(from)
+    // The active side survives consecutive rebinds until a switch takes effect.
+    let old = r.downs[di].previous
+    unlink_routes(mut r, di)
+    let _ = map.remove(mut r.down_index, (room, who, from))
+    r.downs[di].previous = if old == Some(to) {
+        None
+    } else {
+        match old {
+            Some(id) => Some(id),
+            None => Some(from),
+        }
     }
     r.downs[di].publication = to
+    map.insert(mut r.down_index, (room, who, to), di)
+    link_routes(mut r, di)
     r.downs[di].next_chains = media_bits.unit.av1_chains()
-    retarget(mut r, room, who, to, target, now, mut out)?
+    let changed = retarget(mut r, room, who, to, target, now, mut out)
+    if let Error(e) = changed {
+        if let Some(mi) = member_at(r, room, who) {
+            refresh_track_masks(mut r, di, mi)
+        }
+        return Error(e)
+    }
     if r.publications[pi].codec == Opus {
         if let Some(mi) = member_at(r, room, who) {
             if peer.set_opus_fmtp(mut r.members[mi].session, r.downs[di].track,
@@ -1082,9 +1078,11 @@ fn move_down(mut r: Router, room: peer.RoomId, who: peer.Gen, from: PublicationI
 // The switch to the rebound publication happened, or no longer waits: its AV1
 // chains become the leg's, and the old publication stops reaching the track.
 fn settle(mut r: Router, d: u64) {
-    if r.downs[d].previous == None {
+    let Some(id) = r.downs[d].previous else {
         return
     }
+    let pi = option.unwrap(publication_at(r, r.downs[d].room, id))
+    unlink_route(mut r, pi, RouteRef(down: d, previous: true))
     r.downs[d].previous = None
     r.downs[d].chains = r.downs[d].next_chains
     r.downs[d].next_chains = media_bits.unit.av1_chains()
@@ -1103,7 +1101,7 @@ fn end_down(mut r: Router, d: u64) {
     if let Some(si) = seat_at(r, room, sub) {
         r.roster[si].downs -= 1
     }
-    let _ = list.remove(mut r.downs, d)
+    erase_down(mut r, d)
     r.moved = true
 }
 

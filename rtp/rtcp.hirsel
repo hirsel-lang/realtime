@@ -20,8 +20,16 @@ pub type Block: key {
     dlsr: u32
 }
 
-pub type Item: key = Sr(SenderInfo, u8) | Rr(u32, u8) | Sdes(u8) | Bye(u8, Option[(u64, u64)])
-    | Nack(u32, u32) | Twcc(u32, u32) | Pli(u32, u32) | Fir(u32) | Other(u8, u8)
+pub type Item: key =
+    Sr(SenderInfo, u8)
+    | Rr(u32, u8)
+    | Sdes(u8)
+    | Bye(u8, Option[(u64, u64)])
+    | Nack(u32, u32)
+    | Twcc(u32, u32)
+    | Pli(u32, u32)
+    | Fir(u32)
+    | Other(u8, u8)
 
 // at is the packet's first byte, body the first byte after its 4-byte header,
 // end the end of its unpadded body and len the length of the datagram.

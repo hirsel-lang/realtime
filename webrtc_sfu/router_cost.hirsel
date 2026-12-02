@@ -32,7 +32,16 @@ pub fn pool_bytes(b: PoolBounds) -> Option[u64] {
     sum = int.checked_add(sum, charge.seq(bytes[Seat], b.seats)?)?
     sum = int.checked_add(sum, charge.seq(bytes[Member], b.sessions)?)?
     sum = int.checked_add(sum, charge.seq(bytes[Member], b.sessions)?)?
-    sum = int.checked_add(sum, charge.seq(bytes[Row], b.sessions)?)?
+    sum = int.checked_add(sum, index_charge(bytes[Addr], bytes[AddressRoute], b.sessions)?)?
+    sum = int.checked_add(sum, index_charge(bytes[peer.RoomId], bytes[u64], b.rooms)?)?
+    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64], b.seats)?)?
+    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64],
+        b.sessions)?)?
+    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, PublicationId)], bytes[u64],
+        pubs)?)?
+    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen, u8)], bytes[u64], pubs)?)?
+    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen, PublicationId)],
+        bytes[u64], downs)?)?
     sum = int.checked_add(sum, charge.seq(bytes[Publication], pubs)?)?
     int.checked_add(sum, charge.seq(bytes[Down], downs)?)
 }
@@ -54,13 +63,36 @@ pub fn reserve_pool(mut r: Router, b: PoolBounds) {
     r.members = take members
     let parked = sized(replace(mut r.parked, list.new()), b.sessions)
     r.parked = take parked
-    let rows = sized(replace(mut r.rows, list.new()), b.sessions)
-    r.rows = take rows
+    size_index(mut r.addresses, b.sessions)
+    size_index(mut r.room_index, b.rooms)
+    size_index(mut r.seat_index, b.seats)
+    size_index(mut r.member_index, b.sessions)
+    size_index(mut r.publication_index, pubs)
+    size_index(mut r.source_index, pubs)
+    size_index(mut r.down_index, downs)
     let publications = sized(replace(mut r.publications, list.new()), pubs)
     r.publications = take publications
     let tracks = sized(replace(mut r.downs, list.new()), downs)
     r.downs = take tracks
     r.pool = Some(b)
+}
+
+// Map's first reservation has at least four entries (MEM-24).
+fn index_charge(key: u64, value: u64, entries: u64) -> Option[u64] {
+    let n = if entries == 0 {
+        0u64
+    } else {
+        order.max(entries, 4u64)
+    }
+    charge.map(key, value, n)
+}
+
+fn size_index[K: key, V](mut index: Map[K, V], n: u64) {
+    let source = replace(mut index, map.new())
+    map.reserve(mut index, order.max(n, map.len(source)))
+    for take (take k, take v) in take source {
+        map.insert(mut index, take k, take v)
+    }
 }
 
 // `xs` moved into a list of exactly `n` capacity, or of its length if longer.
@@ -87,7 +119,7 @@ pub fn room_replicated(limits: RoomLimits) -> u64 {
     let rows = participants * int.widen(limits.publications)
     let publication = cost_seq(bytes[Encoding], ENCODINGS_MAX) + rtp.red.ring_heap(
         rtp.red.MAX_DISTANCE)
-    cost_seq(bytes[u64], ids) + cost_seq(bytes[Option[u64]], ids) + cost_seq(bytes[u64], TOP) +
+    option.unwrap(index_charge(bytes[u64], bytes[Option[u64]], ids)) + cost_seq(bytes[u64], TOP) +
         rows * publication
 }
 

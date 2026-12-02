@@ -144,54 +144,80 @@ pub fn speaker_score(r: Router, room: peer.RoomId, p: PublicationId) -> Option[i
 }
 
 // ---- The wanted mask ----
-// This unit's local wanted mask of publication `pi`: bit `e` is set when one of its
-// down-tracks of the publication has an effective target, a current layer or a
-// pending layer on encoding `e`, or a target at or above a dropped encoding `e`. A
-// rebind's old publication keeps its bits until the switch, through the current layer.
-fn local_mask(r: Router, pi: u64) -> u8 {
-    let room = r.publications[pi].room
-    let id = r.publications[pi].id
-    let n = list.len(r.publications[pi].encodings)
-    let mut mask = 0u64
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || r.downs[d].home != r.unit {
-            continue
-        }
-        let mine = r.downs[d].publication == id
-        if !mine && r.downs[d].previous != Some(id) {
-            continue
-        }
-        if mine {
-            if let Layer(encoding: e, spatial: _, temporal: _) = r.downs[d].effective {
-                let wide: u64 = int.widen(e)
-                mask = mask | (1u64 << wide)
-            }
-            // A stream the publisher stopped at or below the target stays wanted, so
-            // it can resume: the allocation passes over it while it is dropped.
-            if let Layer(encoding: t, spatial: _, temporal: _) = r.downs[d].target {
-                let top: u64 = int.widen(t)
-                let dropped: u64 = int.widen(r.publications[pi].dropped)
-                mask = mask | (dropped & ((2u64 << top) - 1))
+// A subscriber contributes its active encodings and the stopped encodings that
+// may improve its requested target. The two masks are counted separately so a
+// publisher's stopped-mask change needs only a read of the aggregate.
+fn update_route_mask(mut r: Router, pi: u64, link: RouteRef, active: u8, resuming: u8) {
+    let mut links = route_links(r, link)
+    for e in 0u64 .. ENCODINGS_MAX {
+        let bit = 1u8 << int.narrow(e)
+        if (links.active & bit) != (active & bit) {
+            if active & bit != 0 {
+                r.publications[pi].active[e] += 1
+            } else {
+                r.publications[pi].active[e] -= 1
             }
         }
-        let Some(mi) = member_at(r, room, r.downs[d].sub) else {
-            continue
-        }
-        let track = r.downs[d].track
-        let pending = peer.pending(r.members[mi].session, track)
-        for e in 0u64 .. n {
-            let src = source_id(id, int.narrow(e))
-            if pending == Some(src) || peer.current_layer(r.members[mi].session, track, src) !=
-                None {
-                mask = mask | (1u64 << e)
+        if (links.resume & bit) != (resuming & bit) {
+            if resuming & bit != 0 {
+                r.publications[pi].resume[e] += 1
+            } else {
+                r.publications[pi].resume[e] -= 1
             }
         }
     }
-    int.narrow(mask)
+    links.active = active
+    links.resume = resuming
+    set_route_links(mut r, link, links)
+}
+
+fn refresh_track_masks(mut r: Router, d: u64, mi: u64) {
+    r.route_work += 1
+    let track = r.downs[d].track
+    let pending = peer.pending(r.members[mi].session, track)
+    let room = r.downs[d].room
+    let p = r.downs[d].publication
+    for linked in[Some(p), r.downs[d].previous] {
+        let Some(id) = linked else {
+            continue
+        }
+        let pi = option.unwrap(publication_at(r, room, id))
+        let mut active = 0u8
+        let mut resuming = 0u8
+        if id == p {
+            if let Layer(encoding: e, ..) = r.downs[d].effective {
+                active = 1u8 << e
+            }
+            if let Layer(encoding: e, ..) = r.downs[d].target {
+                resuming = (2u8 << e) - 1
+            }
+        }
+        for e in 0u64 .. list.len(r.publications[pi].encodings) {
+            let src = source_id(id, int.narrow(e))
+            if pending == Some(src) || peer.current_layer(r.members[mi].session, track, src) !=
+                None {
+                active = active | (1u8 << int.narrow(e))
+            }
+        }
+        update_route_mask(mut r, pi, RouteRef(down: d, previous: id != p), active, resuming)
+    }
+}
+
+fn local_mask(r: Router, pi: u64) -> u8 {
+    let mut mask = 0u8
+    for e in 0u64 .. list.len(r.publications[pi].encodings) {
+        let bit = 1u8 << int.narrow(e)
+        if r.publications[pi].active[e] != 0 || (r.publications[pi].resume[e] != 0 &&
+            r.publications[pi].dropped & bit != 0) {
+            mask = mask | bit
+        }
+    }
+    mask
 }
 
 // Recompute publication `pi`'s local mask and tell its home unit when it changed.
 fn want(mut r: Router, pi: u64, now: u64) {
+    r.route_work += list.len(r.publications[pi].encodings)
     let mask = local_mask(r, pi)
     if mask == r.publications[pi].local {
         return
@@ -213,6 +239,25 @@ fn want(mut r: Router, pi: u64, now: u64) {
 fn wants(mut r: Router, now: u64) {
     for pi in 0u64 .. list.len(r.publications) {
         want(mut r, pi, now)
+    }
+}
+
+fn track_wants(mut r: Router, d: u64, now: u64) {
+    let room = r.downs[d].room
+    for id in[Some(r.downs[d].publication), r.downs[d].previous] {
+        if let Some(p) = id {
+            if let Some(pi) = publication_at(r, room, p) {
+                want(mut r, pi, now)
+            }
+        }
+    }
+}
+
+fn member_wants(mut r: Router, mi: u64, now: u64) {
+    let mut next = r.members[mi].tracks
+    while let Some(d) = next {
+        next = r.downs[d].member_next
+        track_wants(mut r, d, now)
     }
 }
 
@@ -434,7 +479,6 @@ fn order_video(mut r: Router, d: u64, mut head: Option[u64]) {
 fn allocate(mut r: Router, mi: u64, force: Option[u64], now: u64, mut out: peer.Outbox) -> Result[
     (), RouterError] {
     let room = r.members[mi].who.room
-    let who = r.members[mi].who.gen
     let estimate = peer.target_bps(r.members[mi].session)
     r.members[mi].estimate = estimate
     let mut budget: i64 = int.narrow(estimate)
@@ -445,13 +489,9 @@ fn allocate(mut r: Router, mi: u64, force: Option[u64], now: u64, mut out: peer.
     // The rate that carries every target: audio and each video target's encoding.
     let mut needed: i64 = 0
     let mut head: Option[u64] = None
-    let mut remaining = list.len(r.downs)
-    while remaining > 0 {
-        remaining -= 1
-        let d = remaining
-        if r.downs[d].room != room || r.downs[d].sub != who || r.downs[d].home != r.unit {
-            continue
-        }
+    let mut remaining = r.members[mi].tracks
+    while let Some(d) = remaining {
+        remaining = r.downs[d].member_next
         r.downs[d].allocation = empty_round()
         r.downs[d].allocation.selected = r.downs[d].target
         let Some(pi) = publication_at(r, room, r.downs[d].publication) else {
@@ -523,10 +563,9 @@ fn allocate(mut r: Router, mi: u64, force: Option[u64], now: u64, mut out: peer.
     } else {
         0
     }
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || r.downs[d].sub != who || r.downs[d].home != r.unit {
-            continue
-        }
+    let mut next = r.members[mi].tracks
+    while let Some(d) = next {
+        next = r.downs[d].member_next
         let effective = r.downs[d].allocation.selected
         if effective != r.downs[d].effective || force == Some(d) {
             r.moved = r.moved || effective != r.downs[d].effective
@@ -557,11 +596,13 @@ fn point(mut r: Router, d: u64, now: u64, mut out: peer.Outbox) -> Result[(), Ro
     // An AV1 layer the structure cannot represent keeps the rewrite where it is (RTC-6).
     let Some(to) = rewrite_target(r.publications[pi], t) else {
         r.counts.refused += 1
+        refresh_track_masks(mut r, d, mi)
         return Ok(())
     }
     if let Error(_) = peer.set_target(mut r.members[mi].session, track, to) {
         return Error(Limit(32))
     }
+    refresh_track_masks(mut r, d, mi)
     if r.publications[pi].codec == Opus {
         return Ok(())
     }
@@ -667,16 +708,18 @@ fn drops(mut r: Router, pi: u64, moved: bool, now: u64, mut out: peer.Outbox) ->
 // the encoding it now forwards, whose keyframe `point` asks for. The local mask follows.
 fn repoint(mut r: Router, pi: u64, bits: u8, now: u64, mut out: peer.Outbox) -> Result[(),
     RouterError] {
-    let room = r.publications[pi].room
-    let id = r.publications[pi].id
     let wide: u64 = int.widen(bits)
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || r.downs[d].publication != id || r.downs[d].home != r.unit {
+    let mut routes = r.publications[pi].routes
+    while let Some(link) = routes {
+        routes = route_links(r, link).after
+        let d = link.down
+        if link.previous || r.downs[d].home != r.unit {
             continue
         }
         if let Layer(encoding: e, spatial: _, temporal: _) = r.downs[d].effective {
             if (wide >> int.widen(e)) & 1 == 1 {
                 point(mut r, d, now, mut out)?
+                track_wants(mut r, d, now)
             }
         }
     }
@@ -687,14 +730,16 @@ fn repoint(mut r: Router, pi: u64, bits: u8, now: u64, mut out: peer.Outbox) -> 
 // Every local subscriber of publication `pi` again, after its rates changed.
 fn reallocate(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
     let room = r.publications[pi].room
-    let id = r.publications[pi].id
-    for mi in 0u64 .. list.len(r.members) {
-        if r.members[mi].who.room != room {
+    let mut routes = r.publications[pi].routes
+    while let Some(link) = routes {
+        routes = route_links(r, link).after
+        let d = link.down
+        if link.previous || r.downs[d].home != r.unit {
             continue
         }
-        let who = r.members[mi].who.gen
-        if let Some(_) = down_at(r, room, who, id) {
+        if let Some(mi) = member_at(r, room, r.downs[d].sub) {
             allocate(mut r, mi, None, now, mut out)?
+            member_wants(mut r, mi, now)
         }
     }
     Ok(())
@@ -837,10 +882,11 @@ fn scored(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[(), 
     let owner = r.publications[pi].owner
     let score = r.publications[pi].voice.score
     let murmur = r.publications[pi].voice.murmur
+    let ri = option.unwrap(room_at(r, room))
     let mut units = 1u64
-    for s in r.roster {
-        if s.who.room == room {
-            units = units | (1u64 << int.widen(s.home))
+    for u in 0u64 .. 64 {
+        if r.rooms[ri].seats_by_unit[u] != 0 {
+            units = units | (1u64 << u)
         }
     }
     if let Some(cascade) = r.score_cascade {
@@ -900,12 +946,15 @@ fn above(r: Router, a: u64, b: u64, faint: bool) -> bool {
 // `faint`, the `n`-th best by `murmur` of those audible but not speaking.
 fn ranked(r: Router, room: peer.RoomId, skip: Option[peer.Gen], n: u64, faint: bool) -> Option[
     u64] {
+    let ri = room_at(r, room)?
     let mut last: Option[u64] = None
     for _ in 0u64 .. n + 1 {
         let mut best: Option[u64] = None
-        for pi in 0u64 .. list.len(r.publications) {
+        let mut next = r.rooms[ri].publications
+        while let Some(pi) = next {
             let p = r.publications[pi]
-            if p.room != room || p.codec != Opus || skip == Some(p.owner) {
+            next = p.room_next
+            if p.codec != Opus || skip == Some(p.owner) {
                 continue
             }
             let fits = if faint {
@@ -968,20 +1017,28 @@ fn gate(mut r: Router, room: peer.RoomId, now: u64, mut out: peer.Outbox) -> Res
         return Ok(())
     }
     let n: u64 = int.widen(r.rooms[ri].limits.audio_forward)
-    for d in 0u64 .. list.len(r.downs) {
-        if r.downs[d].room != room || r.downs[d].home != r.unit {
-            continue
-        }
-        let Some(pi) = publication_at(r, room, r.downs[d].publication) else {
-            continue
-        }
+    if n == 0 {
+        return Ok(())
+    }
+    let mut next = r.rooms[ri].publications
+    while let Some(pi) = next {
+        next = r.publications[pi].room_next
         if r.publications[pi].codec != Opus {
             continue
         }
-        let barred = n != 0 && !forwarded(r, room, r.downs[d].sub, pi, n)
-        if barred != r.downs[d].held {
-            r.downs[d].held = barred
-            point(mut r, d, now, mut out)?
+        let mut routes = r.publications[pi].routes
+        while let Some(link) = routes {
+            routes = route_links(r, link).after
+            let d = link.down
+            if link.previous || r.downs[d].home != r.unit {
+                continue
+            }
+            let barred = !forwarded(r, room, r.downs[d].sub, pi, n)
+            if barred != r.downs[d].held {
+                r.downs[d].held = barred
+                point(mut r, d, now, mut out)?
+                track_wants(mut r, d, now)
+            }
         }
     }
     Ok(())

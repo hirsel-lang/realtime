@@ -42,10 +42,22 @@ pub type Start: send {
 /// The task reservation for protocol work, sockets and receive buffers.
 pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
     let udp_readers = signal.relay_allocation_limit(sockets) + 1u64
-    let tcp_readers: u64 = int.widen(streams)
+    let tcp_streams: u64 = int.widen(streams)
+    let options = signal.relay_udp_options(sockets)
+    let UdpOptions(slots: _, slot_bytes) = options
+    let stride: u64 = int.widen(slot_bytes)
+    let frame = option.unwrap(charge.seq(1u64, stride + turn.HEADROOM + 3u64))
+    let udp_queue: u64 = DATAGRAM_SEND_QUEUE
+    let stream_queue: u64 = STREAM_SEND_QUEUE
+    let udp_writes = option.unwrap(charge.channel(bytes[DatagramSend], udp_queue)) + (udp_queue +
+        1u64) * frame
+    let stream_writes = option.unwrap(charge.channel(bytes[Bytes], stream_queue)) + (stream_queue +
+        1u64) * frame
+    let read_task = option.unwrap(charge.task(bytes[()], STREAM_READ_TASK_BYTES))
+    let write_task = option.unwrap(charge.task(bytes[()], STREAM_WRITE_TASK_BYTES))
     RELAY_WORK_BYTES + units.allocation_route_bytes() + signal.relay_socket_bytes(sockets) +
-        udp_readers * (datagram_reader_bytes(signal.relay_udp_options(sockets)) +
-        DATAGRAM_FORWARD_BYTES) + tcp_readers * STREAM_TASK_BYTES
+        udp_readers * (datagram_reader_bytes(options) + DATAGRAM_FORWARD_BYTES + udp_writes) +
+        tcp_streams * (read_task + write_task + stream_writes)
 }
 
 fn say(out: Stdout, line: String) waits {
@@ -75,11 +87,12 @@ fn zeros(n: u64) -> Bytes {
 type Stream {
     conn: u64,
     client: Addr,
-    writer: WriteHalf,
+    frames: Sender[Bytes],
     buffer: Bytes,
     framer: turn.Framer,
     permit: Sender[()],
-    reader: Task[()]
+    reader: Task[()],
+    writer: Task[()]
 }
 
 type Allocation {
@@ -159,10 +172,17 @@ fn allocation_index(s: Runtime, address: Addr) -> Option[u64] {
     None
 }
 
-fn disconnect(mut s: Runtime, conn: u64) {
+fn disconnect(mut s: Runtime, conn: u64) waits {
     if let Some(i) = stream_index(s, conn) {
         turn.disconnected(mut s.relay, conn)
-        let _ = list.swap_remove(mut s.streams, i)
+        let Stream(reader: take read_task, writer: take write_task, ..) = list.swap_remove(
+            mut s.streams, i)
+        let mut reader = take read_task
+        let mut writer = take write_task
+        task.cancel(mut reader)
+        task.cancel(mut writer)
+        let _ = task.join(take reader)
+        let _ = task.join(take writer)
     }
 }
 
@@ -261,13 +281,14 @@ fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.Tur
     match o.ingress {
         Udp(_) => send_datagram(mut s.server, o.client, data)?,
         Stream(conn) => if let Some(i) = stream_index(s, conn) {
-            let until = At(s.clock, host.mono_ns(s.clock) + STREAM_WRITE_NS)
-            match send_all(mut s.streams[i].writer, data, until) {
-                Sent => (),
-                Backpressured => {
+            match channel.try_send(s.streams[i].frames, copy_of(data)) {
+                Ok(()) => (),
+                // Drop only whole frames. A writer that has emitted a prefix must
+                // finish it or close the stream, since the wire has no resync marker.
+                Error(Full(_)) => {
                     s.stream_drops += 1
                 },
-                Failed => disconnect(mut s, conn),
+                Error(Closed(_)) => disconnect(mut s, conn),
             }
         },
     }
@@ -355,10 +376,15 @@ fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.
     let (permit, next): (Sender[()], Receiver[()]) = channel.new(1)
     let job = StreamWork(conn, reader: take reader, permit: take next, inbox: channel.sender(
         s.inbox))
-    let child = task.try_spawn(s.tasks, bytes STREAM_TASK_BYTES, take job, read_stream) ?=> |(cap,
-        _)| Capacity(cap)
-    list.push(mut s.streams, Stream(conn, client, writer: take writer, buffer: list.new(),
-        framer: turn.framer(), permit: take permit, reader: take child))
+    let child = task.try_spawn(s.tasks, bytes STREAM_READ_TASK_BYTES, take job, read_stream) ?=> |(
+        cap, _)| Capacity(cap)
+    let (frames, pending): (Sender[Bytes], Receiver[Bytes]) = channel.new(STREAM_SEND_QUEUE)
+    let output = StreamOutput(conn, clock: s.clock, writer: take writer, frames: take pending,
+        inbox: channel.sender(s.inbox))
+    let writing = task.try_spawn(s.tasks, bytes STREAM_WRITE_TASK_BYTES, take output,
+        write_stream) ?=> |(cap, _)| Capacity(cap)
+    list.push(mut s.streams, Stream(conn, client, frames: take frames, buffer: list.new(),
+        framer: turn.framer(), permit: take permit, reader: take child, writer: take writing))
     Ok(())
 }
 
@@ -389,13 +415,13 @@ fn stream_bytes(mut s: Runtime, conn: u64, data: Bytes, until: u64) -> Result[()
     if !alive {
         disconnect(mut s, conn)
     } else if let Some(current) = stream_index(s, conn) {
-        let _ = channel.send(s.streams[current].permit, ())
+        let _ = channel.try_send(s.streams[current].permit, ())
     }
     Ok(())
 }
 
 fn server_batch(mut s: Runtime, until: u64) -> Result[(), turn.TurnError] waits {
-    let batch = channel.receive(s.server.batches) ?=> |_| Config
+    let batch = channel.try_receive(s.server.batches) ?=> |_| Config
     for d in batch.packets {
         let UdpPacket(peer: from, at: start, len: size, truncated, ..) = d
         if !truncated {
@@ -414,7 +440,7 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
     if s.active[i].id != id {
         return Ok(())
     }
-    let batch = channel.receive(s.active[i].port.batches) ?=> |_| Config
+    let batch = channel.try_receive(s.active[i].port.batches) ?=> |_| Config
     for d in batch.packets {
         let UdpPacket(peer: from, at: start, len: size, truncated, ..) = d
         if !truncated {
@@ -562,6 +588,9 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
             AcceptEnded => return Error(Config),
             StreamBytes(conn, take data) => stream_bytes(mut state, conn, data, until)?,
             StreamEnded(conn) => disconnect(mut state, conn),
+            StreamDropped => {
+                state.stream_drops += 1
+            },
             Revoked(take revoke) => on_revoke(mut state, revoke),
         }
     }

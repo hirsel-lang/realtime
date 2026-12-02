@@ -1,0 +1,345 @@
+fn room_at(r: Router, room: peer.RoomId) -> Option[u64] {
+    indexed(r.room_index, room)
+}
+
+fn seat_at(r: Router, room: peer.RoomId, who: peer.Gen) -> Option[u64] {
+    indexed(r.seat_index, (room, who))
+}
+
+fn member_at(r: Router, room: peer.RoomId, who: peer.Gen) -> Option[u64] {
+    indexed(r.member_index, (room, who))
+}
+
+fn publication_at(r: Router, room: peer.RoomId, id: PublicationId) -> Option[u64] {
+    indexed(r.publication_index, (room, id))
+}
+
+fn owned(r: Router, room: peer.RoomId, who: peer.Gen, section: u8) -> Option[u64] {
+    indexed(r.source_index, (room, who, section))
+}
+
+fn down_at(r: Router, room: peer.RoomId, sub: peer.Gen, id: PublicationId) -> Option[u64] {
+    indexed(r.down_index, (room, sub, id))
+}
+
+fn indexed[K: key](table: Map[K, u64], k: K) -> Option[u64] {
+    let at = map.get(table, k)?
+    Some(at)
+}
+
+fn erase_room(mut r: Router, ri: u64) {
+    let _ = map.remove(mut r.room_index, r.rooms[ri].id)
+    let _ = list.swap_remove(mut r.rooms, ri)
+    if ri < list.len(r.rooms) {
+        map.insert(mut r.room_index, r.rooms[ri].id, ri)
+    }
+}
+
+fn erase_seat(mut r: Router, si: u64) {
+    let seat = r.roster[si]
+    let ri = option.unwrap(room_at(r, seat.who.room))
+    let unit: u64 = int.widen(seat.home)
+    r.rooms[ri].seats -= 1
+    r.rooms[ri].seats_by_unit[unit] -= 1
+    let _ = map.remove(mut r.seat_index, (seat.who.room, seat.who.gen))
+    let _ = list.swap_remove(mut r.roster, si)
+    if si < list.len(r.roster) {
+        let who = r.roster[si].who
+        map.insert(mut r.seat_index, (who.room, who.gen), si)
+    }
+}
+
+// ICE paths retain their order from first selection. On a shared tuple, the
+// latest row wins, and an older one becomes visible again when that row leaves.
+type AddressBinding: key {
+    at: Addr,
+    order: u64
+}
+
+type AddressRoute: key {
+    room: peer.RoomId,
+    who: peer.Gen,
+    order: u64,
+    claims: u64
+}
+
+fn forget_address(mut r: Router, mi: u64) {
+    let Some(binding) = r.members[mi].binding else {
+        return
+    }
+    let at = binding.at
+    let mut claim: AddressRoute = clone(option.unwrap(map.get(r.addresses, at)))
+    if claim.claims == 1 {
+        let _ = map.remove(mut r.addresses, at)
+        return
+    }
+    claim.claims -= 1
+    if claim.order == binding.order {
+        let mut found = false
+        for other in 0u64 .. list.len(r.members) {
+            if other == mi {
+                continue
+            }
+            if let Some(candidate) = r.members[other].binding {
+                if candidate.at == at && (!found || candidate.order > claim.order) {
+                    let who = r.members[other].who
+                    claim.room = who.room
+                    claim.who = who.gen
+                    claim.order = candidate.order
+                    found = true
+                }
+            }
+        }
+    }
+    map.insert(mut r.addresses, at, claim)
+}
+
+fn bind_address(mut r: Router, mi: u64, at: Addr) {
+    let order = if let Some(binding) = r.members[mi].binding {
+        forget_address(mut r, mi)
+        binding.order
+    } else {
+        let serial = r.next_address_order
+        r.next_address_order += 1
+        serial
+    }
+    let who = r.members[mi].who
+    let mut claim = AddressRoute(room: who.room, who: who.gen, order: order, claims: 1)
+    if let Some(previous) = map.get(r.addresses, at) {
+        if previous.order > order {
+            claim = clone(previous)
+        }
+        claim.claims = previous.claims + 1
+    }
+    r.members[mi].binding = Some(AddressBinding(at: at, order: order))
+    map.insert(mut r.addresses, at, claim)
+}
+
+fn erase_member(mut r: Router, mi: u64) -> Member {
+    let who = r.members[mi].who
+    let key = (who.room, who.gen)
+    let _ = map.remove(mut r.member_index, key)
+    forget_address(mut r, mi)
+    let removed = list.swap_remove(mut r.members, mi)
+    if mi < list.len(r.members) {
+        let moved = r.members[mi].who
+        map.insert(mut r.member_index, (moved.room, moved.gen), mi)
+    }
+    take removed
+}
+
+fn append_publication(mut r: Router, ri: u64, take value: Publication) -> Result[(), RouterError] {
+    list.try_reserve(mut r.publications, 1) ?=> |c| Capacity(c)
+    map.try_reserve(mut r.publication_index, 1) ?=> |c| Capacity(c)
+    map.try_reserve(mut r.source_index, 1) ?=> |c| Capacity(c)
+    let mut p = take value
+    let pi = list.len(r.publications)
+    p.room_next = r.rooms[ri].publications
+    r.rooms[ri].publications = Some(pi)
+    map.insert(mut r.publication_index, (p.room, p.id), pi)
+    map.insert(mut r.source_index, (p.room, p.owner, p.section), pi)
+    list.push(mut r.publications, take p)
+    Ok(())
+}
+
+fn replace_room_publication(mut r: Router, room: peer.RoomId, at: u64, replacement: Option[u64]) {
+    let ri = option.unwrap(room_at(r, room))
+    let mut head = r.rooms[ri].publications
+    let mut before: Option[u64] = None
+    while let Some(pi) = head {
+        if pi == at {
+            if let Some(prior) = before {
+                r.publications[prior].room_next = replacement
+            } else {
+                r.rooms[ri].publications = replacement
+            }
+            return
+        }
+        before = Some(pi)
+        head = r.publications[pi].room_next
+    }
+}
+
+fn erase_publication(mut r: Router, pi: u64) {
+    let room = r.publications[pi].room
+    let next = r.publications[pi].room_next
+    let key = (room, r.publications[pi].id)
+    let source = (room, r.publications[pi].owner, r.publications[pi].section)
+    replace_room_publication(mut r, room, pi, next)
+    let _ = map.remove(mut r.publication_index, key)
+    let _ = map.remove(mut r.source_index, source)
+    let tail = list.len(r.publications) - 1
+    if tail != pi {
+        let moved_room = r.publications[tail].room
+        let moved_key = (moved_room, r.publications[tail].id)
+        let moved_source = (moved_room, r.publications[tail].owner, r.publications[tail].section)
+        replace_room_publication(mut r, moved_room, tail, Some(pi))
+        map.insert(mut r.publication_index, moved_key, pi)
+        map.insert(mut r.source_index, moved_source, pi)
+    }
+    let _ = list.swap_remove(mut r.publications, pi)
+}
+
+// A down-track has one route to its chosen publication and, during a rebind,
+// one to the publication that still forwards. Both links live in its reserved
+// down-track row. Unlinking the old route on a switch takes constant work.
+type RouteRef: key {
+    down: u64,
+    previous: bool
+}
+
+type RouteLinks: key {
+    before: Option[RouteRef],
+    after: Option[RouteRef],
+    active: u8,
+    resume: u8
+}
+
+fn empty_route_links() -> RouteLinks {
+    RouteLinks(before: None, after: None, active: 0, resume: 0)
+}
+
+fn route_links(r: Router, link: RouteRef) -> RouteLinks {
+    if link.previous {
+        r.downs[link.down].old_route
+    } else {
+        r.downs[link.down].route
+    }
+}
+
+fn set_route_links(mut r: Router, link: RouteRef, links: RouteLinks) {
+    if link.previous {
+        r.downs[link.down].old_route = links
+    } else {
+        r.downs[link.down].route = links
+    }
+}
+
+fn route_publication(r: Router, link: RouteRef) -> u64 {
+    let d = r.downs[link.down]
+    let id = if link.previous {
+        option.unwrap(d.previous)
+    } else {
+        d.publication
+    }
+    option.unwrap(publication_at(r, d.room, id))
+}
+
+fn link_route(mut r: Router, pi: u64, link: RouteRef) {
+    let head = r.publications[pi].routes
+    set_route_links(mut r, link, RouteLinks(before: None, after: head, active: 0, resume: 0))
+    if let Some(prior_head) = head {
+        let mut links = route_links(r, prior_head)
+        links.before = Some(link)
+        set_route_links(mut r, prior_head, links)
+    }
+    r.publications[pi].routes = Some(link)
+}
+
+// Update the ends that point to an existing slot. Removal joins its neighbors.
+// A swap changes their links to the relocated slot.
+fn redirect_route(mut r: Router, pi: u64, links: RouteLinks, moved: Option[RouteRef]) {
+    let next = match moved {
+        Some(_) => moved,
+        None => links.after,
+    }
+    let prev = match moved {
+        Some(_) => moved,
+        None => links.before,
+    }
+    if let Some(before) = links.before {
+        let mut neighbor = route_links(r, before)
+        neighbor.after = next
+        set_route_links(mut r, before, neighbor)
+    } else {
+        r.publications[pi].routes = next
+    }
+    if let Some(after) = links.after {
+        let mut neighbor = route_links(r, after)
+        neighbor.before = prev
+        set_route_links(mut r, after, neighbor)
+    }
+}
+
+fn unlink_route(mut r: Router, pi: u64, link: RouteRef) {
+    let links = route_links(r, link)
+    update_route_mask(mut r, pi, link, 0, 0)
+    redirect_route(mut r, pi, links, None)
+    set_route_links(mut r, link, empty_route_links())
+}
+
+fn link_routes(mut r: Router, d: u64) {
+    let local = RouteRef(down: d, previous: false)
+    let pi = route_publication(r, local)
+    link_route(mut r, pi, local)
+    if let Some(_) = r.downs[d].previous {
+        let previous = RouteRef(down: d, previous: true)
+        let old = route_publication(r, previous)
+        link_route(mut r, old, previous)
+    }
+}
+
+fn unlink_routes(mut r: Router, d: u64) {
+    let local = RouteRef(down: d, previous: false)
+    let pi = route_publication(r, local)
+    unlink_route(mut r, pi, local)
+    if let Some(_) = r.downs[d].previous {
+        let previous = RouteRef(down: d, previous: true)
+        let old = route_publication(r, previous)
+        unlink_route(mut r, old, previous)
+    }
+}
+
+fn link_member_track(mut r: Router, d: u64) {
+    let leg = r.downs[d]
+    if let Some(mi) = member_at(r, leg.room, leg.sub) {
+        r.downs[d].member_next = r.members[mi].tracks
+        r.members[mi].tracks = Some(d)
+    }
+}
+
+fn redirect_member_track(mut r: Router, d: u64, replacement: Option[u64]) {
+    let leg = r.downs[d]
+    let Some(mi) = member_at(r, leg.room, leg.sub) else {
+        return
+    }
+    let mut current = r.members[mi].tracks
+    let mut before: Option[u64] = None
+    while let Some(at) = current {
+        if at == d {
+            if let Some(prev) = before {
+                r.downs[prev].member_next = replacement
+            } else {
+                r.members[mi].tracks = replacement
+            }
+            return
+        }
+        before = Some(at)
+        current = r.downs[at].member_next
+    }
+}
+
+fn erase_down(mut r: Router, d: u64) {
+    let key = (r.downs[d].room, r.downs[d].sub, r.downs[d].publication)
+    let next = r.downs[d].member_next
+    unlink_routes(mut r, d)
+    redirect_member_track(mut r, d, next)
+    let _ = map.remove(mut r.down_index, key)
+    let tail = list.len(r.downs) - 1
+    if tail != d {
+        let current = RouteRef(down: tail, previous: false)
+        let pi = route_publication(r, current)
+        let links = route_links(r, current)
+        redirect_route(mut r, pi, links, Some(RouteRef(down: d, previous: false)))
+        if let Some(_) = r.downs[tail].previous {
+            let previous = RouteRef(down: tail, previous: true)
+            let prior_pi = route_publication(r, previous)
+            let prior_links = route_links(r, previous)
+            redirect_route(mut r, prior_pi, prior_links, Some(RouteRef(down: d, previous: true)))
+        }
+        redirect_member_track(mut r, tail, Some(d))
+        let moved = (r.downs[tail].room, r.downs[tail].sub, r.downs[tail].publication)
+        map.insert(mut r.down_index, moved, d)
+    }
+    let _ = list.swap_remove(mut r.downs, d)
+}

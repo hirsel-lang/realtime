@@ -404,6 +404,72 @@ fn forward_allocates_nothing() -> Result[(), router.RouterError] {
     Ok(())
 }
 
+/// Bug: forwarding scans unrelated demux rows and searches all members once per
+/// subscriber. Oracle: a warm packet needs a fixed lookup allowance plus at most
+/// four candidate visits or keyed lookups per subscriber.
+@test
+fn fanout_work_is_linear() -> Result[(), router.RouterError] {
+    for n in[8u64, 64u64, 512u64] {
+        let mut r = router.router(provide.random(80), test_lease_clock())
+        let room = room_id()
+        let unrelated = if n == 8 {
+            64u64
+        } else {
+            0u64
+        }
+        let members: u16 = int.narrow(n + 2 + unrelated)
+        router.open_room(mut r, room, router.RoomLimits(participants: members, ids: members,
+            publications: 1, down_tracks: 1, audio_forward: 0, pause_delay_ms: 5000, pause: false))?
+        let mut out = result.unwrap(peer.outbox(1500 * n, n))
+        let mut publisher = admit(mut r, 81, session_offer(), 1)
+        let publication = router.publish(mut r, room, publisher.who, 0)?
+        let other = admit(mut r, 2001, session_offer(), n + unrelated + 2)
+        let other_publication = router.publish(mut r, room, other.who, 0)?
+        let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
+        let limits = peer.PeerLimits(sections: 1, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 4,
+            start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
+            repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
+            session_profile: peer.DEFAULT_SESSION)
+        let mut destinations: Map[Addr, ()] = map.new()
+        for i in 0u64 .. n + unrelated {
+            let mut offer = minimal_head(b" d")
+            recv_section(mut offer, b"d", b"96", b"", b"1", b"")
+            let client = admit_limits(mut r, 83 + 2 * i, offer, i + 2, limits)
+            let subscribed = if i < n {
+                map.insert(mut destinations, client.at, ())
+                publication
+            } else {
+                other_publication
+            }
+            router.subscribe(mut r, room, client.who, subscribed, 0, base, 0, mut out)?
+        }
+        let mut now = 10 * MS
+        for seq in 100u16 .. 105u16 {
+            peer.clear_outbox(mut out)
+            let _ = router.take_route_work(mut r)
+            let ts: u32 = int.widen(seq)
+            let mut wire = media_carrying(mut publisher.cs, MEDIA_SSRC, seq, 3000 * ts, b"a", 96,
+                vp8_key())
+            router.deliver(mut r, now, publisher.at, mut wire, mut out)
+            now += MS
+        }
+        for packet in out.pkts {
+            let UdpTx(to: to, ..) = packet
+            if map.remove(mut destinations, to) != Some(()) {
+                fail("the measured media packet used an unrelated or repeated destination")
+            }
+        }
+        if map.len(destinations) != 0 {
+            fail("the measured media packet did not reach every subscriber")
+        }
+        let work = router.take_route_work(mut r)
+        if work > 4 * n + 8 {
+            fail("warm fan-out at \(n) subscribers visited \(work) candidates")
+        }
+    }
+    Ok(())
+}
+
 // Each poll at `at` lets out exactly the packets `seqs` names, in order, to `c`.
 fn paced_out(mut r: router.Router, at: u64, mut c: Client, seqs: List[u16], mut out: peer.Outbox,
     take what: String) {

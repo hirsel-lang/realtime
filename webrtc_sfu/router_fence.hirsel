@@ -1,13 +1,9 @@
 // RTC-5's control order and RTC-7's fence: the fence table, the tag check, and what
 // a revoke, a suspend and a close (RTC-10) do on a unit.
 // ---- RTC-7: the fence table and the tag check ----
-fn entry_of(r: Router, ri: u64, id: u64) -> Option[u64] {
-    for i in 0u64 .. list.len(r.rooms[ri].ids) {
-        if r.rooms[ri].ids[i] == id {
-            return Some(i)
-        }
-    }
-    None
+fn fence_entry(r: Router, ri: u64, id: u64) -> Option[Option[u64]] {
+    let epoch = map.get(r.rooms[ri].fences, id)?
+    Some(clone(epoch))
 }
 
 /// Whether generation `g` of a participant of `room` is at or below its fence.
@@ -20,12 +16,9 @@ pub fn fenced(r: Router, room: peer.RoomId, g: peer.Gen) -> bool {
 
 fn fenced_at(r: Router, ri: u64, g: peer.Gen) -> bool {
     let Gen(id: id, epoch: epoch) = g
-    let Some(e) = entry_of(r, ri, id) else {
-        return false
-    }
-    match r.rooms[ri].fenced[e] {
-        Some(f) => epoch <= f,
-        None => false,
+    match fence_entry(r, ri, id) {
+        Some(Some(f)) => epoch <= f,
+        _ => false,
     }
 }
 
@@ -420,24 +413,36 @@ pub fn close_room(mut r: Router, room: peer.RoomId, mut out: peer.Outbox) -> Res
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
-    let _ = list.remove(mut r.rooms, ri)
-    list.retain(mut r.roster, scoped fn(s: Seat) -> bool {
-        s.who.room != room
-    })
-    list.retain(mut r.members, scoped fn(m: Member) -> bool {
-        m.who.room != room
-    })
+    let mut next = 0u64
+    while next < list.len(r.downs) {
+        if r.downs[next].room == room {
+            erase_down(mut r, next)
+        } else {
+            next += 1
+        }
+    }
+    while let Some(pi) = r.rooms[ri].publications {
+        erase_publication(mut r, pi)
+    }
+    next = 0
+    while next < list.len(r.members) {
+        if r.members[next].who.room == room {
+            let _ = erase_member(mut r, next)
+        } else {
+            next += 1
+        }
+    }
+    next = 0
+    while next < list.len(r.roster) {
+        if r.roster[next].who.room == room {
+            erase_seat(mut r, next)
+        } else {
+            next += 1
+        }
+    }
+    erase_room(mut r, ri)
     list.retain(mut r.parked, scoped fn(m: Member) -> bool {
         m.who.room != room
-    })
-    list.retain(mut r.publications, scoped fn(p: Publication) -> bool {
-        p.room != room
-    })
-    list.retain(mut r.downs, scoped fn(d: Down) -> bool {
-        d.room != room
-    })
-    list.retain(mut r.rows, scoped fn(w: Row) -> bool {
-        w.room != room
     })
     list.retain(mut r.posts, scoped fn(p: Post) -> bool {
         carry_room(p.carried.carry) != room
@@ -461,25 +466,17 @@ fn fence(mut r: Router, room: peer.RoomId, id: u64, epoch: u64, mut out: peer.Ou
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
-    let e = match entry_of(r, ri, id) {
-        Some(idx) => idx,
-        None => {
-            if list.len(r.rooms[ri].ids) >= int.widen(r.rooms[ri].limits.ids) {
-                return Error(Limit(int.widen(r.rooms[ri].limits.ids)))
-            }
-            list.push(mut r.rooms[ri].ids, id)
-            list.push(mut r.rooms[ri].fenced, None)
-            list.len(r.rooms[ri].ids) - 1
-        },
+    let old = fence_entry(r, ri, id)
+    if old == None && map.len(r.rooms[ri].fences) >= int.widen(r.rooms[ri].limits.ids) {
+        return Error(Limit(int.widen(r.rooms[ri].limits.ids)))
     }
-    let raised = match r.rooms[ri].fenced[e] {
-        Some(f) if f >= epoch => f,
+    let raised = match old {
+        Some(Some(f)) => order.max(f, epoch),
         _ => epoch,
     }
-    r.rooms[ri].fenced[e] = Some(raised)
+    map.insert(mut r.rooms[ri].fences, id, Some(raised))
     let barred: peer.Gen = Gen(id: id, epoch: raised)
-    // Steps 1 and 3: the sessions at or below the fence close without notice, their
-    // rows go, and every down-track of their publications and of their subscriptions ends.
+    // The fence closes old sessions and ends their publications and subscriptions.
     let mut i = 0u64
     while i < list.len(r.roster) {
         let Gen(id: sid, epoch: sep) = r.roster[i].who.gen
@@ -581,7 +578,7 @@ fn drop_seat(mut r: Router, si: u64, notify: bool, mut out: peer.Outbox) {
                     settle(mut r, k)
                 }
             }
-            let _ = list.remove(mut r.publications, i)
+            erase_publication(mut r, i)
         } else {
             i += 1
         }
@@ -594,20 +591,12 @@ fn drop_seat(mut r: Router, si: u64, notify: bool, mut out: peer.Outbox) {
             d += 1
         }
     }
-    let mut w = 0u64
-    while w < list.len(r.rows) {
-        if r.rows[w].room == who.room && r.rows[w].who == who.gen {
-            let _ = list.remove(mut r.rows, w)
-        } else {
-            w += 1
-        }
-    }
     let Some(s) = seat_at(r, who.room, who.gen) else {
         return
     }
-    let _ = list.remove(mut r.roster, s)
+    erase_seat(mut r, s)
     if let Some(mi) = member_at(r, who.room, who.gen) {
-        let m = list.remove(mut r.members, mi)
+        let m = erase_member(mut r, mi)
         let Member(who: _, session: take session, ..) = take m
         peer.close(take session, notify, mut out)
     }
