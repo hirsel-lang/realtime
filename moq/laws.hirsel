@@ -2,8 +2,10 @@
 // against the Table 4 varint widths; none was produced by this package's encoder.
 fn vi64_vector(wire: Bytes, canonical: Bytes, expected: u64) {
     let mut at = 0u64
-    if result.unwrap(codec.read_vi64(wire, mut at, list.len(wire))) != expected || at != list.len(
-        wire) {
+    let decoded = result.unwrap(result.unwrap(bound bytes 0 {
+        codec.read_vi64(wire, mut at, list.len(wire))
+    }))
+    if decoded != expected || at != list.len(wire) {
         fail("moqt-23 varint decode")
     }
     let mut out: Bytes = list.new()
@@ -107,6 +109,21 @@ fn datagram_vector(wire: Bytes, payload_at: u64, expected: codec.Datagram) {
     }
     if out != wire {
         fail("moqt-23 datagram encode")
+    }
+    let prefix = result.unwrap(result.unwrap(bound bytes 0 {
+        codec.datagram_prefix(expected, end - payload_at)
+    }))
+    if let Some(p) = prefix {
+        if list.len(expected.properties) != 0 || p.len != payload_at {
+            fail("inline datagram prefix has the wrong range")
+        }
+        for i in 0u64 .. p.len {
+            if p.data[i] != wire[i] {
+                fail("inline datagram prefix differs from moqt-23")
+            }
+        }
+    } else if list.len(expected.properties) == 0 {
+        fail("a datagram without properties should have an inline prefix")
     }
 }
 

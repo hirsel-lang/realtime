@@ -19,24 +19,24 @@ type ResetInfo {
     size: u64
 }
 
-fn new_window(limit: u64) -> Window {
+fn new_window(limit: u64) -> Window noalloc {
     Window(limit: limit, used: 0, released: 0, blocked: None)
 }
 
-fn credit(data: u64, bidi: u64, uni: u64) -> Credit {
+fn credit(data: u64, bidi: u64, uni: u64) -> Credit noalloc {
     Credit(data: new_window(data), bidi: new_window(bidi), uni: new_window(uni))
 }
 
-fn offers_flow(c: Credit) -> bool {
+fn offers_flow(c: Credit) -> bool noalloc {
     c.data.limit > 0 || c.bidi.limit > 0 || c.uni.limit > 0
 }
 
-fn start_credit(mut w: Endpoint, i: u64, k: u64) {
+fn start_credit(mut w: Endpoint, i: u64, k: u64) noalloc {
     w.conns[i].sessions[k].rx = credit(w.limits.data, w.limits.streams_bidi, w.limits.streams_uni)
     w.conns[i].sessions[k].tx = clone(w.conns[i].peer_credit)
 }
 
-fn stream_window(c: Credit, bidi: bool) -> Window {
+fn stream_window(c: Credit, bidi: bool) -> Window noalloc {
     if bidi {
         clone(c.bidi)
     } else {
@@ -44,7 +44,7 @@ fn stream_window(c: Credit, bidi: bool) -> Window {
     }
 }
 
-fn count_stream(mut c: Credit, bidi: bool) {
+fn count_stream(mut c: Credit, bidi: bool) noalloc {
     if bidi {
         c.bidi.used += 1
     } else {
@@ -200,7 +200,7 @@ fn wt_reset(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, id: quic.Stre
     }
 }
 
-fn stream_send_room(w: Endpoint, i: u64, k: u64) -> u64 {
+fn stream_send_room(w: Endpoint, i: u64, k: u64) -> u64 noalloc {
     if !flow(w, i) {
         return h3.wire.MAX_VARINT
     }
@@ -258,7 +258,7 @@ fn refund_reset(mut w: Endpoint, e: quic.Endpoint, i: u64, k: u64, id: quic.Stre
     }
 }
 
-fn flow_capsule(kind: u64) -> bool {
+fn flow_capsule(kind: u64) -> bool noalloc {
     kind == wt_wire.CAPSULE_WT_MAX_DATA || kind == wt_wire.CAPSULE_WT_DATA_BLOCKED || kind ==
         wt_wire.CAPSULE_WT_MAX_STREAMS_BIDI || kind == wt_wire.CAPSULE_WT_MAX_STREAMS_UNI || kind ==
         wt_wire.CAPSULE_WT_STREAMS_BLOCKED_BIDI || kind == wt_wire.CAPSULE_WT_STREAMS_BLOCKED_UNI

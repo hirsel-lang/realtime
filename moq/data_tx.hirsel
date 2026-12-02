@@ -61,7 +61,7 @@ fn release_unused_pub_track(mut s: Session, track: codec.TrackName) {
 /// MOQ-5 priority mapping onto quic.Priority (moqt-23 §5.1.2).
 /// Returns None if `group - base >= 2^48` (subscription must end with PUBLISH_DONE).
 pub fn object_priority(sub_prio: u8, pub_prio: u8, order_dir: codec.Direction, base_group: u64,
-    group: u64, mode: Mode, subgroup: u64, object_id: u64) -> Option[quic.Priority] {
+    group: u64, mode: Mode, subgroup: u64, object_id: u64) -> Option[quic.Priority] noalloc {
     if group < base_group {
         return None
     }

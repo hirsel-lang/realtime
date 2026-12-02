@@ -366,8 +366,10 @@ fn pooled_datagrams_stay_with_their_session() -> Result[(), ()] {
     // Equal full-width tags: dropping a's leaves b's.
     send_on(mut client, a, b"a1", full)
     send_on(mut client, b, b"b1", full)
-    expect(webtransport.drop_datagrams(client.wt, mut client.q, a, full), 1,
-        "a's drop removes its datagram only")
+    let removed = result.unwrap(bound bytes 0 {
+        webtransport.drop_datagrams(client.wt, mut client.q, a, full)
+    })
+    expect(removed, 1, "a's drop removes its datagram only")
     list.clear(mut server.app)
     settle(mut client, mut server, 6)
     only(datagrams_of(server.app, bh), b"b1", "b's datagram survives a's drop of an equal tag")

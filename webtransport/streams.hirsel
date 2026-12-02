@@ -5,7 +5,7 @@
 /// Where a session id leads: a live session, one still being set up, or none.
 type Place = At(u64) | Wait | Gone
 
-fn bidi_of(id: quic.StreamId) -> bool {
+fn bidi_of(id: quic.StreamId) -> bool noalloc {
     let quic.StreamId(n) = id
     n & 2 == 0
 }
@@ -76,7 +76,7 @@ fn request_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.Stream
 
 /// Where session id sid leads. A server waits for a client bidirectional stream not yet
 /// opened or not yet read; a client waits for its CONNECT's response.
-fn place(conn: Conn, sid: u64) -> Place {
+fn place(conn: Conn, sid: u64) -> Place noalloc {
     let target: quic.StreamId = StreamId(sid)
     if let Some(k) = session_index(conn, target) {
         return match conn.sessions[k].phase {
@@ -123,7 +123,7 @@ fn wt_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, take stream: Parked,
 }
 
 fn owned_stream(id: quic.StreamId, header: u64, recv_header: u64, recv: bool, can_send: bool) ->
-    Owned {
+    Owned noalloc {
     Owned(id: id, header: header, recv_header: recv_header, received: 0, written: 0,
         fin_queued: false, consumed: 0, discarded: false, reset: false, waiting: 0, recv: recv,
         send: can_send)
@@ -289,12 +289,12 @@ fn on_datagram(mut w: Endpoint, mut e: quic.Endpoint, i: u64, slice: quic.Payloa
 }
 
 /// The session k whose WT stream id is.
-fn owner(conn: Conn, id: quic.StreamId) -> Option[u64] {
+fn owner(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
     let sid = option.copied(map.get(conn.stream_owners, id))?
     session_index(conn, sid)
 }
 
-fn stream_index(session: Session, id: quic.StreamId) -> Option[u64] {
+fn stream_index(session: Session, id: quic.StreamId) -> Option[u64] noalloc {
     option.copied(map.get(session.stream_slots, id))
 }
 

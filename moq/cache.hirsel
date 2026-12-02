@@ -87,7 +87,7 @@ fn retained_properties(p: Bytes) -> u64 {
     rounded_bytes(list.capacity(p))
 }
 
-fn rounded_bytes(n: u64) -> u64 {
+fn rounded_bytes(n: u64) -> u64 noalloc {
     (n + 7) / 8 * 8
 }
 

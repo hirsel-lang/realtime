@@ -3,7 +3,7 @@
 // codes are mapped into draft-17 §4.4's range, and a reset keeps the stream's header with
 // RESET_STREAM_AT.
 /// Session s's connection and session indexes.
-fn find(w: Endpoint, s: SessionHandle) -> Result[(u64, u64), WtError] {
+fn find(w: Endpoint, s: SessionHandle) -> Result[(u64, u64), WtError] noalloc {
     let SessionHandle(conn: c, id: id) = s
     let Some(i) = conn_index(w, c) else {
         return Error(UnknownSession)
@@ -16,7 +16,7 @@ fn find(w: Endpoint, s: SessionHandle) -> Result[(u64, u64), WtError] {
 
 /// Session s's indexes, and its WT stream's index within it.
 fn find_stream(w: Endpoint, s: SessionHandle, stream: quic.StreamId) -> Result[(u64, u64, u64),
-    WtError] {
+    WtError] noalloc {
     let (i, k) = find(w, s)?
     if let Some(j) = stream_index(w.conns[i].sessions[k], stream) {
         return Ok((i, k, j))
@@ -26,7 +26,7 @@ fn find_stream(w: Endpoint, s: SessionHandle, stream: quic.StreamId) -> Result[(
 
 /// Whether session k may carry streams and datagrams: live, or a client's CONNECT awaiting
 /// its response (draft-17 §4).
-fn usable(conn: Conn, k: u64) -> bool {
+fn usable(conn: Conn, k: u64) -> bool noalloc {
     match conn.sessions[k].phase {
         Live => true,
         Awaiting(_) => conn.client,

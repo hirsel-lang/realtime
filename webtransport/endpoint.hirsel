@@ -299,7 +299,7 @@ pub fn endpoint(take admission: Admission, take limits: Limits, settings: Settin
 }
 
 /// Total lookup and backlog-drain steps performed by connection, session and stream routing.
-pub fn lookup_steps(w: Endpoint) -> u64 {
+pub fn lookup_steps(w: Endpoint) -> u64 noalloc {
     w.lookup_steps
 }
 
@@ -362,21 +362,21 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
     int.checked_add(connection_bytes, session_bytes)
 }
 
-fn conn_index_counted(mut w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] {
+fn conn_index_counted(mut w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] noalloc {
     w.lookup_steps += 1
     option.copied(map.get(w.conn_slots, c))
 }
 
-fn owner_counted(mut w: Endpoint, i: u64, id: quic.StreamId) -> Option[u64] {
+fn owner_counted(mut w: Endpoint, i: u64, id: quic.StreamId) -> Option[u64] noalloc {
     w.lookup_steps += 1
     owner(w.conns[i], id)
 }
 
-fn conn_index(w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] {
+fn conn_index(w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] noalloc {
     option.copied(map.get(w.conn_slots, c))
 }
 
-fn session_index(conn: Conn, id: quic.StreamId) -> Option[u64] {
+fn session_index(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
     option.copied(map.get(conn.session_slots, id))
 }
 
@@ -437,7 +437,7 @@ fn new_session(id: quic.StreamId, take phase: Phase, first: Option[u64]) -> Sess
 
 /// Whether the application holds this session: it was emitted as Requested (server) or
 /// returned by connect (client).
-fn app_holds(conn: Conn, k: u64) -> bool {
+fn app_holds(conn: Conn, k: u64) -> bool noalloc {
     if conn.client {
         return true
     }
@@ -448,7 +448,7 @@ fn app_holds(conn: Conn, k: u64) -> bool {
     }
 }
 
-fn counts_live(conn: Conn, k: u64) -> bool {
+fn counts_live(conn: Conn, k: u64) -> bool noalloc {
     if conn.client {
         return true
     }
@@ -462,7 +462,7 @@ fn counts_live(conn: Conn, k: u64) -> bool {
 /// The quic.DatagramTag owner of the session whose CONNECT stream is sid (WT-4): one more
 /// than sid, so it is never 0, the owner raw quic callers use, and never repeats within a
 /// connection, since quic never reuses a stream id there.
-fn datagram_owner(sid: u64) -> u64 {
+fn datagram_owner(sid: u64) -> u64 noalloc {
     sid + 1
 }
 
@@ -606,11 +606,11 @@ fn start(mut w: Endpoint, mut e: quic.Endpoint, i: u64, mut out: List[Event]) {
 }
 
 /// Whether our SETTINGS offer draft-17 §5 flow control.
-fn local_flow(limits: Limits) -> bool {
+fn local_flow(limits: Limits) -> bool noalloc {
     limits.streams_bidi > 0 || limits.streams_uni > 0 || limits.data > 0
 }
 
-fn flow(w: Endpoint, i: u64) -> bool {
+fn flow(w: Endpoint, i: u64) -> bool noalloc {
     local_flow(w.limits) && offers_flow(w.conns[i].peer_credit)
 }
 
@@ -706,11 +706,11 @@ pub fn poll(mut w: Endpoint, mut e: quic.Endpoint, now: u64, mut out: List[Event
 
 /// Datagrams dropped because they named no live or pending session, or found the buffer
 /// full (WT-4).
-pub fn dropped_datagrams(w: Endpoint) -> u64 {
+pub fn dropped_datagrams(w: Endpoint) -> u64 noalloc {
     w.dropped
 }
 
-fn peer_initiated(conn: Conn, id: quic.StreamId) -> bool {
+fn peer_initiated(conn: Conn, id: quic.StreamId) -> bool noalloc {
     let quic.StreamId(n) = id
     let server_initiated = n & 1 == 1
     server_initiated == conn.client
@@ -731,12 +731,12 @@ fn opened(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mut 
 /// The longest HEADERS frame read before it is decoded. HPACK's longest code is 30 bits
 /// (RFC 7541 Appendix B), so a string of n coded bytes decodes to at least 8n/30, and a
 /// frame past 4 × header_bytes + 64 decodes past header_bytes.
-fn request_bound(limits: Limits) -> u64 {
+fn request_bound(limits: Limits) -> u64 noalloc {
     let header: u64 = int.widen(limits.header_bytes)
     4 * header + 64
 }
 
-fn head_index(conn: Conn, id: quic.StreamId) -> Option[u64] {
+fn head_index(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
     for h in 0u64 .. list.len(conn.heads) {
         if conn.heads[h].id == id {
             return Some(h)

@@ -59,7 +59,7 @@ const MAX_NAMESPACE_FIELDS: u64 = 32
 
 const MAX_REASON: u64 = 1024
 
-pub fn refusal(e: WireError) -> Refusal {
+pub fn refusal(e: WireError) -> Refusal noalloc {
     match e {
         Truncated => NeedMore,
         Bounds => CloseSession(0x1),
@@ -80,18 +80,18 @@ pub fn refusal(e: WireError) -> Refusal {
     }
 }
 
-fn cursor(input: Bytes, at: u64, end: u64) -> Result[Cursor, WireError] {
+fn cursor(input: Bytes, at: u64, end: u64) -> Result[Cursor, WireError] noalloc {
     if at > end || end > list.len(input) {
         return Error(Bounds)
     }
     Ok(Cursor(at: at, end: end))
 }
 
-fn left(c: Cursor) -> u64 {
+fn left(c: Cursor) -> u64 noalloc {
     c.end - c.at
 }
 
-fn advance(mut c: Cursor, len: u64) -> Result[u64, WireError] {
+fn advance(mut c: Cursor, len: u64) -> Result[u64, WireError] noalloc {
     if len > c.end - c.at {
         return Error(Truncated)
     }
@@ -101,27 +101,27 @@ fn advance(mut c: Cursor, len: u64) -> Result[u64, WireError] {
 }
 
 /// The next `len` bytes as a cursor of their own; `c` moves past them.
-fn within(mut c: Cursor, len: u64) -> Result[Cursor, WireError] {
+fn within(mut c: Cursor, len: u64) -> Result[Cursor, WireError] noalloc {
     let at = advance(mut c, len)?
     Ok(Cursor(at: at, end: at + len))
 }
 
 /// The bytes left in `c`, which is then empty.
-fn rest(mut c: Cursor) -> Cursor {
+fn rest(mut c: Cursor) -> Cursor noalloc {
     let r = Cursor(at: c.at, end: c.end)
     c.at = c.end
     r
 }
 
 /// A shortfall inside a range whose length was already given is malformed input, not a wait.
-fn short(e: WireError, malformed: WireError) -> WireError {
+fn short(e: WireError, malformed: WireError) -> WireError noalloc {
     match e {
         Truncated => malformed,
         other => other,
     }
 }
 
-fn octet(input: Bytes, mut c: Cursor) -> Result[u8, WireError] {
+fn octet(input: Bytes, mut c: Cursor) -> Result[u8, WireError] noalloc {
     let at = advance(mut c, 1)?
     Ok(input[at])
 }
@@ -147,7 +147,7 @@ fn sized(input: Bytes, mut c: Cursor, max: u64) -> Result[Bytes, WireError] {
 /// moqt-23 §8.1: the count of leading one bits in the first byte gives the length, 1 to 9
 /// bytes; the rest of the first byte and the following bytes are the value, big-endian. A
 /// longer form than needed is valid.
-fn vi(input: Bytes, mut c: Cursor) -> Result[u64, WireError] {
+fn vi(input: Bytes, mut c: Cursor) -> Result[u64, WireError] noalloc {
     let mut d = Cursor(at: c.at, end: c.end)
     let first = octet(input, mut d)?
     let mut size = 1u64
@@ -170,7 +170,7 @@ fn vi(input: Bytes, mut c: Cursor) -> Result[u64, WireError] {
     Ok(n)
 }
 
-pub fn read_vi64(input: Bytes, mut at: u64, end: u64) -> Result[u64, WireError] {
+pub fn read_vi64(input: Bytes, mut at: u64, end: u64) -> Result[u64, WireError] noalloc {
     let mut c = cursor(input, at, end)?
     let n = vi(input, mut c)?
     at = c.at
@@ -192,7 +192,7 @@ fn put_uint(mut out: Bytes, n: u64, size: u64) {
     }
 }
 
-fn vi64_width(n: u64) -> u64 {
+fn vi64_width(n: u64) -> u64 noalloc {
     let mut size = 1u64
     while size < 9 && (n >> (7 * size)) != 0 {
         size += 1
@@ -200,7 +200,7 @@ fn vi64_width(n: u64) -> u64 {
     size
 }
 
-fn vi64_marked(n: u64, size: u64) -> u64 {
+fn vi64_marked(n: u64, size: u64) -> u64 noalloc {
     if size == 9 {
         return n
     }
@@ -328,7 +328,7 @@ fn namespace(input: Bytes, mut c: Cursor) -> Result[Namespace, WireError] {
     Ok(Namespace(fields))
 }
 
-fn namespace_len(ns: Namespace) -> u64 {
+fn namespace_len(ns: Namespace) -> u64 noalloc {
     let mut total = 0u64
     match ns {
         Namespace(fields) => {

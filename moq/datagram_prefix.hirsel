@@ -7,33 +7,47 @@ pub type DatagramPrefix {
 }
 
 /// MEM-24 growth of the Bytes that the original datagram encoder reserved.
-pub fn datagram_copy_capacity(cap: u64, needed: u64) -> u64 {
+pub fn datagram_copy_capacity(cap: u64, needed: u64) -> u64 noalloc {
     if needed <= cap {
         return cap
     }
-    order.max(needed, order.max(4, cap * 2))
+    let growth = if cap < 2 {
+        4u64
+    } else {
+        cap * 2
+    }
+    if needed > growth {
+        needed
+    } else {
+        growth
+    }
 }
 
-fn prefix_byte(mut p: DatagramPrefix, b: u8) {
+fn prefix_byte(mut p: DatagramPrefix, b: u8) noalloc {
     p.data[p.len] = b
     p.len += 1
 }
 
-fn prefix_vi64(mut p: DatagramPrefix, n: u64) {
+fn prefix_vi64(mut p: DatagramPrefix, n: u64) noalloc {
     let width = vi64_width(n)
     p.copy_capacity = datagram_copy_capacity(p.copy_capacity, p.len + width)
     if width == 9 {
         prefix_byte(mut p, 0xff)
     }
     let x = vi64_marked(n, width)
-    let mut remaining = order.min(width, 8)
+    let mut remaining = if width == 9 {
+        8u64
+    } else {
+        width
+    }
     while remaining > 0 {
         remaining -= 1
         prefix_byte(mut p, int.truncate(x >> (remaining * 8)))
     }
 }
 
-pub fn datagram_prefix(d: Datagram, payload_len: u64) -> Result[Option[DatagramPrefix], WireError] {
+pub fn datagram_prefix(d: Datagram, payload_len: u64) -> Result[Option[DatagramPrefix],
+    WireError] noalloc {
     let flags = datagram_flags(d, payload_len)?
     if list.len(d.properties) != 0 {
         return Ok(None)
