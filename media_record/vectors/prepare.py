@@ -1,34 +1,39 @@
-"""Stage the recorder's tests against the installed toolchain packages."""
+"""Compose and run the recorder vectors in a disposable copy of the workspace."""
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
+
+CHECKOUT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(CHECKOUT / "ci"))
+from workspace import copy_workspace
 
 
 def main():
     work = Path(sys.argv[1]).resolve()
     compiler = os.environ.get("HIRSEL", "hirsel")
     vectors = Path(__file__).resolve().parent
-    package = vectors.parent
-    shutil.rmtree(work, ignore_errors=True)
-    target = work / "media_record"
-    target.mkdir(parents=True)
-    for source in package.glob("*.hirsel"):
-        shutil.copyfile(source, target / source.name)
-    manifest = target / "hirsel.hcfg"
-    shutil.copyfile(package / manifest.name, manifest)
-    # The distribution's staging command checks the original authority ceilings
-    # against the installed dependency graph before rebinding the path edges.
-    installed = subprocess.check_output([compiler, "--stage-toolchain-package", target])
-    manifest.write_bytes(installed)
-    shutil.copyfile(vectors / "dump.hirsel", target / "dump.hirsel")
     out = work / "out"
-    out.mkdir()
-    composed = subprocess.check_output([
-        compiler, "config", "vector-package", manifest, vectors / "test.hcfg", out,
-    ])
-    manifest.write_bytes(composed)
+    if out.is_dir():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+
+    with tempfile.TemporaryDirectory(prefix="recorder-workspace-") as directory:
+        staged = Path(directory)
+        copy_workspace(compiler, CHECKOUT, staged)
+        recorder = staged / "media_record"
+        manifest = recorder / "hirsel.hcfg"
+        shutil.copyfile(vectors / "dump.hirsel", recorder / "dump.hirsel")
+        manifest.write_bytes(subprocess.check_output([
+            compiler, "config", "vector-package", manifest, vectors / "test.hcfg", out,
+        ]))
+        subprocess.run([compiler, "fetch", recorder, "--locked"], check=True)
+        subprocess.run([
+            compiler, "test", recorder, "--frozen", "--exact", "hirsel.ai/media_record@1/vectors/dump",
+            *sys.argv[2:],
+        ], check=True, cwd=staged)
 
 
 if __name__ == "__main__":

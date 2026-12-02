@@ -7,7 +7,5 @@ package=$(cd "$(dirname "$0")" && pwd)
 compiler=${HIRSEL:-hirsel}
 work=$1
 shift
-HIRSEL="$compiler" python3 -I "$package/vectors/prepare.py" "$work"
-"$compiler" lock "$work/media_record"
-(cd "$work" && "$compiler" test media_record --frozen --exact hirsel.ai/media_record@1/vectors/dump "$@")
+HIRSEL="$compiler" python3 -I "$package/vectors/prepare.py" "$work" "$@"
 python3 -I "$package/vectors/validate.py" "$work"
