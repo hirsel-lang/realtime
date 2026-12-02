@@ -210,7 +210,8 @@ const PLAIN_RX: Addr = Addr(ip: V4(10, 0, 0, 3), port: 5004)
 
 const SFU_TX: Addr = Addr(ip: V4(10, 0, 0, 1), port: 5004)
 
-const RED_SOCKET: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536)
+const RED_SOCKET: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536, recv_bytes: 0,
+    send_bytes: 0)
 
 const RED_FRAMES: u64 = 500
 
@@ -310,7 +311,7 @@ fn red_listen(take end: RedListener) -> RedHeard waits {
 
 fn red_send_datagram(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
     let mut tx: List[UdpTx] = list.with_capacity(1)
-    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0))
+    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
         fail("sim.udp did not commit the datagram")
     }

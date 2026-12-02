@@ -526,7 +526,7 @@ fn units_on_loopback(net: Net, clock: Clock) -> Result[(), router.RouterError] w
 @test
 fn doorbell_retries_after_refusal(network: Net, clock: Clock) -> Result[(),
     router.RouterError] waits {
-    let options = UdpOptions(slots: 8, slot_bytes: 1536)
+    let options = UdpOptions(slots: 8, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
     let (take socket0, first) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket1, second) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket2, third) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
@@ -588,7 +588,7 @@ fn media_queue_holds_the_unit_burst(network: Net, clock: Clock) -> Result[(),
     let mut data: Bytes = list.with_capacity(1500)
     list.fill(mut data, 1500, 7)
     let mut requests: List[UdpTx] = list.with_capacity(1)
-    list.push(mut requests, UdpTx(to: destination, at: 0, len: 1500, ecn: 0))
+    list.push(mut requests, UdpTx(to: destination, at: 0, len: 1500, ecn: 0, dscp: 0))
     let until = host.mono_ns(clock) + 50000000u64
     let Ok(1) = host.udp_send(mut from, data, requests, At(clock, until)) else {
         fail("the loopback send failed")

@@ -170,7 +170,7 @@ pub fn udp_options(slots: u32, datagram_bytes: u16) -> Option[UdpOptions] {
     }
     let width: u32 = int.widen(datagram_bytes)
     let stride = order.max(1536u32, (width + 256u32 + 7u32) / 8u32 * 8u32)
-    Some(UdpOptions(slots: slots, slot_bytes: stride))
+    Some(UdpOptions(slots: slots, slot_bytes: stride, recv_bytes: 0, send_bytes: 0))
 }
 
 pub fn queues_valid(q: MediaQueues) -> bool {
@@ -205,7 +205,7 @@ pub fn fixed_bytes(index: u16, units: u16, plane: Plane, q: MediaQueues, pool: r
     let width: u64 = int.widen(q.datagram_bytes)
     let buffers = priced(1, RECEIVE_BATCH * width) + priced(bytes[UdpPacket], RECEIVE_BATCH) +
         priced(1, width)
-    let UdpOptions(slots: n, slot_bytes: each) = socket
+    let UdpOptions(slots: n, slot_bytes: each, ..) = socket
     let slots: u64 = int.widen(n)
     let rows = match router.pool_bytes(pool) {
         Some(b) => b,
@@ -1017,9 +1017,9 @@ pub fn ready(mut u: Unit) -> u64 {
     let n = list.len(u.out.pkts)
     if let Some(r) = u.allocations {
         for i in 0u64 .. n {
-            let UdpTx(to, at, len, ecn) = u.out.pkts[i]
+            let UdpTx(to, at, len, ecn, dscp) = u.out.pkts[i]
             u.out.pkts[i] = UdpTx(to: allocation_address(r, to, r.advertised, r.bind_ip), at, len,
-                ecn)
+                ecn, dscp)
         }
     }
     if u.limit != 0 && n > u.limit {
@@ -1044,7 +1044,7 @@ pub fn committed(mut u: Unit, k: u64) {
 fn advance(mut u: Unit, k: u64, sent: bool) {
     if sent && u.tapping {
         for i in 0u64 .. k {
-            let UdpTx(to, at, len, ecn: _) = u.out.pkts[i]
+            let UdpTx(to, at, len, ecn: _, ..) = u.out.pkts[i]
             list.push(mut u.tap, Sent(to: to, tag: u.out.tags[i], data: copy_out(u.out.data, at,
                 len)))
         }
@@ -1053,11 +1053,11 @@ fn advance(mut u: Unit, k: u64, sent: bool) {
     let mut w = 0u64
     let mut kept = 0u64
     for i in k .. n {
-        let UdpTx(to, at, len, ecn) = u.out.pkts[i]
+        let UdpTx(to, at, len, ecn, ..) = u.out.pkts[i]
         if at != w {
             list.copy_within(mut u.out.data, at, w, len)
         }
-        u.out.pkts[kept] = UdpTx(to: to, at: w, len: len, ecn: ecn)
+        u.out.pkts[kept] = UdpTx(to: to, at: w, len: len, ecn: ecn, dscp: 0)
         u.out.tags[kept] = u.out.tags[i]
         w += len
         kept += 1

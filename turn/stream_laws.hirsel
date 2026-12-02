@@ -367,7 +367,8 @@ const SEND_NS: u64 = 10000000000
 
 const UDP_PAYLOAD: u64 = 100
 
-const LOSS_SOCKET: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536)
+const LOSS_SOCKET: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536, recv_bytes: 0,
+    send_bytes: 0)
 
 /// UDP payload k: k in its first 8 bytes, then payload k's pattern.
 fn numbered(k: u64) -> Bytes {
@@ -379,7 +380,7 @@ fn numbered(k: u64) -> Bytes {
 
 fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
     let mut tx: List[UdpTx] = list.with_capacity(1)
-    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0))
+    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
         fail("sim.udp did not commit the datagram")
     }

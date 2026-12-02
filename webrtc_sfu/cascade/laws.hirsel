@@ -7,7 +7,7 @@ const K_EDGE_ADDR: Addr = Addr(ip: V4(10, 1, 0, 2), port: 4501)
 
 const K_ROGUE_ADDR: Addr = Addr(ip: V4(10, 1, 0, 3), port: 4502)
 
-const K_SOCKET: UdpOptions = UdpOptions(slots: 64, slot_bytes: 1792)
+const K_SOCKET: UdpOptions = UdpOptions(slots: 64, slot_bytes: 1792, recv_bytes: 0, send_bytes: 0)
 
 const K_END: u64 = 5000 * MS
 

@@ -2,7 +2,7 @@
 // Every unit runs `units.turn` over its own simulated socket, and every browser has
 // a socket of its own. One task drives them all in turn, so each datagram a unit
 // writes is captured at its writer (the tap) in the order it was committed.
-const SOCK: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536)
+const SOCK: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
 
 const KIND_RTP: u8 = 0
 
@@ -290,7 +290,7 @@ fn join_unit(mut h: Hall, k: u16, seed: u64, offer: Bytes, g: peer.Gen, at: Addr
 /// Browser `i` sends `data` to its unit.
 fn send_from(mut h: Hall, i: u64, data: Bytes) waits {
     let mut tx: List[UdpTx] = list.new()
-    list.push(mut tx, UdpTx(to: h.peers[i].home, at: 0, len: list.len(data), ecn: 0))
+    list.push(mut tx, UdpTx(to: h.peers[i].home, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     let now = host.mono_ns(h.clock)
     let sent = host.udp_send(mut h.peers[i].sock, data, tx, At(h.clock, now + 50 * MS))
     if let Ok(1) = sent {} else {

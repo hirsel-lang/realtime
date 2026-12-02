@@ -35,7 +35,7 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     s.relay_allocations = 2
     let c = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
     let n = webrtc_sfu.signal.narrow(c.endpoints, parent)?
-    let options = UdpOptions(slots: 1, slot_bytes: 2048)
+    let options = UdpOptions(slots: 1, slot_bytes: 2048, recv_bytes: 0, send_bytes: 0)
     let media_a = Addr(ip: V4(127, 0, 0, 1), port: base + 1u16)
     let media_b = Addr(ip: V4(127, 0, 0, 1), port: base + 2u16)
     let alternate = Addr(ip: V4(127, 0, 0, 2), port: base + 1u16)
@@ -57,7 +57,7 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     let mut sender = take send_socket
     let mut receiver = take recv_socket
     let mut packets: List[UdpTx] = list.new()
-    list.push(mut packets, UdpTx(to: media_b, at: 0, len: 1, ecn: 0))
+    list.push(mut packets, UdpTx(to: media_b, at: 0, len: 1, ecn: 0, dscp: 0))
     let until = At(clock, host.mono_ns(clock) + 1000000000u64)
     let Ok(1u64) = host.udp_send(mut sender, b"a", packets, until) else {
         return Error("the narrowed grant refused an IPv4 media peer")

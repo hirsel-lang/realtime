@@ -67,7 +67,7 @@ type DatagramForward: send {
 }
 
 fn datagram_reader_bytes(options: UdpOptions) -> u64 {
-    let UdpOptions(slots: count, slot_bytes) = options
+    let UdpOptions(slots: count, slot_bytes, ..) = options
     let slots: u64 = int.widen(count)
     let stride: u64 = int.widen(slot_bytes)
     option.unwrap(charge.seq(1u64, slots * stride)) + option.unwrap(charge.seq(bytes[UdpPacket],
@@ -94,7 +94,7 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
     let DatagramWork(socket: take owned, interrupt, commands: take commands, writes: take writes,
         write_interrupt, batches: take batches, ready: take ready, options) = take job
     let mut socket = take owned
-    let UdpOptions(slots: count, slot_bytes) = options
+    let UdpOptions(slots: count, slot_bytes, ..) = options
     let slots: u64 = int.widen(count)
     let mut buffer = Some(DatagramBatch(data: list.with_capacity(slots * int.widen(slot_bytes)),
         packets: list.with_capacity(slots)))
@@ -153,7 +153,7 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
 
 fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes, until: Until) waits {
     let mut tx: List[UdpTx] = list.with_capacity(1)
-    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0))
+    list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     let _ = host.udp_send(mut socket, data, tx, until)
 }
 

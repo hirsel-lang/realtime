@@ -766,7 +766,7 @@ fn shaper_task(take cfg: ShaperCfg) -> u64 waits {
                 let UdpPacket(at: at, len: len, ..) = pkts[i]
                 if len <= tokens {
                     tokens -= len
-                    list.push(mut tx, UdpTx(to: eaddr, at: at, len: len, ecn: 0))
+                    list.push(mut tx, UdpTx(to: eaddr, at: at, len: len, ecn: 0, dscp: 0))
                 } else {
                     shaped_drops += 1
                 }
@@ -783,7 +783,7 @@ fn shaper_task(take cfg: ShaperCfg) -> u64 waits {
             list.clear(mut tx)
             for i in 0u64 .. n {
                 let UdpPacket(at: at, len: len, ..) = pkts[i]
-                list.push(mut tx, UdpTx(to: haddr, at: at, len: len, ecn: 0))
+                list.push(mut tx, UdpTx(to: haddr, at: at, len: len, ecn: 0, dscp: 0))
             }
             if list.len(tx) > 0 {
                 let _ = host.udp_send(mut s_home, buf, tx, Never)

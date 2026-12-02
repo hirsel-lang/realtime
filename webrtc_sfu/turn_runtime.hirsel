@@ -44,7 +44,7 @@ pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
     let udp_readers = signal.relay_allocation_limit(sockets) + 1u64
     let tcp_streams: u64 = int.widen(streams)
     let options = signal.relay_udp_options(sockets)
-    let UdpOptions(slots: _, slot_bytes) = options
+    let UdpOptions(slots: _, slot_bytes, ..) = options
     let stride: u64 = int.widen(slot_bytes)
     let frame = option.unwrap(charge.seq(1u64, stride + turn.HEADROOM + 3u64))
     let udp_queue: u64 = DATAGRAM_SEND_QUEUE
