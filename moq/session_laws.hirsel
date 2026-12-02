@@ -538,6 +538,83 @@ fn publish_respects_peer_session_limit() -> Result[(), ()] {
     fail("the receiver did not refuse excess PUBLISH with EXCESSIVE_LOAD")
 }
 
+/// Immutable Properties nested `levels` deep around DYNAMIC_GROUPS, as the value of the
+/// outermost Immutable Properties pair.
+fn nested_immutable_value(levels: u64) -> Bytes {
+    let mut sizes: List[u64] = list.new()
+    let mut size = 2u64
+    let mut width: Bytes = list.with_capacity(9)
+    while list.len(sizes) + 1 < levels {
+        list.push(mut sizes, size)
+        list.clear(mut width)
+        result.unwrap(codec.write_vi64(size, mut width))
+        size += 1 + list.len(width)
+    }
+    let mut out: Bytes = list.with_capacity(size)
+    let mut i = list.len(sizes)
+    while i > 0 {
+        i -= 1
+        list.push(mut out, 0x0b)
+        result.unwrap(codec.write_vi64(sizes[i], mut out))
+    }
+    list.push(mut out, 0x30)
+    list.push(mut out, 1)
+    take out
+}
+
+fn nested_immutable_publish_row(seed: u64, levels: u64) -> Result[(), String] {
+    let lim = moq_limits()
+    let mut client = native_client(seed)
+    let mut server = native_server(seed + 1, lim)
+    establish_native(mut client, mut server, lim, b"moq.test", b"/nested", None)
+    client.sess = None
+    let value = nested_immutable_value(levels)
+    let mut at = 0u64
+    if let Error(_) = codec.read_key_values(value, mut at, list.len(value)) {
+        return Error("the nested value is not itself a well-formed key-value list")
+    }
+    let mut props: List[codec.KeyValue] = list.new()
+    list.push(mut props, Data(kind: 0x0b, value: take value))
+    let _ = raw_open(mut client, Publish(id: 0, track: track(ns1(b"live"), b"nested"), alias: 0,
+        params: list.new(), properties: take props))
+    // The deep PUBLISH spans several packets, so the pair is settled until the server decides.
+    for i in 6u64 .. 200 {
+        settle_pair(mut client, mut server, i * MS_NS)
+        for ev in server.events {
+            if let Publish(..) = ev {
+                return Error("a PUBLISH with nested Immutable Properties was admitted")
+            }
+        }
+        if has_closed(server.events, moq.ERR_MALFORMED_KEY_VALUE) {
+            return Ok(())
+        }
+    }
+    Error("nested Immutable Properties did not end the session as MALFORMED_KEY_VALUE")
+}
+
+/// bug: Track Properties are parsed by recursing once per nested Immutable Properties pair, so a
+/// peer chooses the receiver's recursion depth and the work it repeats at each level (S21-F1).
+/// oracle: moqt-23 §10.7: Immutable Properties never hold Immutable Properties. A PUBLISH that
+/// nests them ends the session with MALFORMED_KEY_VALUE and admits nothing, at two levels and at
+/// 5000 levels in one well-formed PUBLISH.
+@test
+fn nested_immutable_track_properties_end_session() -> Result[(), ()] {
+    let mut failures = ""
+    let levels: Inline[u64, 2] =[2, 5000]
+    for row in 0u64 .. 2 {
+        if let Error(take why) = nested_immutable_publish_row(7107 + row * 2, levels[row]) {
+            string.push_uint(mut failures, row, 10, 1, '0')
+            string.push(mut failures, ": ")
+            string.push(mut failures, why)
+            string.push(mut failures, "\n")
+        }
+    }
+    if failures != "" {
+        fail(take failures)
+    }
+    Ok(())
+}
+
 /// bug: cancelling a subscription leaves per-subscription state alive on the publisher, or
 /// STOP_SENDING on a request stream does not free its subscription entry.
 /// oracle: moqt-23 §6.4.2.3 and M11 (cancel_frees_state): after STOP_SENDING / cancel on a
