@@ -44,6 +44,7 @@ pub type LinkError: cross + send =
     | LayerRollover
     | Setting(String)
     | Grant(Capacity)
+    | IdentityKey(SecretError)
     | Quic(quic.QuicError)
     | Wire(WireError)
     | Dir(DirError)
@@ -251,6 +252,7 @@ pub fn event_buffer(limits: LinkLimits, max_connections: u32) -> List[LinkEvent]
 /// Create a `LinkHub` for `local_node`, accepting mutually-authenticated links bound to
 /// each listed peer's `PeerPins` from the directory (CAS-2). Refuses a link profile outside
 /// its bounds, then a `grant` below `hub_bytes`, before creating the endpoint.
+/// The listener retains only `tls_serve` authority on the leaf key.
 pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
     take identity: quic.handshake.Identity, take bindings: List[PeerPins], max_connections: u32,
     grant: u64) -> Result[LinkHub, LinkError] {
@@ -259,13 +261,17 @@ pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
     if price > grant {
         return Error(Grant(Capacity(requested: price, available: grant)))
     }
+    let quic.handshake.Identity(chain: take chain, key: take key, alg) = take identity
+    let server_key = secret.narrow(key, "tls_serve") ?=> |e| IdentityKey(e)
+    let server: quic.handshake.Identity = Identity(chain: take chain, key: take server_key,
+        alg: alg)
     let batch: u64 = int.widen(limits.send_batch)
     let cfg = cascade_endpoint_config(r, max_connections)
     let mtu: u64 = int.widen(cfg.max_mtu)
     let flat_pins = flatten_peer_pins(bindings)
     let transport = cascade_transport(limits, Some(take flat_pins))
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(take identity),
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(take server),
         transport: take transport))
     let ep = quic.endpoint(r, take cfg, take profiles) ?=> |e| Quic(e)
     let send = LinkSendBatch(wire: list.with_capacity(batch * mtu), tx: list.with_capacity(batch),

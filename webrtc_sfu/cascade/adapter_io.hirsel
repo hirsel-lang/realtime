@@ -1,12 +1,12 @@
-// Virtual unit task for `Pool.cascade`: owns the node's cascade UDP socket, `LinkHub`,
+// The cascade virtual unit owns the node's UDP socket, `LinkHub`,
 // and `CascadeAdapter` over `router.Observer`, mirroring `moq_bridge_io.hirsel`.
-/// Configuration for the pool's optional cascade virtual unit door.
+/// Configuration for a cascade virtual unit. The PEM certificate chain is leaf first.
 pub type CascadeLink: cross {
     bind: Addr,
     unit: u16,
     node: NodeId,
     limits: LinkLimits,
-    certificate: Bytes,
+    certificate_chain: Bytes,
     key: Secret,
     algorithm: SignAlg,
     cert_pins: List[(NodeId, Inline[u8, 32])],
@@ -119,14 +119,13 @@ type Bound {
 
 fn bind(take l: CascadeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueues,
     plane: units.Plane, total: u16) -> Result[Bound, StartError] waits {
-    let CascadeLink(bind: at, unit: unit, node: local_node, limits: limits, certificate: take leaf,
-        key: take signing_key, algorithm: alg, cert_pins: take raw_pins, max_connections: max_conn,
-        transport_bytes: _) = take l
+    let CascadeLink(bind: at, unit: unit, node: local_node, limits: limits,
+        certificate_chain: take pem_chain, key: take signing_key, algorithm: alg,
+        cert_pins: take raw_pins, max_connections: max_conn, transport_bytes: _) = take l
     let Some(options) = units.udp_options(q.socket_slots, q.datagram_bytes) else {
         return Error(Config)
     }
-    let mut chain: List[Bytes] = list.with_capacity(1)
-    list.push(mut chain, take leaf)
+    let chain = webtransport.pem_certificate_chain(take pem_chain) ?=> |_| Config
     let identity: quic.handshake.Identity = Identity(chain: take chain, key: take signing_key,
         alg: alg)
     let mut pins: List[PeerPins] = list.with_capacity(list.len(raw_pins))

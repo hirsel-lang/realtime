@@ -100,8 +100,13 @@ fn server_side(take l: Profile, driven: bool) -> Side {
 
 fn server_with_transport(take wt: webtransport.Endpoint, driven: bool,
     take t: quic.TransportConfig) -> Side {
+    server_with_identity(take wt, driven, take t, identity())
+}
+
+fn server_with_identity(take wt: webtransport.Endpoint, driven: bool, take t: quic.TransportConfig,
+    take server: quic.handshake.Identity) -> Side {
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(identity()), transport: take t))
+    list.push(mut profiles, quic.ListenerProfile(identity: Some(take server), transport: take t))
     let q = result.unwrap(quic.endpoint(provide.random(17), endpoint_config(), take profiles))
     Side(q: take q, wt: take wt, driven: driven, raw: list.new(), app: list.new())
 }

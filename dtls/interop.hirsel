@@ -66,7 +66,9 @@ fn identity(r: Random) -> dtls.Identity {
     let mut der: Bytes = list.new()
     result.unwrap(std.x509_build.self_signed_p256(mut der, key, r, point, 1, "hirsel.interop",
         start, end))
-    result.unwrap(dtls.identity(take key, take der, r))
+    let mut chain: List[Bytes] = list.with_capacity(1)
+    list.push(mut chain, take der)
+    result.unwrap(dtls.identity(take key, take chain, r))
 }
 
 fn pins(text: String) -> List[dtls.Fingerprint] {

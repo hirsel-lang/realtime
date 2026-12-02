@@ -52,7 +52,7 @@ fn client_final_parts(mut e: Endpoint, r: Random) -> Result[(), Failure] {
         },
     }
     let seq = e.next_seq
-    let certificate = certificate_body(e.id.certificate)
+    let certificate: Bytes = clone(e.id.certificate_message)
     let exchange = client_key_exchange_body(public)
     if let Error(f) = record(mut e, CERTIFICATE, seq, certificate) {
         drop(take share)
@@ -156,7 +156,7 @@ fn server_first_parts(mut e: Endpoint, r: Random) -> Result[(), Failure] {
         None => None,
     }
     let hello = server_hello_body(random, suite_code(e.suite), profile)
-    let certificate = certificate_body(e.id.certificate)
+    let certificate: Bytes = clone(e.id.certificate_message)
     let request = certificate_request_body()
     let seq = e.next_seq
     e.share = Some(take share)

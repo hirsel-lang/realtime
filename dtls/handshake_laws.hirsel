@@ -16,7 +16,9 @@ fn party(seed: u64) -> Party {
         end))
     let mut certificate: Bytes = list.with_capacity(list.len(der))
     list.append(mut certificate, der)
-    Party(id: result.unwrap(dtls.identity(take key, take der, r)), certificate: take certificate)
+    let mut chain: List[Bytes] = list.with_capacity(1)
+    list.push(mut chain, take der)
+    Party(id: result.unwrap(dtls.identity(take key, take chain, r)), certificate: take certificate)
 }
 
 fn address(n: u32) -> Addr {
@@ -142,6 +144,62 @@ fn exporter_once_after_pin() -> Result[(), ()] {
     if let Error(NoSrtp) = dtls.take_srtp(mut plain_client) {} else {
         fail("exporter without a profile")
     }
+    Ok(())
+}
+
+/// RFC 5246 section 7.4.2 puts the sender's certificate first, followed by its
+/// issuers. Signalling pins the sender's certificate as required by RFC 8122.
+@test
+fn server_sends_leaf_first_chain() -> Result[(), ()] {
+    let r = provide.random(101)
+    let start = option.unwrap(std.time.from_unix(1704067200, 0))
+    let end = option.unwrap(std.time.from_unix(2524608000, 0))
+    let mut issuer_point: Bytes = list.with_capacity(65)
+    let issuer_key = result.unwrap(secret.sign_key(P256, r, "sign(p256)", mut issuer_point))
+    let issuer = std.x509_build.Issuer(key: take issuer_key, public: take issuer_point,
+        common_name: "test CA")
+    let mut ca: Bytes = list.new()
+    result.unwrap(std.x509_build.ca_p256(mut ca, issuer, r, 1, start, end))
+    let mut point: Bytes = list.with_capacity(65)
+    let key = result.unwrap(secret.sign_key(P256, r, "sign(p256)", mut point))
+    let mut leaf: Bytes = list.new()
+    let mut names: List[std.x509_build.San] = list.with_capacity(1)
+    list.push(mut names, Dns("dtls.test"))
+    result.unwrap(std.x509_build.leaf_p256(mut leaf, issuer, r, point, 2, "dtls.test", names, start,
+        end))
+    let mut chain: List[Bytes] = list.with_capacity(2)
+    list.push(mut chain, clone(leaf))
+    list.push(mut chain, clone(ca))
+    let id = result.unwrap(dtls.identity(take key, take chain, r))
+    let pins = pin_list(leaf)
+    assert(dtls.fingerprint(id, Sha256).digest == pins[0].digest)
+    let Party(id: take client_id, certificate: take client_certificate) = party(102)
+    let rc = provide.random(103)
+    let rs = provide.random(104)
+    let mut client = result.unwrap(dtls.client(take client_id, dtls.defaults(), address(1)))
+    let mut server = result.unwrap(dtls.server(take id, dtls.defaults(), address(2), Verified))
+    result.unwrap(dtls.expect(mut client, take pins))
+    result.unwrap(dtls.expect(mut server, pin_list(client_certificate)))
+    let hello = drain(mut client, rc, 0)
+    let _ = deliver(mut server, rs, 0, hello)
+    let flight = drain(mut server, rs, 0)
+    let mut body: Bytes = list.new()
+    put_u24_be(mut body, list.len(leaf) + list.len(ca) + 6)
+    put_u24_be(mut body, list.len(leaf))
+    list.append(mut body, leaf)
+    put_u24_be(mut body, list.len(ca))
+    list.append(mut body, ca)
+    let mut checked = false
+    for record in records_in(flight) {
+        if is_plain_message(record, 11) {
+            assert(list.slice(record, 25, list.len(record)) == body)
+            checked = true
+        }
+    }
+    assert(checked)
+    let _ = deliver(mut client, rc, 0, flight)
+    run(mut client, rc, mut server, rs, 0)
+    assert(is_connected(client) && is_connected(server))
     Ok(())
 }
 

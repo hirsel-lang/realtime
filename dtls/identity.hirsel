@@ -24,12 +24,30 @@ pub type DtlsError =
 
 pub opaque type Identity {
     key: Secret,
-    certificate: Bytes
+    certificate_message: Bytes,
+    leaf_len: u64
 }
 
-pub fn identity(take key: Secret, take certificate: Bytes, r: Random) -> Result[Identity,
+/// The DER certificate chain is leaf first. The pinned leaf must hold the P-256 key.
+/// DTLS 1.2 uses that key for ServerKeyExchange or client CertificateVerify.
+pub fn identity(take key: Secret, take chain: List[Bytes], r: Random) -> Result[Identity,
     DtlsError] {
-    let P256(point) = std.x509_key.read(certificate) else {
+    if list.len(chain) == 0 {
+        return Error(Config)
+    }
+    let mut size = 0u64
+    for certificate in chain {
+        let n = list.len(certificate)
+        let Some(total) = int.checked_add(size + 3, n) else {
+            return Error(Config)
+        }
+        // The Certificate body, including the outer vector length, must fit a u24.
+        if n == 0 || total > U24_MAX - 3 {
+            return Error(Config)
+        }
+        size = total
+    }
+    let P256(point) = std.x509_key.read(chain[0]) else {
         return Error(Config)
     }
     let message = b"DTLS identity key check"
@@ -46,13 +64,15 @@ pub fn identity(take key: Secret, take certificate: Bytes, r: Random) -> Result[
     if !p256.verify(point, message, signature) {
         return Error(Config)
     }
-    Ok(Identity(key: take key, certificate: take certificate))
+    let leaf_len = list.len(chain[0])
+    Ok(Identity(key: take key, certificate_message: certificate_body(chain, size),
+        leaf_len: leaf_len))
 }
 
 pub fn share_identity(i: Identity) -> Identity {
-    let mut certificate: Bytes = list.with_capacity(list.len(i.certificate))
-    list.append(mut certificate, i.certificate)
-    Identity(key: secret.share(i.key), certificate: take certificate)
+    let mut certificate: Bytes = list.with_capacity(list.len(i.certificate_message))
+    list.append(mut certificate, i.certificate_message)
+    Identity(key: secret.share(i.key), certificate_message: take certificate, leaf_len: i.leaf_len)
 }
 
 fn fingerprint_digest_len(hash: HashFunc) -> u64 {
@@ -86,7 +106,8 @@ fn certificate_digest(certificate: Bytes, hash: HashFunc) -> Bytes {
 }
 
 pub fn fingerprint(i: Identity, h: HashFunc) -> Fingerprint {
-    Fingerprint(hash: h, digest: certificate_digest(i.certificate, h))
+    Fingerprint(hash: h, digest: certificate_digest(list.slice(i.certificate_message, 6, 6 +
+        i.leaf_len), h))
 }
 
 /// Append the RFC 8122 representation. A digest of the wrong length writes zero bytes.

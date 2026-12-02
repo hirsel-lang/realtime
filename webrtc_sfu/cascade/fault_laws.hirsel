@@ -1,4 +1,8 @@
 // SFU cascade KS4 laws: K5 (`stale_term_ignored`) and K6 (`link_loss_recovers`).
+const K6_SHORT_REATTACH_MS: u64 = 1600
+
+const K6_LONG_REATTACH_MS: u64 = 5600
+
 const K6_HOME_ADDR: Addr = Addr(ip: V4(10, 7, 0, 1), port: 4560)
 
 const K6_EDGE_A_ADDR: Addr = Addr(ip: V4(10, 7, 0, 2), port: 4561)
@@ -92,13 +96,17 @@ type K6HomePlan: send {
     node_id: cascade.NodeId,
     key: Secret,
     cert: Bytes,
-    pins: List[cascade.PeerPins]
+    pins: List[cascade.PeerPins],
+    reattach_ms: u64
 }
 
 type K6HomeOut: send {
     reattach_order_ok: bool,
     fence_r1_acked_after_flood: bool,
-    malformed_detached_room2_only: bool
+    malformed_detached_room2_only: bool,
+    table_settled_fence: bool,
+    duplicate_preserved_fence: bool,
+    saw_fractional_ack_time: bool
 }
 
 type K6EdgeOut: send {
@@ -144,7 +152,7 @@ fn check_reattach_order(trace: List[cascade.FenceTrace], rn: u32) -> bool {
 
 fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     let K6HomePlan(clock: clock, socket: take given, vnet: vnet, node_id: nid, key: take k,
-        cert: take c, pins: take pins) = take cfg
+        cert: take c, pins: take pins, reattach_ms) = take cfg
     let mut sock = take given
     let lim = cascade.default_link_limits()
     let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(6001), lim, rebuild_id(take k,
@@ -172,7 +180,7 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     let pid_q = knode_publish_synthetic(mut n, mut hub, r1, owner_q, 0, PublicationId(2), Vp8, 1, 0)
     knode_pump(mut n, mut hub, 0)
     let mut cut_done = false
-    let mut revoked_p = false
+    let mut fseq1: Option[u64] = None
     let mut restored = false
     let mut sent_post_flood_fence = false
     let mut fseq2 = 0u64
@@ -180,18 +188,50 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     let mut malformed_room2 = false
     let mut all_trace: List[cascade.FenceTrace] = list.new()
     let mut seq = 1u16
-    let mut next_media = 6400 * MS
+    let mut next_media = (reattach_ms + 800) * MS
+    let short = reattach_ms == K6_SHORT_REATTACH_MS
+    let mut table_settled_fence = false
+    let mut duplicate_preserved_fence = false
+    let mut saw_fractional_ack_time = false
     let mut events: List[cascade.LinkEvent] = list.new()
-    let end = 7500 * MS
+    let end = (reattach_ms + 1900) * MS
     while host.mono_ns(clock) < end {
         let now = host.mono_ns(clock)
         result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 15 * MS, end),
             mut events))
         let cur = host.mono_ns(clock)
         let ms = cur / MS
+        let boot = std.clock.boot_ns(clock)
+        let mut table_ack = false
+        if short && restored {
+            for event in events {
+                if let ControlIn(msg: FenceTableAck(room_num: 1, ..), ..) = event {
+                    table_ack = true
+                }
+            }
+        }
+        if table_ack && !table_settled_fence {
+            if cascade.poll_revoke(mut n.a, mut hub, b"room-k6-1", option.unwrap(fseq1),
+                router.BootNs(ns: boot)) {
+                fail("revoke settled before the reattached edge acknowledged its fence table")
+            }
+        }
         knode_step(mut n, mut hub, take events, cur)
         events = list.new()
         for tr in cascade.take_fence_trace(mut n.a) {
+            if tr.kind == TraceFenceTableAck && tr.room_num == 1 && restored {
+                assert(tr.at_ms == boot / 1000000)
+                saw_fractional_ack_time = saw_fractional_ack_time || boot % 1000000 >= 500000
+                if short && table_settled_fence {
+                    duplicate_preserved_fence = sent_post_flood_fence && cascade.poll_revoke(
+                        mut n.a, mut hub, b"room-k6-1", fseq2, router.BootNs(ns: boot))
+                    continue
+                }
+                if short {
+                    table_settled_fence = cascade.poll_revoke(mut n.a, mut hub, b"room-k6-1",
+                        option.unwrap(fseq1), router.BootNs(ns: boot))
+                }
+            }
             list.push(mut all_trace, tr)
         }
         for rn in cascade.take_detached_malformed(mut n.a) {
@@ -199,29 +239,29 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
                 malformed_room2 = true
             }
         }
-        // Cut link to Edge A at t = 600 ms for 5 seconds (600..5600 ms).
+        // Cut the first path at 600 ms while its edge lease is active.
         if !cut_done && ms >= 600 {
             result.unwrap(std.sim.udp.link(vnet, K6_HOME_ADDR.ip, K6_EDGE_A_ADDR.ip, Cut))
             result.unwrap(std.sim.udp.link(vnet, K6_EDGE_A_ADDR.ip, K6_HOME_ADDR.ip, Cut))
             cut_done = true
         }
-        // During the 5 s cut, revoke participant 10 (fenced in directory & home).
-        if cut_done && !revoked_p && ms >= 1200 {
-            let _ = result.unwrap(cascade.begin_revoke(mut n.a, mut hub, mut dir, b"room-k6-1", 10,
-                1, std.clock.boot_ns(clock)))
+        if cut_done && fseq1 == None && ms >= 1200 {
+            let fence_seq = result.unwrap(cascade.begin_revoke(mut n.a, mut hub, mut dir,
+                b"room-k6-1", 10, 1, std.clock.boot_ns(clock)))
             knode_pump(mut n, mut hub, cur)
-            revoked_p = true
+            fseq1 = Some(fence_seq)
         }
-        // Restore link after 5 s cut at t = 5600 ms.
-        if cut_done && !restored && ms >= 5600 {
-            result.unwrap(std.sim.udp.restore(vnet, K6_HOME_ADDR.ip, K6_EDGE_A_ADDR.ip))
-            result.unwrap(std.sim.udp.restore(vnet, K6_EDGE_A_ADDR.ip, K6_HOME_ADDR.ip))
+        if cut_done && !restored && ms >= reattach_ms {
+            if !short {
+                result.unwrap(std.sim.udp.restore(vnet, K6_HOME_ADDR.ip, K6_EDGE_A_ADDR.ip))
+                result.unwrap(std.sim.udp.restore(vnet, K6_EDGE_A_ADDR.ip, K6_HOME_ADDR.ip))
+            }
             list.clear(mut all_trace)
             restored = true
         }
-        // After reattach (~6400 ms), send Q's media (should resume on A) and P's (should be dropped).
+        // After reattach, Q's media resumes on A and P's is dropped.
         let cur2 = host.mono_ns(clock)
-        if restored && cur2 >= next_media && cur2 < 6900 * MS {
+        if restored && cur2 >= next_media && cur2 < (reattach_ms + 1300) * MS {
             let sq: u32 = int.widen(seq)
             knode_inject_media(mut n, mut hub, r1, pid_p, owner_p, 0, make_canon_rtp(Vp8, seq, sq *
                 3000u32, 0x10, 64), cur2)
@@ -230,9 +270,8 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
             seq += 1
             next_media = cur2 + 40 * MS
         }
-        // At t = 7000 ms (right after Edge A floods room 2 with malformed bytes), revoke participant 30
-        // on room 1 over urgency-0 link control stream — must still be acked!
-        if restored && !sent_post_flood_fence && ms >= 7000 {
+        // Room 1 still acknowledges fences after Edge A floods room 2.
+        if restored && !sent_post_flood_fence && ms >= reattach_ms + 1400 {
             fseq2 = result.unwrap(cascade.begin_revoke(mut n.a, mut hub, mut dir, b"room-k6-1", 30,
                 1, std.clock.boot_ns(clock)))
             knode_pump(mut n, mut hub, cur2)
@@ -246,7 +285,9 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     }
     let order_ok = check_reattach_order(all_trace, 1)
     K6HomeOut(reattach_order_ok: order_ok, fence_r1_acked_after_flood: fence_r1_acked,
-        malformed_detached_room2_only: malformed_room2)
+        malformed_detached_room2_only: malformed_room2, table_settled_fence: table_settled_fence,
+        duplicate_preserved_fence: duplicate_preserved_fence,
+        saw_fractional_ack_time: saw_fractional_ack_time)
 }
 
 type K6EdgePlan: send {
@@ -258,12 +299,13 @@ type K6EdgePlan: send {
     cert: Bytes,
     home_id: cascade.NodeId,
     home_addr: Addr,
-    home_pin: quic.handshake.Pin
+    home_pin: quic.handshake.Pin,
+    reattach_ms: u64
 }
 
 fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
     let K6EdgePlan(clock: clock, sock1: take s1_in, sock2: take s2_in, node_id: nid, key: take k,
-        cert: take c, home_id: hid, home_addr: haddr, home_pin: hpin) = take cfg
+        cert: take c, home_id: hid, home_addr: haddr, home_pin: hpin, reattach_ms) = take cfg
     let mut sock1 = take s1_in
     let mut sock2 = take s2_in
     let lim = cascade.default_link_limits()
@@ -286,12 +328,14 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
     let mut hub2_opt: Option[cascade.LinkHub] = None
     let mut reattached = false
     let mut flooded_r2 = false
+    let mut table: Option[(u32, u64, u64)] = None
+    let mut replayed = false
     let mut resumed_q = 0u64
     let mut reattach_trace: List[cascade.FenceTrace] = list.new()
     let pub_p = cascade.PubKey(participant: 10, epoch: 1, pub_slot: 1)
     let pub_q = cascade.PubKey(participant: 20, epoch: 1, pub_slot: 2)
     let mut events: List[cascade.LinkEvent] = list.new()
-    let end = 7500 * MS
+    let end = (reattach_ms + 1900) * MS
     while host.mono_ns(clock) < end {
         let now = host.mono_ns(clock)
         let ms = now / MS
@@ -322,11 +366,11 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                     subbed_q = true
                 }
             }
-            if attached1 && ms >= 3000 && ms < 5600 && cascade.room_lease_suspended(n.a,
+            if attached1 && ms >= 3000 && ms < reattach_ms && cascade.room_lease_suspended(n.a,
                 b"room-k6-1") {
                 suspended_cut = true
             }
-            if ms >= 5700 {
+            if ms >= reattach_ms + 100 {
                 cascade.on_link_lost(mut n.a, h1)
                 knode_pump(mut n, mut hub1, cur)
                 let _ = cascade.take_fence_trace(mut n.a)
@@ -350,6 +394,11 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                 if let LinkUp(handle: h, ..) = ev {
                     if h == h2 {
                         got_up2 = true
+                    }
+                }
+                if let ControlIn(handle: h, msg: FenceTable(room_num: rn, term, seq, ..)) = ev {
+                    if h == h2 && rn == 1 {
+                        table = Some((rn, term, seq))
                     }
                 }
             }
@@ -377,9 +426,16 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                     resumed_q += 1
                 }
             }
-            if reattached && !flooded_r2 && cur_ms >= 6850 {
+            if reattached && !flooded_r2 && cur_ms >= reattach_ms + 1250 {
                 let _ = cascade.send_room_raw(mut hub2, h2, 2, b"\x40\x63\x03\xff\xfe\xfd")
                 flooded_r2 = true
+            }
+            if reattach_ms == K6_SHORT_REATTACH_MS && !replayed && cascade.is_fenced(n.a,
+                b"room-k6-1", 30, 1) {
+                let (rn, term, seq) = option.unwrap(table)
+                result.unwrap(cascade.send_control(mut hub2, h2, FenceTableAck(room_num: rn,
+                    term: term, seq: seq)))
+                replayed = true
             }
             hub2_opt = Some(take hub2)
         }
@@ -397,9 +453,24 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
 /// oracle: docs/spec/sfu_cascade.md K6, CAS-2, and CAS-7.
 @test
 fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] waits {
+    k6_reattach(tasks, K6_LONG_REATTACH_MS)
+}
+
+/// With the old grant still outstanding, the new link's table acknowledgement
+/// settles the revoke. Replaying that acknowledgement after a later FenceAck
+/// must preserve the newer result. Trace timestamps floor the local boot reading.
+@test
+fn fence_table_acknowledgement_is_monotone(tasks: Tasks) -> Result[(), ()] waits {
+    k6_reattach(tasks, K6_SHORT_REATTACH_MS)
+}
+
+fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
     let script = std.sim.world.Script(tail_seed: 606, streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
+    if reattach_ms == K6_SHORT_REATTACH_MS {
+        config.delay_ns += 750000
+    }
     let (take sim_world, clock) = std.sim.world.new(606, 0, 0)
     let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
         take sim_world, clock, list.new(), 2097152)
@@ -415,14 +486,15 @@ fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] waits {
     let (take s_a1, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A_ADDR, K_SOCKET))
     let (take s_a2, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A2_ADDR, K_SOCKET))
     let t_home = task.spawn(tasks, bytes 14680064, K6HomePlan(clock: clock, socket: take s_home,
-        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins), k6_home_task)
+        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins,
+        reattach_ms: reattach_ms), k6_home_task)
     let t_a = task.spawn(tasks, bytes 16777216, K6EdgePlan(clock: clock, sock1: take s_a1,
         sock2: take s_a2, node_id: a_id, key: take ak, cert: take ac, home_id: home_id,
-        home_addr: K6_HOME_ADDR, home_pin: take home_pin), k6_edge_task)
+        home_addr: K6_HOME_ADDR, home_pin: take home_pin, reattach_ms: reattach_ms), k6_edge_task)
     let hs = result.unwrap(task.join(take t_home))
     let ea = result.unwrap(task.join(take t_a))
     result.unwrap(task.join(take net_task))
-    if !ea.suspended_during_cut {
+    if reattach_ms == K6_LONG_REATTACH_MS && !ea.suspended_during_cut {
         fail("edge A did not suspend the room within its 2 s lease during the 5 s link cut")
     }
     if !hs.reattach_order_ok || !ea.reattach_order_ok {
@@ -437,6 +509,10 @@ fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] waits {
     if !hs.malformed_detached_room2_only || !hs.fence_r1_acked_after_flood ||
         !ea.room1_still_alive {
         fail("malformed room 2 stream did not detach only room 2 while room 1 fence succeeded")
+    }
+    if reattach_ms == K6_SHORT_REATTACH_MS {
+        assert(hs.table_settled_fence && hs.duplicate_preserved_fence)
+        assert(hs.saw_fractional_ack_time)
     }
     Ok(())
 }
@@ -790,7 +866,8 @@ fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
     let (take s_home, _) = result.unwrap(host.udp_bind(vnet, KD_HOME_ADDR, K_SOCKET))
     let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KD_EDGE_ADDR, K_SOCKET))
     let t_home = task.spawn(tasks, bytes 14680064, K6HomePlan(clock: clock, socket: take s_home,
-        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins), kd_home_task)
+        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins,
+        reattach_ms: K6_LONG_REATTACH_MS), kd_home_task)
     let t_edge = task.spawn(tasks, bytes 14680064, KDEdgePlan(clock: clock, socket: take s_edge,
         node_id: e_id, key: take ek, cert: take ec, home_id: home_id, home_pin: take home_pin,
         burst: take burst), kd_edge_task)

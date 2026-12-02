@@ -3,6 +3,24 @@ const MAX_CERT_SECONDS: i64 = 14 * 86400
 
 const ROTATE_SECONDS: i64 = 13 * 86400
 
+/// Decode a leaf-first PEM certificate chain, preserving its order as TLS DER entries.
+pub fn pem_certificate_chain(take pem: Bytes) -> Result[List[Bytes], std.pem.Error] {
+    let mut reader = std.pem.reader(take pem)
+    let mut chain: List[Bytes] = list.new()
+    loop {
+        match std.pem.next(mut reader, 0xffffff - 5)? {
+            Some(std.pem.Block(label: Certificate, der: take der)) => list.push(mut chain,
+                take der),
+            Some(_) => return Error(UnsupportedLabel),
+            None => break,
+        }
+    }
+    if list.len(chain) == 0 {
+        return Error(InvalidPem)
+    }
+    Ok(take chain)
+}
+
 pub type CertificateError =
     Lifetime
     | Rotation

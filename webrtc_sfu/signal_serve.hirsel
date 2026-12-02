@@ -46,8 +46,7 @@ pub type Pool[S, M] {
     reports: Sender[PoolReport],
     until: u64,
     relay: Option[RelayLink],
-    bridge: Option[bridge.BridgeLink],
-    cascade: Option[cascade.CascadeLink]
+    bridge: Option[bridge.BridgeLink]
 }
 
 /// What signaling shares with the relay place (TURN-11): the master it mints with (it
@@ -77,7 +76,6 @@ pub type ServeError: cross + send =
     | Timers(TimingError)
     | Queues
     | Bridge(bridge.StartError)
-    | CascadeUnavailable
     | AdvertisedAddress
 
 // What the entry moves into unit `index`'s task.
@@ -149,7 +147,9 @@ fn dup(d: units.Doors) -> units.Doors {
 fn unit_identity(r: Random, clock: Clock) -> Result[dtls.Identity, ServeError] {
     let (key, take der) = unit_certificate(r, clock)?
     let dtls_key = secret.narrow(key, "sign(p256)") ?=> |_| Identity
-    Ok(dtls.identity(take dtls_key, take der, r) ?=> |_| Identity)
+    let mut chain: List[Bytes] = list.with_capacity(1)
+    list.push(mut chain, take der)
+    Ok(dtls.identity(take dtls_key, take chain, r) ?=> |_| Identity)
 }
 
 /// A unit's key and self-signed certificate. Every unit, of this service and of any
@@ -444,13 +444,10 @@ fn run_room_client[S: codec + send, M: codec + send](take s: ClientStart[S, M]) 
 /// a pool with one `Open` queued.
 pub fn serve_pool[S: codec + send, M: codec + send](take p: Pool[S, M]) -> Result[(),
     ServeError] waits {
-    if let Some(_) = p.cascade {
-        return Error(CascadeUnavailable)
-    }
     let Pool(tasks: tasks, net: net, clock: clock, random: random, endpoints: endpoints,
         policy: policy, session: session, limits: limits, timing: timing, queues: queues,
         orders: take orders, reports: take reports, until: until, relay: take linked,
-        bridge: take bridge_link, cascade: _) = take p
+        bridge: take bridge_link) = take p
     let state: Option[S] = None
     let message: Option[M] = None
     let client = client_reservation(limits.funding, state, message)?

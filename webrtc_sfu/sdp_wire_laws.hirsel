@@ -253,7 +253,9 @@ fn party(seed: u64) -> Party {
         start, end))
     let mut certificate: Bytes = list.with_capacity(list.len(der))
     list.append(mut certificate, der)
-    Party(id: result.unwrap(dtls.identity(take key, take der, r)), certificate: take certificate)
+    let mut chain: List[Bytes] = list.with_capacity(1)
+    list.push(mut chain, take der)
+    Party(id: result.unwrap(dtls.identity(take key, take chain, r)), certificate: take certificate)
 }
 
 /// RFC 8122 section 5: the SHA-256 of the whole certificate DER.

@@ -259,12 +259,13 @@ fn server_hello_body(random: Bytes, suite: u16, profile: Option[u16]) -> Bytes {
     b
 }
 
-fn certificate_body(certificate: Bytes) -> Bytes {
-    let n = list.len(certificate)
-    let mut b: Bytes = list.with_capacity(n + 6)
-    put_u24(mut b, n + 3)
-    put_u24(mut b, n)
-    list.append(mut b, certificate)
+fn certificate_body(chain: List[Bytes], encoded_len: u64) -> Bytes {
+    let mut b: Bytes = list.with_capacity(encoded_len + 3)
+    put_u24(mut b, encoded_len)
+    for certificate in chain {
+        put_u24(mut b, list.len(certificate))
+        list.append(mut b, certificate)
+    }
     b
 }
 

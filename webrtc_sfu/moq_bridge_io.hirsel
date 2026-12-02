@@ -9,11 +9,12 @@ const SEND_BATCH: u64 = 64
 
 /// The bridge's own socket, identity, transport and memory limits.
 /// Native MoQ is always enabled. A WebTransport origin enables HTTP/3.
+/// The PEM certificate chain is leaf first.
 pub type BridgeLink: cross {
     bind: Addr,
     config: BridgeConfig,
     endpoint: quic.EndpointConfig,
-    certificate: Bytes,
+    certificate_chain: Bytes,
     key: Secret,
     algorithm: SignAlg,
     web_origin: Option[String],
@@ -124,15 +125,18 @@ type Bound {
 
 fn bind(take l: BridgeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueues,
     plane: units.Plane, total: u16) -> Result[Bound, StartError] waits {
-    let BridgeLink(bind: at, config: cfg, endpoint: take ep, certificate: take leaf,
-        key: take signing_key, algorithm: alg, web_origin: take web_origin, moq: limits,
+    let BridgeLink(bind: at, config: cfg, endpoint: take ep, certificate_chain: take pem_chain,
+        key: take serving_key, algorithm: alg, web_origin: take web_origin, moq: limits,
         links: links, authority: take authority, path: take path,
         transport_bytes: transport_bytes) = take l
     let Some(options) = units.udp_options(q.socket_slots, q.datagram_bytes) else {
         return Error(Config)
     }
-    let mut chain: List[Bytes] = list.with_capacity(1)
-    list.push(mut chain, take leaf)
+    let chain = webtransport.pem_certificate_chain(take pem_chain) ?=> |_| Config
+    let signing_key = secret.narrow(serving_key, "tls_serve") ?=> |error| match error {
+        Capacity(cap) => Capacity(cap),
+        Invalid => Config,
+    }
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(2)
     let web = match take web_origin {
         Some(take origin) => {

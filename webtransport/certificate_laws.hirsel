@@ -111,3 +111,59 @@ fn certificate_rotation_accepts_either() -> Result[(), ()] waits {
     }
     Ok(())
 }
+
+/// A WebTransport CONNECT authenticates the leaf in an issuer-signed chain. The
+/// leaf key can sign TLS 1.3 CertificateVerify but cannot sign arbitrary bytes.
+@test
+fn tls_serve_only_leaf_first_handshake() -> Result[(), ()] {
+    let r = provide.random(105)
+    let start = option.unwrap(std.time.from_unix(CERT_START, 0))
+    let end = option.unwrap(std.time.from_unix(CERT_START + DAY, 0))
+    let mut issuer_point: Bytes = list.with_capacity(65)
+    let issuer_key = result.unwrap(secret.sign_key(P256, r, "sign(p256)", mut issuer_point))
+    let issuer = std.x509_build.Issuer(key: take issuer_key, public: take issuer_point,
+        common_name: "test CA")
+    let mut ca: Bytes = list.new()
+    result.unwrap(std.x509_build.ca_p256(mut ca, issuer, r, 1, start, end))
+    let mut leaf_point: Bytes = list.with_capacity(65)
+    let generated = result.unwrap(secret.sign_key(P256, r, "tls_serve sign(p256)", mut leaf_point))
+    let served_key = result.unwrap(secret.narrow(generated, "tls_serve"))
+    drop(take generated)
+    let mut signature: Bytes = list.with_capacity(64)
+    match secret.sign(served_key, P256, r, b"arbitrary message", mut signature) {
+        Error(Denied) => assert(list.len(signature) == 0),
+        _ => fail("serving key accepted general signing"),
+    }
+    let mut leaf: Bytes = list.new()
+    let mut names: List[std.x509_build.San] = list.with_capacity(1)
+    list.push(mut names, Dns("server"))
+    result.unwrap(std.x509_build.leaf_p256(mut leaf, issuer, r, leaf_point, 2, "server", names,
+        start, end))
+    let pin: quic.handshake.Pin = Cert(std.sha256.hash(leaf))
+    for leaf_first in[true, false] {
+        let wt = result.unwrap(test_endpoint(limits(1024, 4, false),
+            webtransport.default_settings()))
+        let transport = webtransport.transport(wt)
+        let mut pem: Bytes = list.new()
+        if leaf_first {
+            result.unwrap(std.pem.write(mut pem, Certificate, leaf, 1024))
+            result.unwrap(std.pem.write(mut pem, Certificate, ca, 1024))
+        } else {
+            result.unwrap(std.pem.write(mut pem, Certificate, ca, 1024))
+            result.unwrap(std.pem.write(mut pem, Certificate, leaf, 1024))
+        }
+        let chain = result.unwrap(webtransport.pem_certificate_chain(take pem))
+        let server_id: quic.handshake.Identity = Identity(chain: take chain, key: secret.share(
+            served_key), alg: P256)
+        let mut server = server_with_identity(take wt, true, take transport, take server_id)
+        let mut leaf_pins: List[quic.handshake.Pin] = list.with_capacity(1)
+        list.push(mut leaf_pins, clone(pin))
+        let port = if leaf_first {
+            24215u16
+        } else {
+            24216u16
+        }
+        let _ = fresh_rotation_client(mut server, take leaf_pins, port, leaf_first)
+    }
+    Ok(())
+}

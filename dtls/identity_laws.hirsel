@@ -4,6 +4,12 @@ fn identity_certificate() -> Bytes {
         b"3082016930820110a003020102020101300a06082a8648ce3d04030230143112301006035504030c0964746c732e74657374301e170d3236313132343230333634395a170d3236313132353230333634395a30143112301006035504030c0964746c732e746573743059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299a3533051301d0603551d0e041604141a9569579bce329a942d0769c9c0b56431563710301f0603551d230418301680141a9569579bce329a942d0769c9c0b56431563710300f0603551d130101ff040530030101ff300a06082a8648ce3d04030203470030440220425b03397617ebc2867a6098638fd24d87a8288291adc5790ea41437d067dc1d02201bb8d711d66e587e6e8881406cb2a632c19db45a21ec60cca91515234eb13234")
 }
 
+fn identity_chain() -> List[Bytes] {
+    let mut chain: List[Bytes] = list.with_capacity(1)
+    list.push(mut chain, identity_certificate())
+    chain
+}
+
 fn identity_key(r: Random) -> Secret {
     let mut point: Bytes = list.with_capacity(65)
     result.unwrap(secret.sign_key(P256, r, "sign(p256)", mut point))
@@ -19,22 +25,21 @@ fn identity_random() -> Random {
 @test
 fn identity_shares_key() -> Result[(), ()] {
     let r = identity_random()
-    let id = result.unwrap(dtls.identity(identity_key(r), identity_certificate(), r))
+    let id = result.unwrap(dtls.identity(identity_key(r), identity_chain(), r))
     let shared = dtls.share_identity(id)
     drop(take id)
     drop(dtls.share_identity(shared))
     let other = provide.random(7)
-    if let Error(Config) = dtls.identity(identity_key(other), identity_certificate(),
-        other) {} else {
+    if let Error(Config) = dtls.identity(identity_key(other), identity_chain(), other) {} else {
         fail("certificate accepted with another signing key")
     }
     let invalid_cert_random = identity_random()
-    if let Error(Config) = dtls.identity(identity_key(invalid_cert_random), b"",
+    if let Error(Config) = dtls.identity(identity_key(invalid_cert_random), list.new(),
         invalid_cert_random) {} else {
         fail("empty certificate accepted")
     }
     let denied = result.unwrap(secret.seal(b"", "kdf"))
-    if let Error(Key(Denied)) = dtls.identity(take denied, identity_certificate(), r) {} else {
+    if let Error(Key(Denied)) = dtls.identity(take denied, identity_chain(), r) {} else {
         fail("signing refusal lost its key error")
     }
     Ok(())
@@ -78,7 +83,7 @@ fn fingerprint_pins_peer() -> Result[(), ()] {
     let sha512 =
         b"sha-512 36:07:64:AE:EA:AA:43:45:C9:57:4C:97:27:94:34:41:4F:DB:4C:41:E0:D2:CA:04:A0:54:6D:62:5F:B9:C1:E6:66:E8:F0:2A:8F:B0:A5:60:7A:2F:C4:3F:A2:65:95:95:17:AE:B2:F1:0B:83:7B:44:D3:A1:3F:D7:1A:FE:0E:F6"
     let r = identity_random()
-    let original = result.unwrap(dtls.identity(identity_key(r), identity_certificate(), r))
+    let original = result.unwrap(dtls.identity(identity_key(r), identity_chain(), r))
     let id = dtls.share_identity(original)
     drop(take original)
     check_fingerprint_text(id, Sha256, sha256)

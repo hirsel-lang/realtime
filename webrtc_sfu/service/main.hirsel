@@ -317,7 +317,7 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
         timing: webrtc_sfu.signal.DEFAULT_TIMING, queues: c.queues, orders: take orders,
         reports: take reports, until: until, relay: Some(webrtc_sfu.signal.RelayLink(
         allocations: take allocations, master: take signal_master, plan: take plan,
-        revokes: take revoke_to)), bridge: None, cascade: None)
+        revokes: take revoke_to)), bridge: None)
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
         Error(Bind(e, addr)) => say(out, webrtc_sfu.signal.net_error(e, UdpBind, addr)),
@@ -333,7 +333,6 @@ fn run(a: Args, parent: Net, web: Dir, clock: Clock, random: Random, tasks: Task
                 FundingBound(_) => 108,
                 Queues => 105,
                 Bridge(_) => 106,
-                CascadeUnavailable => 107,
                 AdvertisedAddress => 109,
             })
             say(out, line)
