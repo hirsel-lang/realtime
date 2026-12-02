@@ -189,6 +189,7 @@ type Session {
     cap_skip: u64,
     drained: bool,
     streams: List[Owned],
+    stream_slots: Map[quic.StreamId, u64],
     rx: Credit,
     tx: Credit
 }
@@ -253,6 +254,8 @@ type Conn {
     parked_datagrams: List[ParkedDatagram],
     peer_bidi_next: u64,
     sessions: List[Session],
+    session_slots: Map[quic.StreamId, u64],
+    stream_owners: Map[quic.StreamId, quic.StreamId],
     out: List[Outgoing]
 }
 
@@ -264,11 +267,13 @@ pub opaque type Endpoint {
     early_expiry: u64,
     cert_rotate: Option[u32],
     conns: List[Conn],
+    conn_slots: Map[quic.ConnectionHandle, u64],
     live: u64,
     now: u64,
     backlog: List[Event],
     dropped: u64,
-    certificates: Option[BrowserRotation]
+    certificates: Option[BrowserRotation],
+    lookup_steps: u64
 }
 
 /// The largest SETTINGS payload read; a larger one is H3_EXCESSIVE_LOAD.
@@ -299,8 +304,13 @@ pub fn endpoint(take admission: Admission, take limits: Limits, settings: Settin
     }
     Ok(Endpoint(admission: take admission, limits: take limits, shape: shape,
         connection_limit: connections, early_expiry: int.widen(expiry),
-        cert_rotate: settings.cert_rotate, conns: list.new(), live: 0, now: 0, backlog: list.new(),
-        dropped: 0, certificates: None))
+        cert_rotate: settings.cert_rotate, conns: list.new(), conn_slots: map.new(), live: 0,
+        now: 0, backlog: list.new(), dropped: 0, certificates: None, lookup_steps: 0))
+}
+
+/// Total lookup and backlog-drain steps performed by connection, session and stream routing.
+pub fn lookup_steps(w: Endpoint) -> u64 {
+    w.lookup_steps
 }
 
 /// The QUIC transport both roles use: draft-17 §3.1 needs QUIC datagrams and RESET_STREAM_AT;
@@ -362,22 +372,58 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
     int.checked_add(connection_bytes, session_bytes)
 }
 
+fn conn_index_counted(mut w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] {
+    w.lookup_steps += 1
+    option.copied(map.get(w.conn_slots, c))
+}
+
+fn owner_counted(mut w: Endpoint, i: u64, id: quic.StreamId) -> Option[u64] {
+    w.lookup_steps += 1
+    owner(w.conns[i], id)
+}
+
 fn conn_index(w: Endpoint, c: quic.ConnectionHandle) -> Option[u64] {
-    for i in 0u64 .. list.len(w.conns) {
-        if w.conns[i].handle == c {
-            return Some(i)
-        }
-    }
-    None
+    option.copied(map.get(w.conn_slots, c))
 }
 
 fn session_index(conn: Conn, id: quic.StreamId) -> Option[u64] {
-    for k in 0u64 .. list.len(conn.sessions) {
-        if conn.sessions[k].id == id {
-            return Some(k)
-        }
+    option.copied(map.get(conn.session_slots, id))
+}
+
+fn add_conn(mut w: Endpoint, take conn: Conn) -> u64 {
+    let i = list.len(w.conns)
+    let handle = conn.handle
+    list.push(mut w.conns, take conn)
+    map.insert(mut w.conn_slots, handle, i)
+    i
+}
+
+fn add_session(mut conn: Conn, take s: Session) -> u64 {
+    let k = list.len(conn.sessions)
+    let id = s.id
+    list.push(mut conn.sessions, take s)
+    map.insert(mut conn.session_slots, id, k)
+    k
+}
+
+fn add_stream(mut conn: Conn, k: u64, take o: Owned) -> u64 {
+    let j = list.len(conn.sessions[k].streams)
+    let id = o.id
+    let sid = conn.sessions[k].id
+    list.push(mut conn.sessions[k].streams, take o)
+    map.insert(mut conn.sessions[k].stream_slots, id, j)
+    map.insert(mut conn.stream_owners, id, sid)
+    j
+}
+
+fn remove_stream(mut conn: Conn, k: u64, j: u64) {
+    let gone = list.swap_remove(mut conn.sessions[k].streams, j)
+    let _ = map.remove(mut conn.sessions[k].stream_slots, gone.id)
+    let _ = map.remove(mut conn.stream_owners, gone.id)
+    if j < list.len(conn.sessions[k].streams) {
+        let moved = conn.sessions[k].streams[j].id
+        map.insert(mut conn.sessions[k].stream_slots, moved, j)
     }
-    None
 }
 
 fn new_conn(handle: quic.ConnectionHandle, client: bool) -> Conn {
@@ -385,7 +431,8 @@ fn new_conn(handle: quic.ConnectionHandle, client: bool) -> Conn {
         peer_credit: credit(0, 0, 0), destination: None, goaway: None, control: None, encoder: None,
         decoder: None, local: list.new(), control_buf: list.with_capacity(SETTINGS_MAX + 16),
         control_skip: 0, decoder_buf: list.with_capacity(16), heads: list.new(), parked: list.new(),
-        parked_datagrams: list.new(), peer_bidi_next: 0, sessions: list.new(), out: list.new())
+        parked_datagrams: list.new(), peer_bidi_next: 0, sessions: list.new(),
+        session_slots: map.new(), stream_owners: map.new(), out: list.new())
 }
 
 /// The largest capsule read whole: WT_CLOSE_SESSION's code and 1,024-byte reason (draft-17
@@ -395,8 +442,8 @@ const CAPSULE_MAX: u64 = 1048
 fn new_session(id: quic.StreamId, take phase: Phase, cap: u64) -> Session {
     Session(id: id, draft: Draft17, phase: take phase, buf: list.with_capacity(cap),
         frame_kind: None, field_section: None, skip: 0, data_left: 0, caps: list.with_capacity(
-        CAPSULE_MAX), cap_skip: 0, drained: false, streams: list.new(), rx: credit(0, 0, 0),
-        tx: credit(0, 0, 0))
+        CAPSULE_MAX), cap_skip: 0, drained: false, streams: list.new(), stream_slots: map.new(),
+        rx: credit(0, 0, 0), tx: credit(0, 0, 0))
 }
 
 /// Whether the application holds this session: it was emitted as Requested (server) or
@@ -464,7 +511,15 @@ fn end_session(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, notify: bo
     if notify && app_holds(w.conns[i], k) {
         list.push(mut out, Closed(s: s, code: code, reason: take reason))
     }
-    let _ = list.remove(mut w.conns[i].sessions, k)
+    let gone = list.swap_remove(mut w.conns[i].sessions, k)
+    for o in gone.streams {
+        let _ = map.remove(mut w.conns[i].stream_owners, o.id)
+    }
+    let _ = map.remove(mut w.conns[i].session_slots, gone.id)
+    if k < list.len(w.conns[i].sessions) {
+        let moved = w.conns[i].sessions[k].id
+        map.insert(mut w.conns[i].session_slots, moved, k)
+    }
 }
 
 /// Close the HTTP/3 connection with an application error code (RFC 9114 §8); each session
@@ -490,7 +545,12 @@ fn drop_conn(mut w: Endpoint, i: u64, pin_refused: bool, mut out: List[Event]) {
         }
     }
     w.dropped += list.len(w.conns[i].parked_datagrams)
-    let _ = list.remove(mut w.conns, i)
+    let gone = list.swap_remove(mut w.conns, i)
+    let _ = map.remove(mut w.conn_slots, gone.handle)
+    if i < list.len(w.conns) {
+        let moved = w.conns[i].handle
+        map.insert(mut w.conn_slots, moved, i)
+    }
 }
 
 /// Write data on a stream, keeping what quic does not take for its next Writable.
@@ -593,8 +653,7 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                             quic.close(mut e, c, h3_wire.H3_EXCESSIVE_LOAD, b"")
                             continue
                         }
-                        list.push(mut w.conns, new_conn(c, false))
-                        list.len(w.conns) - 1
+                        add_conn(mut w, new_conn(c, false))
                     },
                 }
                 if !w.conns[i].up {
@@ -602,38 +661,38 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                 }
             },
             Opened(c, id) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     opened(mut w, mut e, i, id, mut out)
                 }
             },
             Readable(c, id) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     readable(mut w, mut e, i, id, mut out)
                 }
             },
             Writable(c, id) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     writable(mut w, mut e, i, id, mut out)
                 }
             },
             Reset(c: c, s: id, code: code, final_size: final_size) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     stream_gone(mut w, mut e, i, id, code, final_size, mut out)
                 }
             },
             Stopped(c, id, code) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     stopped(mut w, mut e, i, id, code, mut out)
                 }
             },
             Datagram(c, data) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     on_datagram(mut w, mut e, i, data, mut out)
                 }
             },
             Acked(c, id) => {
-                if let Some(i) = conn_index(w, c) {
-                    if let Some(k) = owner(w.conns[i], id) {
+                if let Some(i) = conn_index_counted(mut w, c) {
+                    if let Some(k) = owner_counted(mut w, i, id) {
                         // The owner hears of it while the stream is still its own.
                         list.push(mut out, Acked(handle_of(w, i, k), id))
                         settle_stream(mut w, mut e, i, k, id, false, true)
@@ -641,7 +700,7 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                 }
             },
             Closed(c, cause) => {
-                if let Some(i) = conn_index(w, c) {
+                if let Some(i) = conn_index_counted(mut w, c) {
                     let pin_refused = match cause {
                         Refused(Pin) => true,
                         _ => false,
@@ -655,9 +714,10 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
 
 /// Events that answer caused, handed out by the next receive or poll.
 fn take_backlog(mut w: Endpoint, mut out: List[Event]) {
-    let mut held = replace(mut w.backlog, list.new())
-    while list.len(held) > 0 {
-        list.push(mut out, list.remove(mut held, 0))
+    let held = replace(mut w.backlog, list.new())
+    for take ev in held {
+        w.lookup_steps += 1
+        list.push(mut out, take ev)
     }
 }
 
@@ -728,7 +788,7 @@ fn readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mu
         session_readable(mut w, mut e, i, k, mut out)
         return
     }
-    if let Some(k) = owner(w.conns[i], id) {
+    if let Some(k) = owner_counted(mut w, i, id) {
         wt_readable(mut w, mut e, i, k, id, mut out)
     }
 }
@@ -741,7 +801,7 @@ fn writable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mu
     if queued(w.conns[i], id) {
         return
     }
-    if let Some(k) = owner(w.conns[i], id) {
+    if let Some(k) = owner_counted(mut w, i, id) {
         let j = option.unwrap(stream_index(w.conns[i].sessions[k], id))
         if w.conns[i].sessions[k].streams[j].send &&
             !w.conns[i].sessions[k].streams[j].fin_queued &&

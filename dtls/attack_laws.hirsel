@@ -746,3 +746,84 @@ fn atk_cookie_expires_after_two_buckets() -> Result[(), ()] {
     }
     Ok(())
 }
+
+/// 48-bit sequence number from a DTLS 1.2 record header (bytes 5..11).
+fn record_seq_at(wire: Bytes, offset: u64) -> u64 {
+    let mut seq = 0u64
+    for i in 5u64 .. 11u64 {
+        seq = (seq << 8) | int.widen(wire[offset + i])
+    }
+    seq
+}
+
+/// bug: dtls.send seals records and appends earlier datagrams before checking whether out can
+/// hold the full output, leaving partial bytes in out and burning sequence numbers on Capacity
+/// refusal (S19-F5).
+/// oracle: RFC 6347 §4.1 and DTLS-3: at MTU 1200 under AES-128-GCM (overhead 37, fits 1163), a
+/// 2,000-byte send needs 1,200 + 874 = 2,074 bytes across 2 records; a 1,500-byte out must fail
+/// atomically with Capacity(requested: 2074, available: 1500), zero bytes written, and contiguous
+/// sequence numbers on retry.
+@test
+fn send_capacity_refusal_is_atomic() -> Result[(), ()] {
+    let a = party(841)
+    let b = party(842)
+    let rc = provide.random(843)
+    let rs = provide.random(844)
+    let Party(id: take client_id, certificate: client_certificate) = take a
+    let Party(id: take server_id, certificate: server_certificate) = take b
+    let mut client = result.unwrap(dtls.client(take client_id, no_srtp(), address(1)))
+    let mut server = result.unwrap(dtls.server(take server_id, no_srtp(), address(2), Verified))
+    result.unwrap(dtls.expect(mut client, pin_list(server_certificate)))
+    result.unwrap(dtls.expect(mut server, pin_list(client_certificate)))
+    run(mut client, rc, mut server, rs, 0)
+    if !is_connected(client) || !is_connected(server) {
+        fail("pair did not connect")
+    }
+    // Baseline send to observe the current outgoing sequence number.
+    let mut first: Bytes = list.with_capacity(1200)
+    let _ = result.unwrap(dtls.send(mut client, b"baseline", mut first))
+    let seq_before = record_seq_at(first, 0)
+    if deliver(mut server, rs, 0, single(first)) != b"baseline" {
+        fail("baseline record did not decrypt")
+    }
+    // 2,000 bytes -> 2 datagrams: 1,200 bytes (1,163 plain + 37) + 874 bytes (837 plain + 37) = 2,074.
+    let mut payload: Bytes = list.with_capacity(2000)
+    for i in 0u64 .. 2000 {
+        list.push(mut payload, int.narrow((i * 13 + 7) % 251))
+    }
+    let mut partial: Bytes = list.with_capacity(1500)
+    match dtls.send(mut client, payload, mut partial) {
+        Error(Capacity(Capacity(requested: 2074, available: 1500))) => (),
+        _ => fail("partial-fit send did not return exact Capacity(2074, 1500)"),
+    }
+    if list.len(partial) != 0 {
+        fail("failed multi-datagram send left partial bytes in out")
+    }
+    // Single-datagram short buffer must also fail atomically without burning a sequence number.
+    let mut too_small: Bytes = list.with_capacity(20)
+    match dtls.send(mut client, b"hello", mut too_small) {
+        Error(Capacity(Capacity(requested: 42, available: 20))) => (),
+        _ => fail("single-datagram short buffer did not return Capacity(42, 20)"),
+    }
+    if list.len(too_small) != 0 {
+        fail("failed single-datagram send wrote bytes to out")
+    }
+    // Retry with sufficient capacity: sequence numbers must continue cleanly at seq_before + 1.
+    let mut full: Bytes = list.with_capacity(2500)
+    match dtls.send(mut client, payload, mut full) {
+        Ok(2074) if list.len(full) == 2074 => (),
+        _ => fail("retry send did not write 2074 bytes"),
+    }
+    let seq1 = record_seq_at(full, 0)
+    let seq2 = record_seq_at(full, 1200)
+    if seq1 != seq_before + 1 || seq2 != seq_before + 2 {
+        fail("failed send burned sequence numbers")
+    }
+    let mut datagrams: List[Bytes] = list.new()
+    list.push(mut datagrams, owned(list.slice(full, 0, 1200)))
+    list.push(mut datagrams, owned(list.slice(full, 1200, 2074)))
+    if deliver(mut server, rs, 0, datagrams) != payload {
+        fail("retried datagrams did not decrypt to the full payload")
+    }
+    Ok(())
+}

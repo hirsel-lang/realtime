@@ -1,13 +1,20 @@
 fn media_bits_total(pkt: Bytes) -> Result[(), String] {
     let _ = vp8.parse(pkt)
+    let _ = vp8.frame_size(pkt)
     let _ = vp9.parse(pkt)
+    let _ = vp9.is_keyframe(pkt)
+    let _ = vp9.frame_size(pkt)
     let _ = h264.nal(pkt)
     let _ = h264.parse_rtp(pkt)
+    if let Ok(sps) = h264.parse_sps(pkt) {
+        let _ = h264.parse_pps(pkt, sps)
+    }
     let _ = hevc.nal(pkt)
     let _ = hevc.parse_vps(pkt)
     let _ = hevc.parse_sps(pkt)
     let _ = hevc.parse_pps(pkt)
     let _ = av1.parse_obu(pkt, 0)
+    let _ = av1.sequence(pkt)
     let _ = av1.parse_rtp(pkt)
     let mut at = 0u64
     let _ = av1.rtp_next(pkt, mut at, 0)
@@ -19,10 +26,61 @@ fn media_bits_total(pkt: Bytes) -> Result[(), String] {
     Ok(())
 }
 
-/// bug: Index outside arbitrary payload bytes in a codec bitstream or RTP payload parser.
-/// oracle: RFC 6386, RFC 7798, ITU-T H.264/H.265, AV1 section 5, RFC 6716 and AAC bitstream bounds.
+/// bug: Index outside arbitrary payload bytes or trap on unchecked int.narrow in codec bitstream
+/// parsers (VP8/VP9 frame_size, AV1 sequence, H.264 SPS/PPS) (S21-F5).
+/// oracle: RFC 6386 §9.1, VP9 §6.2, RFC 7798, ITU-T H.264/H.265, AV1 §5, RFC 6716 and AAC bounds;
+/// plus hand-built malformed and boundary frames (VP8 640x360 & 0x0, VP9 65536x16 & all prefixes).
 @test
 fn media_bits_totality_property() -> Result[(), ()] {
+    // Hand-built VP8 keyframe from Chromium capture (640x360) and malformed cases.
+    let vp8_key = b"\xd0\x87\x00\x9d\x01\x2a\x80\x02\x68\x01"
+    if result.unwrap(vp8.frame_size(vp8_key)) != (640u16, 360u16) {
+        fail("vp8.frame_size misread 640x360 Chromium keyframe")
+    }
+    for n in 0u64 .. 10u64 {
+        if let Error(Truncated) = vp8.frame_size(list.slice(vp8_key, 0, n)) {} else {
+            fail("vp8.frame_size did not reject truncated prefix")
+        }
+    }
+    if let Error(InvalidDescriptor) = vp8.frame_size(
+        b"\xd1\x87\x00\x9d\x01\x2a\x80\x02\x68\x01") {} else {
+        fail("vp8.frame_size accepted inter-frame")
+    }
+    if let Error(InvalidDescriptor) = vp8.frame_size(
+        b"\xd0\x87\x00\x9d\x01\x2b\x80\x02\x68\x01") {} else {
+        fail("vp8.frame_size accepted bad start code")
+    }
+    if let Error(InvalidDescriptor) = vp8.frame_size(
+        b"\xd0\x87\x00\x9d\x01\x2a\x00\x00\x68\x01") {} else {
+        fail("vp8.frame_size accepted zero width")
+    }
+    // Hand-built VP9 profile 0 keyframe with width_minus_1 = 0xffff (65536) and height_minus_1 = 15 (16).
+    let vp9_wide = b"\x82\x49\x83\x42\x0f\xff\xf0\x00\xf0"
+    if result.unwrap(vp9.frame_size(vp9_wide)) != (65536u32, 16u32) {
+        fail("vp9.frame_size failed on 65536x16 boundary keyframe")
+    }
+    for n in 0u64 .. 9u64 {
+        if let Error(Truncated) = vp9.frame_size(list.slice(vp9_wide, 0, n)) {} else {
+            fail("vp9.frame_size did not reject truncated prefix")
+        }
+    }
+    // Bad sync code, non-keyframe, profile 3 reserved_zero=1, and RGB in profile 0 must return Error.
+    if let Error(InvalidDescriptor) = vp9.frame_size(
+        b"\x82\x49\x83\x43\x0f\xff\xf0\x00\xf0") {} else {
+        fail("vp9.frame_size accepted bad sync code")
+    }
+    if let Error(InvalidDescriptor) = vp9.frame_size(
+        b"\x86\x49\x83\x42\x0f\xff\xf0\x00\xf0") {} else {
+        fail("vp9.frame_size accepted inter-frame")
+    }
+    if let Error(InvalidDescriptor) = vp9.frame_size(
+        b"\xb8\x49\x83\x42\x00\x00\x00\x00\x00") {} else {
+        fail("vp9.frame_size accepted profile 3 with reserved_zero=1")
+    }
+    if let Error(InvalidDescriptor) = vp9.frame_size(
+        b"\x82\x49\x83\x42\xe0\x00\x00\x00\x00") {} else {
+        fail("vp9.frame_size accepted CS_RGB in profile 0")
+    }
     let mut c = std.prop.config()
     c.cases = 128
     std.prop.check(c, std.prop.bytes_of(0, 256), media_bits_total)

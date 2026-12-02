@@ -106,8 +106,8 @@ fn request_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.Stream
     }
     let mut s = new_session(id, Reading, request_bound(w.limits) + 16)
     list.append(mut s.buf, first)
-    list.push(mut w.conns[i].sessions, take s)
-    session_readable(mut w, mut e, i, list.len(w.conns[i].sessions) - 1, mut out)
+    let k = add_session(mut w.conns[i], take s)
+    session_readable(mut w, mut e, i, k, mut out)
 }
 
 /// Where session id sid leads. A server waits for a client bidirectional stream not yet
@@ -180,8 +180,7 @@ fn attach(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, stream: Parked,
         }
         count_stream(mut w.conns[i].sessions[k].rx, bidi)
     }
-    let j = list.len(w.conns[i].sessions[k].streams)
-    list.push(mut w.conns[i].sessions[k].streams, owned_stream(id, 0, stream.header, true, bidi))
+    let j = add_stream(mut w.conns[i], k, owned_stream(id, 0, stream.header, true, bidi))
     let offset = match stream.reset {
         Some(r) => r.size,
         None => quic.received(e, c, id),
@@ -327,23 +326,12 @@ fn on_datagram(mut w: Endpoint, mut e: quic.Endpoint, i: u64, slice: quic.Payloa
 
 /// The session k whose WT stream id is.
 fn owner(conn: Conn, id: quic.StreamId) -> Option[u64] {
-    for k in 0u64 .. list.len(conn.sessions) {
-        for o in conn.sessions[k].streams {
-            if o.id == id {
-                return Some(k)
-            }
-        }
-    }
-    None
+    let sid = option.copied(map.get(conn.stream_owners, id))?
+    session_index(conn, sid)
 }
 
 fn stream_index(session: Session, id: quic.StreamId) -> Option[u64] {
-    for j in 0u64 .. list.len(session.streams) {
-        if session.streams[j].id == id {
-            return Some(j)
-        }
-    }
-    None
+    option.copied(map.get(session.stream_slots, id))
 }
 
 /// Close a half of session k's stream id; a fully closed stream returns one stream credit.
@@ -358,7 +346,7 @@ fn settle_stream(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, id: quic
             w.conns[i].sessions[k].streams[j].waiting = 0
         }
         if !w.conns[i].sessions[k].streams[j].recv && !w.conns[i].sessions[k].streams[j].send {
-            let _ = list.remove(mut w.conns[i].sessions[k].streams, j)
+            remove_stream(mut w.conns[i], k, j)
             release_stream(mut w, mut e, i, k, id)
         }
     }

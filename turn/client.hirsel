@@ -397,7 +397,6 @@ fn number_free(c: Client, n: u16, now_ns: u64) -> bool {
 /// Bind the lowest free channel number from 0x4000 to peer, and permit its IP.
 pub fn bind(mut c: Client, peer: Addr, now: Now) -> Result[u16, TurnError] {
     ready(mut c, now)?
-    let mut live = 0u64
     let mut i = 0u64
     while i < list.len(c.chans) {
         let ch = c.chans[i]
@@ -412,13 +411,12 @@ pub fn bind(mut c: Client, peer: Addr, now: Now) -> Result[u16, TurnError] {
                 if ch.peer == peer {
                     return Ok(ch.number)
                 }
-                live += 1
             },
         }
         i += 1
     }
     let most: u64 = int.widen(c.c.channels)
-    if live >= most {
+    if list.len(c.chans) >= most {
         return Error(ChannelsFull)
     }
     let mut n = FIRST_CHANNEL

@@ -518,8 +518,10 @@ fn place(mut rec: Recorder, i: u64, ts: i64, key: bool, take data: Bytes) {
         },
         Error(_) => {
             rec.counts.dropped += 1
-            rec.tracks[i].needs_key = true
-            ask_key(mut rec, i)
+            if is_video(rec.tracks[i]) {
+                rec.tracks[i].needs_key = true
+                ask_key(mut rec, i)
+            }
         },
     }
 }

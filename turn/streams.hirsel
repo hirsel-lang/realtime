@@ -70,6 +70,7 @@ pub fn frame_consumed(mut f: Framer, mut buffer: Bytes) {
 /// while it holds one.
 type Conn {
     id: u64,
+    seq: u64,
     local: Addr,
     client: Addr,
     family: u64,
@@ -91,13 +92,23 @@ fn source_prefix(a: Addr) -> (u64, u64) {
     }
 }
 
+fn conn_index_counted(mut r: Relay, conn: u64) -> Option[u64] {
+    r.lookup_steps += 1
+    option.copied(map.get(r.conn_by_id, conn))
+}
+
 fn conn_index(r: Relay, conn: u64) -> Option[u64] {
-    for k in 0u64 .. list.len(r.conns) {
-        if r.conns[k].id == conn {
-            return Some(k)
-        }
+    option.copied(map.get(r.conn_by_id, conn))
+}
+
+fn drop_conn(mut r: Relay, k: u64) -> Conn {
+    let gone = list.swap_remove(mut r.conns, k)
+    let _ = map.remove(mut r.conn_by_id, gone.id)
+    if k < list.len(r.conns) {
+        let _ = map.try_reserve(mut r.conn_by_id, 1)
+        map.insert(mut r.conn_by_id, r.conns[k].id, k)
     }
-    None
+    gone
 }
 
 fn idle_after(r: Relay, from_ns: u64) -> u64 {
@@ -129,32 +140,35 @@ pub fn connected(mut r: Relay, conn: u64, local: Addr, source: Addr, now: Now) -
         return Error(StreamsFull)
     }
     let idle = idle_after(r, now.mono_ns)
-    list.push(mut r.conns, Conn(id: conn, local: local, client: source, family: family,
+    let seq = r.conn_seq
+    r.conn_seq += 1
+    let idx = list.len(r.conns)
+    list.push(mut r.conns, Conn(id: conn, seq: seq, local: local, client: source, family: family,
         prefix: prefix, idle_ns: idle))
+    let _ = map.try_reserve(mut r.conn_by_id, 1)
+    map.insert(mut r.conn_by_id, conn, idx)
     r.due_ns = order.min(r.due_ns, idle)
     Ok(())
 }
 
 /// The client closed the stream: its allocation, if any, ends at once (RFC 8656 section 3.1).
 pub fn disconnected(mut r: Relay, conn: u64) {
-    if let Some(k) = conn_index(r, conn) {
-        let _ = list.remove(mut r.conns, k)
+    let Some(k) = conn_index_counted(mut r, conn) else {
+        return
     }
-    let mut i = 0u64
-    while i < list.len(r.leases) {
-        if r.leases[i].origin.ingress == Stream(conn) {
-            let gone = drop_lease(mut r, i)
-            return_address(mut r, take gone)
-            continue
-        }
-        i += 1
+    let gone_conn = drop_conn(mut r, k)
+    r.lookup_steps += 1
+    let o = Origin(ingress: Stream(conn), client: gone_conn.client)
+    if let Some(i) = lease_on(r, o) {
+        let gone = drop_lease(mut r, i)
+        return_address(mut r, take gone)
     }
 }
 
 /// The local address of a connected stream origin, or None when it was never connected or
 /// its client differs from connected's.
-fn stream_local(r: Relay, o: Origin, conn: u64) -> Option[Addr] {
-    let Some(k) = conn_index(r, conn) else {
+fn stream_local(mut r: Relay, o: Origin, conn: u64) -> Option[Addr] {
+    let Some(k) = conn_index_counted(mut r, conn) else {
         return None
     }
     if r.conns[k].client != o.client {
@@ -188,17 +202,42 @@ fn end_lease(mut r: Relay, take gone: Lease, ended_ns: u64) {
 /// Forget the streams idle at now_ns, queue their Close, and answer the next idle time.
 fn sweep_streams(mut r: Relay, now_ns: u64) -> u64 {
     let mut due = NEVER
+    let mut end = list.len(r.conns)
     let mut k = 0u64
-    while k < list.len(r.conns) {
+    while k < end {
         let idle = r.conns[k].idle_ns
         if now_ns >= idle {
-            let gone = list.remove(mut r.conns, k)
-            r.discards.idle_stream += 1
-            list.push(mut r.closing, gone.id)
+            end -= 1
+            let expired_id = r.conns[k].id
+            let _ = map.remove(mut r.conn_by_id, expired_id)
+            if k != end {
+                list.swap(mut r.conns, k, end)
+                let _ = map.try_reserve(mut r.conn_by_id, 1)
+                map.insert(mut r.conn_by_id, r.conns[k].id, k)
+            }
             continue
         }
         due = order.min(due, idle)
         k += 1
+    }
+    let n = list.len(r.conns)
+    if end < n {
+        // Order expired streams by (idle_ns, seq) in place without allocating.
+        let mut i = end + 1
+        while i < n {
+            let mut j = i
+            while j > end && (r.conns[j].idle_ns < r.conns[j - 1].idle_ns || (r.conns[j].idle_ns ==
+                r.conns[j - 1].idle_ns && r.conns[j].seq < r.conns[j - 1].seq)) {
+                list.swap(mut r.conns, j - 1, j)
+                j -= 1
+            }
+            i += 1
+        }
+        for m in end .. n {
+            r.discards.idle_stream += 1
+            list.push(mut r.closing, r.conns[m].id)
+        }
+        list.truncate(mut r.conns, end)
     }
     due
 }

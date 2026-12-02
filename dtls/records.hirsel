@@ -503,6 +503,16 @@ fn sending_protected(r: Records) -> bool {
     }
 }
 
+fn protected_sequences_available(r: Records, count: u64) -> bool {
+    if count == 0 {
+        return true
+    }
+    match r.write {
+        Some(k) => k.next <= MAX_RECORD_SEQUENCE && MAX_RECORD_SEQUENCE - k.next + 1 >= count,
+        None => false,
+    }
+}
+
 pub fn write_record(mut r: Records, mtu: u16, kind: u8, body: Bytes, mut out: Bytes) -> Result[u64,
     RecordError] {
     let protected = sending_protected(r)

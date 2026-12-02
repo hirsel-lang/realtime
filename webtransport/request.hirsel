@@ -867,9 +867,8 @@ pub fn connect(mut w: Endpoint, mut e: quic.Endpoint, now: u64, to: Addr, url: S
         if eligible {
             let c = w.conns[i].handle
             if let Ok(id) = quic.open(mut e, c, true) {
-                let k = list.len(w.conns[i].sessions)
                 let frame = connect_frame(take authority, take path, protocols)
-                list.push(mut w.conns[i].sessions, new_session(id, Awaiting(take protocols),
+                let k = add_session(mut w.conns[i], new_session(id, Awaiting(take protocols),
                     request_bound(w.limits) + 16))
                 w.live += 1
                 start_credit(mut w, i, k)
@@ -889,9 +888,9 @@ pub fn connect(mut w: Endpoint, mut e: quic.Endpoint, now: u64, to: Addr, url: S
     conn.destination = Some(Destination(addr: to, authority: clone(authority), pins: take pins))
     // This connection has no other users until the first CONNECT is opened and sent.
     let id: quic.StreamId = StreamId(0)
-    list.push(mut conn.sessions, new_session(id, Unsent(authority: take authority, path: take path,
+    let _ = add_session(mut conn, new_session(id, Unsent(authority: take authority, path: take path,
         protocols: take protocols), request_bound(w.limits) + 16))
-    list.push(mut w.conns, take conn)
+    let _ = add_conn(mut w, take conn)
     w.live += 1
     Ok(SessionHandle(conn: c, id: id))
 }

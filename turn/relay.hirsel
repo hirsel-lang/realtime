@@ -166,13 +166,19 @@ type Lease {
     partial: bool,
     expires_ns: u64,
     grants: List[Grant],
-    bindings: List[Binding]
+    grant_by_ip: Map[Ip, u64],
+    bindings: List[Binding],
+    binding_by_number: Map[u16, u64],
+    binding_by_peer: Map[Addr, u64]
 }
 
 type FreeLease {
     addr: Addr,
     grants: List[Grant],
-    bindings: List[Binding]
+    grant_by_ip: Map[Ip, u64],
+    bindings: List[Binding],
+    binding_by_number: Map[u16, u64],
+    binding_by_peer: Map[Addr, u64]
 }
 
 pub opaque type Relay {
@@ -187,6 +193,8 @@ pub opaque type Relay {
     on_origin: Map[Origin, u64],
     at_relayed: Map[Addr, u64],
     conns: List[Conn],
+    conn_by_id: Map[u64, u64],
+    conn_seq: u64,
     closing: List[u64],
     discards: RelayDiscards,
     ind_high: u32,
@@ -194,7 +202,8 @@ pub opaque type Relay {
     last_ns: u64,
     due_ns: u64,
     fields: List[stun_ice.Attr],
-    scratch: Bytes
+    scratch: Bytes,
+    lookup_steps: u64
 }
 
 pub fn relay_defaults(realm: Bytes) -> RelayConfig {
@@ -302,6 +311,7 @@ pub fn relay(take c: RelayConfig, rnd: Random, take master: Secret, take nonce_k
     let mut on_origin: Map[Origin, u64] = map.new()
     let mut at_relayed: Map[Addr, u64] = map.new()
     let mut conns: List[Conn] = list.new()
+    let mut conn_by_id: Map[u64, u64] = map.new()
     let mut pending_close: List[u64] = list.new()
     let count = list.len(pool)
     list.try_reserve(mut free, count) ?=> Capacity
@@ -310,12 +320,21 @@ pub fn relay(take c: RelayConfig, rnd: Random, take master: Secret, take nonce_k
     map.try_reserve(mut at_relayed, count) ?=> Capacity
     list.try_reserve(mut conns, int.widen(c.streams)) ?=> Capacity
     list.try_reserve(mut pending_close, int.widen(c.streams)) ?=> Capacity
+    map.try_reserve(mut conn_by_id, int.widen(c.streams)) ?=> Capacity
     for addr in pool {
         let mut grants: List[Grant] = list.new()
+        let mut grant_by_ip: Map[Ip, u64] = map.new()
         let mut bindings: List[Binding] = list.new()
+        let mut binding_by_number: Map[u16, u64] = map.new()
+        let mut binding_by_peer: Map[Addr, u64] = map.new()
         list.try_reserve(mut grants, int.widen(c.permissions)) ?=> Capacity
         list.try_reserve(mut bindings, int.widen(c.channels)) ?=> Capacity
-        list.push(mut free, FreeLease(addr: addr, grants: take grants, bindings: take bindings))
+        map.try_reserve(mut grant_by_ip, int.widen(c.permissions)) ?=> Capacity
+        map.try_reserve(mut binding_by_number, int.widen(c.channels)) ?=> Capacity
+        map.try_reserve(mut binding_by_peer, int.widen(c.channels)) ?=> Capacity
+        list.push(mut free, FreeLease(addr: addr, grants: take grants,
+            grant_by_ip: take grant_by_ip, bindings: take bindings,
+            binding_by_number: take binding_by_number, binding_by_peer: take binding_by_peer))
     }
     let mut realm: Bytes = list.with_capacity(list.len(c.realm))
     list.append(mut realm, c.realm)
@@ -332,9 +351,14 @@ pub fn relay(take c: RelayConfig, rnd: Random, take master: Secret, take nonce_k
         unknown_stream: 0, idle_stream: 0)
     Ok(Relay(c: take c, g: take g, free: take free, own: take own, has_v4: has_v4, has_v6: has_v6,
         leases: take leases, allocation_revision: 0, on_origin: take on_origin,
-        at_relayed: take at_relayed, conns: take conns, closing: take pending_close,
-        discards: discards, ind_high: ind.high, ind_low: ind.low, last_ns: 0, due_ns: NEVER,
-        fields: list.new(), scratch: take scratch))
+        at_relayed: take at_relayed, conns: take conns, conn_by_id: take conn_by_id, conn_seq: 0,
+        closing: take pending_close, discards: discards, ind_high: ind.high, ind_low: ind.low,
+        last_ns: 0, due_ns: NEVER, fields: list.new(), scratch: take scratch, lookup_steps: 0))
+}
+
+/// Total lookup steps performed by stream, channel and permission dispatch.
+pub fn relay_lookup_steps(r: Relay) -> u64 {
+    r.lookup_steps
 }
 
 /// The gate's pre-authentication discards are the relay's malformed, throttled and challenged.
@@ -381,6 +405,27 @@ pub fn relay_allocated(r: Relay, relayed: Addr) -> bool {
     map.contains(r.at_relayed, relayed)
 }
 
+fn drop_grant(mut l: Lease, k: u64) {
+    let gone = list.swap_remove(mut l.grants, k)
+    let _ = map.remove(mut l.grant_by_ip, gone.ip)
+    if k < list.len(l.grants) {
+        let _ = map.try_reserve(mut l.grant_by_ip, 1)
+        map.insert(mut l.grant_by_ip, l.grants[k].ip, k)
+    }
+}
+
+fn drop_binding(mut l: Lease, k: u64) {
+    let gone = list.swap_remove(mut l.bindings, k)
+    let _ = map.remove(mut l.binding_by_number, gone.number)
+    let _ = map.remove(mut l.binding_by_peer, gone.peer)
+    if k < list.len(l.bindings) {
+        let _ = map.try_reserve(mut l.binding_by_number, 1)
+        let _ = map.try_reserve(mut l.binding_by_peer, 1)
+        map.insert(mut l.binding_by_number, l.bindings[k].number, k)
+        map.insert(mut l.binding_by_peer, l.bindings[k].peer, k)
+    }
+}
+
 /// Expire allocations, permissions, channels and quarantines due at now_ns, and keep due_ns
 /// the earliest time any of them changes next. Between sweeps every record is current.
 fn sweep(mut r: Relay, now_ns: u64) {
@@ -397,7 +442,7 @@ fn sweep(mut r: Relay, now_ns: u64) {
         let mut k = 0u64
         while k < list.len(r.leases[i].grants) {
             if now_ns >= r.leases[i].grants[k].expires_ns {
-                let _ = list.swap_remove(mut r.leases[i].grants, k)
+                drop_grant(mut r.leases[i], k)
                 continue
             }
             due = order.min(due, r.leases[i].grants[k].expires_ns)
@@ -407,7 +452,7 @@ fn sweep(mut r: Relay, now_ns: u64) {
         while k < list.len(r.leases[i].bindings) {
             let b = r.leases[i].bindings[k]
             if now_ns >= b.expires_ns + QUARANTINE_NS {
-                let _ = list.swap_remove(mut r.leases[i].bindings, k)
+                drop_binding(mut r.leases[i], k)
                 continue
             }
             if b.live && now_ns >= b.expires_ns {
@@ -467,6 +512,8 @@ fn lease_at(r: Relay, relayed: Addr) -> Option[u64] {
 /// Every allocation is added here, using space reserved for its pool address.
 fn add_lease(mut r: Relay, take l: Lease) {
     let i = list.len(r.leases)
+    let _ = map.try_reserve(mut r.on_origin, 1)
+    let _ = map.try_reserve(mut r.at_relayed, 1)
     map.insert(mut r.on_origin, l.origin, i)
     map.insert(mut r.at_relayed, l.relayed, i)
     list.push(mut r.leases, take l)
@@ -480,6 +527,8 @@ fn drop_lease(mut r: Relay, i: u64) -> Lease {
     let _ = map.remove(mut r.on_origin, gone.origin)
     let _ = map.remove(mut r.at_relayed, gone.relayed)
     if i < list.len(r.leases) {
+        let _ = map.try_reserve(mut r.on_origin, 1)
+        let _ = map.try_reserve(mut r.at_relayed, 1)
         map.insert(mut r.on_origin, r.leases[i].origin, i)
         map.insert(mut r.at_relayed, r.leases[i].relayed, i)
     }
@@ -564,7 +613,7 @@ fn take_address(mut r: Relay, rnd: Random, family: Family, even: bool) -> Option
         let a = r.free[i].addr
         if family_of(a) == family && (!even || a.port % 2 == 0) {
             if pick == 0 {
-                return Some(list.remove(mut r.free, i))
+                return Some(list.swap_remove(mut r.free, i))
             }
             pick -= 1
         }
@@ -573,13 +622,26 @@ fn take_address(mut r: Relay, rnd: Random, family: Family, even: bool) -> Option
 }
 
 fn return_address(mut r: Relay, take lease: Lease) {
-    let Lease(relayed: addr, grants: take held_grants, bindings: take held_bindings, ..) =
-        take lease
+    let Lease(relayed: addr, grants: take held_grants, grant_by_ip: take held_grant_by_ip,
+        bindings: take held_bindings, binding_by_number: take held_binding_by_number,
+        binding_by_peer: take held_binding_by_peer, ..) = take lease
     let mut grants = take held_grants
+    let mut grant_by_ip = take held_grant_by_ip
     let mut bindings = take held_bindings
+    let mut binding_by_number = take held_binding_by_number
+    let mut binding_by_peer = take held_binding_by_peer
+    for g in grants {
+        let _ = map.remove(mut grant_by_ip, g.ip)
+    }
+    for b in bindings {
+        let _ = map.remove(mut binding_by_number, b.number)
+        let _ = map.remove(mut binding_by_peer, b.peer)
+    }
     list.clear(mut grants)
     list.clear(mut bindings)
-    list.push(mut r.free, FreeLease(addr, grants: take grants, bindings: take bindings))
+    list.push(mut r.free, FreeLease(addr, grants: take grants, grant_by_ip: take grant_by_ip,
+        bindings: take bindings, binding_by_number: take binding_by_number,
+        binding_by_peer: take binding_by_peer))
 }
 
 /// TURN-7's Allocate, RFC 8656 section 7.2 steps 2 to 10 and the pool, after TURN-5's step 1.
@@ -709,10 +771,13 @@ fn allocate(mut r: Relay, now: Now, rnd: Random, o: Origin, v: Verified, h: stun
     let mut owned_subject: Bytes = list.with_capacity(list.len(subject))
     list.append(mut owned_subject, subject)
     let held = Held(username: take username, algorithm: v.algorithm, key: secret.share(v.key))
-    let FreeLease(addr: relayed, grants: take grants, bindings: take bindings) = take free
+    let FreeLease(addr: relayed, grants: take grants, grant_by_ip: take grant_by_ip,
+        bindings: take bindings, binding_by_number: take binding_by_number,
+        binding_by_peer: take binding_by_peer) = take free
     add_lease(mut r, Lease(origin: o, relayed: relayed, family: family, held: take held,
         subject: take owned_subject, tx: h.transaction, partial: partial, expires_ns: expires,
-        grants: take grants, bindings: take bindings))
+        grants: take grants, grant_by_ip: take grant_by_ip, bindings: take bindings,
+        binding_by_number: take binding_by_number, binding_by_peer: take binding_by_peer))
     r.due_ns = order.min(r.due_ns, expires)
     stream_held(mut r, o)
     let i = list.len(r.leases) - 1

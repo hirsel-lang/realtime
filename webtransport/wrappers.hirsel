@@ -64,7 +64,7 @@ pub fn open(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, bidi: bool)
     h3_wire.write_varint(kind, mut header)
     h3_wire.write_varint(sid, mut header)
     let size = list.len(header)
-    list.push(mut w.conns[i].sessions[k].streams, owned_stream(id, size, 0, bidi, true))
+    let _ = add_stream(mut w.conns[i], k, owned_stream(id, size, 0, bidi, true))
     if flow(w, i) {
         count_stream(mut w.conns[i].sessions[k].tx, bidi)
     }

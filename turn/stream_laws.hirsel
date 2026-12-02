@@ -660,3 +660,66 @@ fn sim_relay_loss(tasks: Tasks) -> Result[(), turn.TurnError] waits {
     }
     Ok(())
 }
+
+/// bug: conn_index scans r.conns (up to 4,096) on every TCP/TLS packet, disconnected shifts
+/// r.conns and scans r.leases, and channel_data_in / from_peer linearly scan bindings (S20-F4).
+/// oracle: with 1,024 connected streams and 64 bound channels on stream 1,024, disconnecting
+/// stream 1 preserves streams 2 and 1,024, relays ChannelData both ways accurately, and completes
+/// disconnect + from_client + from_peer in O(1) lookup steps (<= 32, not > 1,100).
+@test
+fn many_streams_and_channels_scale_without_linear_scans() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(151)
+    let mut cfg = relay_config()
+    cfg.streams = 1024
+    cfg.streams_per_source = 1024
+    cfg.channels = 128
+    cfg.permissions = 128
+    let mut rl = new_relay(take cfg, list_of2(POOL_1, POOL_2), 152)
+    for id in 1u64 .. 1025u64 {
+        let src = Addr(ip: HOST_C.ip, port: int.narrow(10000 + id))
+        turn.connected(mut rl, id, SERVER, src, at(1000))?
+    }
+    let last_src = Addr(ip: HOST_C.ip, port: 11024)
+    let o_last = turn.Origin(ingress: Stream(1024), client: last_src)
+    let n = nonce_for(mut rl, at(1000), rnd, o_last)
+    let alloc = exchange(mut rl, at(1000), rnd, o_last, alice(stun_ice.ALLOCATE, 1, copy_of(n),
+        list_of1(udp_transport())))
+    let relayed_last = stun_ice.xor_addr(alloc, option.unwrap(find(alloc,
+        stun_ice.XOR_RELAYED_ADDRESS))) ?=> |_| Config
+    for k in 0u64 .. 64u64 {
+        let peer = Addr(ip: V4(198, 51, 100, int.narrow(10 + k)), port: 9000)
+        if bind_code(mut rl, at(2000), rnd, o_last, n, 10 + k, int.narrow(0x4000 + k), peer) != 0 {
+            fail("channel bind failed on stream 1024")
+        }
+    }
+    let last_peer = Addr(ip: V4(198, 51, 100, 73), port: 9000)
+    // Disconnect stream 1 (first slot) and verify stream 1024 (last slot) and stream 2 survive.
+    let s0 = turn.relay_lookup_steps(rl)
+    turn.disconnected(mut rl, 1)
+    let Some((relayed, peer, payload)) = relayed_to(mut rl, at(3000), rnd, o_last, channel_data(
+        0x403f, b"fast")) else {
+        fail("ChannelData on stream 1024 dropped after disconnecting stream 1")
+    }
+    if relayed != relayed_last || peer != last_peer || list.compare_bytes(payload, b"fast") !=
+        Equal {
+        fail("ChannelData on stream 1024 relayed wrong peer or payload")
+    }
+    let Some((to_o, back)) = from_peer_bytes(mut rl, at(3000), relayed_last, last_peer,
+        b"back") else {
+        fail("from_peer for stream 1024 dropped")
+    }
+    if to_o != o_last || list.compare_bytes(back, b"\x40\x3f\x00\x04back") != Equal {
+        fail("from_peer did not frame ChannelData 0x403f for stream 1024")
+    }
+    let s1 = turn.relay_lookup_steps(rl)
+    // Stream 2 must still be known (its challenge answers 401, not unknown_stream).
+    let o_two = turn.Origin(ingress: Stream(2), client: Addr(ip: HOST_C.ip, port: 10002))
+    let _ = nonce_for(mut rl, at(3000), rnd, o_two)
+    if turn.relay_discards(rl).unknown_stream != 0 {
+        fail("disconnecting stream 1 broke surviving stream 2")
+    }
+    if s1 - s0 > 32 {
+        fail("disconnected/from_client/from_peer linearly scanned streams or bindings")
+    }
+    Ok(())
+}

@@ -1,12 +1,7 @@
 // TURN-7: what the relay receives. Requests go through TURN-5's admit; Refresh,
 // CreatePermission and ChannelBind are here, and the Send, Data and ChannelData paths.
 fn grant_index(l: Lease, ip: Ip) -> Option[u64] {
-    for k in 0u64 .. list.len(l.grants) {
-        if l.grants[k].ip == ip {
-            return Some(k)
-        }
-    }
-    None
+    option.copied(map.get(l.grant_by_ip, ip))
 }
 
 /// Install or refresh the permission for ip on lease i for 300 s from now_ns.
@@ -18,7 +13,10 @@ fn permit_ip(mut r: Relay, i: u64, ip: Ip, now_ns: u64) -> Result[(), TurnError]
         },
         None => {
             list.try_reserve(mut r.leases[i].grants, 1) ?=> Capacity
+            let idx = list.len(r.leases[i].grants)
             list.push(mut r.leases[i].grants, Grant(ip: ip, expires_ns: expires))
+            let _ = map.try_reserve(mut r.leases[i].grant_by_ip, 1)
+            map.insert(mut r.leases[i].grant_by_ip, ip, idx)
         },
     }
     r.due_ns = order.min(r.due_ns, expires)
@@ -145,21 +143,18 @@ fn channel_bind(mut r: Relay, now: Now, v: Verified, h: stun_ice.Header, packet:
     if number < FIRST_CHANNEL || number > LAST_CHANNEL {
         return relay_error(v, h, 400, None, mut out, mut r.scratch)
     }
+    r.lookup_steps += 1
+    let by_num = option.copied(map.get(r.leases[i].binding_by_number, number))
+    let by_peer = option.copied(map.get(r.leases[i].binding_by_peer, peer))
+    if by_num != by_peer {
+        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+    }
     let mut live: Option[u64] = None
-    let mut in_use = 0u64
-    for k in 0u64 .. list.len(r.leases[i].bindings) {
-        let b = r.leases[i].bindings[k]
-        let same_number = b.number == number
-        let same_peer = b.peer == peer
-        if same_number != same_peer || same_number && !b.live {
+    if let Some(k) = by_num {
+        if !r.leases[i].bindings[k].live {
             return relay_error(v, h, 400, None, mut out, mut r.scratch)
         }
-        if b.live {
-            in_use += 1
-            if same_number {
-                live = Some(k)
-            }
-        }
+        live = Some(k)
     }
     if family_of(peer) != r.leases[i].family {
         return relay_error(v, h, 443, None, mut out, mut r.scratch)
@@ -179,7 +174,8 @@ fn channel_bind(mut r: Relay, now: Now, v: Verified, h: stun_ice.Header, packet:
     } else {
         false
     }
-    if new_channel && in_use >= channels || list.len(r.leases[i].grants) + new_grant > permissions {
+    if new_channel && list.len(r.leases[i].bindings) >= channels || list.len(r.leases[i].grants) +
+        new_grant > permissions {
         return relay_error(v, h, 508, None, mut out, mut r.scratch)
     }
     let expires = now.mono_ns + CHANNEL_NS
@@ -189,8 +185,13 @@ fn channel_bind(mut r: Relay, now: Now, v: Verified, h: stun_ice.Header, packet:
         },
         None => {
             list.try_reserve(mut r.leases[i].bindings, 1) ?=> Capacity
+            let idx = list.len(r.leases[i].bindings)
             list.push(mut r.leases[i].bindings, Binding(number: number, peer: peer, live: true,
                 expires_ns: expires))
+            let _ = map.try_reserve(mut r.leases[i].binding_by_number, 1)
+            let _ = map.try_reserve(mut r.leases[i].binding_by_peer, 1)
+            map.insert(mut r.leases[i].binding_by_number, number, idx)
+            map.insert(mut r.leases[i].binding_by_peer, peer, idx)
         },
     }
     r.due_ns = order.min(r.due_ns, expires)
@@ -340,10 +341,11 @@ fn channel_data_in(mut r: Relay, o: Origin, packet: Bytes) -> Out {
         r.discards.no_allocation += 1
         return Nothing
     }
+    r.lookup_steps += 1
     let mut to: Option[Addr] = None
-    for k in 0u64 .. list.len(r.leases[i].bindings) {
+    if let Some(k) = option.copied(map.get(r.leases[i].binding_by_number, number)) {
         let b = r.leases[i].bindings[k]
-        if b.live && b.number == number {
+        if b.live {
             to = Some(b.peer)
         }
     }
@@ -373,7 +375,7 @@ pub fn from_client(mut r: Relay, now: Now, rnd: Random, o: Origin, mut packet: B
     advance(mut r, now.mono_ns)?
     let local = match o.ingress {
         Udp(a) => a,
-        Stream(conn) => match stream_local(r, o, conn) {
+        Stream(conn) => match stream_local(mut r, o, conn) {
             Some(a) => a,
             None => {
                 r.discards.unknown_stream += 1
@@ -435,9 +437,10 @@ pub fn from_peer(mut r: Relay, now: Now, relayed: Addr, peer: Addr, mut slot: By
     }
     let len16: u16 = int.narrow(len)
     let o = r.leases[i].origin
-    for k in 0u64 .. list.len(r.leases[i].bindings) {
+    r.lookup_steps += 1
+    if let Some(k) = option.copied(map.get(r.leases[i].binding_by_peer, peer)) {
         let b = r.leases[i].bindings[k]
-        if b.live && b.peer == peer {
+        if b.live {
             list.set_word_be(mut slot, lo - 4, b.number)
             list.set_word_be(mut slot, lo - 2, len16)
             let end = if stream_of(o) {

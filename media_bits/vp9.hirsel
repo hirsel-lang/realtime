@@ -201,3 +201,62 @@ pub fn is_keyframe(frame: Bytes) -> Result[bool, Error] {
         Ok((first & 12) == 0)
     }
 }
+
+fn read_bits(data: Bytes, mut bit_pos: u64, n: u64) -> Result[u64, Error] {
+    let len = list.len(data)
+    let mut value = 0u64
+    for _ in 0u64 .. n {
+        let byte_index = bit_pos / 8
+        if byte_index >= len {
+            return Error(Truncated)
+        }
+        let shift: u8 = int.narrow(7 - bit_pos % 8)
+        let bit: u64 = int.widen((data[byte_index] >> shift) & 1)
+        value = (value << 1) | bit
+        bit_pos += 1
+    }
+    Ok(value)
+}
+
+// VP9 bitstream §6.2 uncompressed_header of a key frame: frame marker, profile,
+// frame type, sync code, color config, then 16-bit width/height minus one (1..=65536).
+pub fn frame_size(frame: Bytes) -> Result[(u32, u32), Error] {
+    let mut bit_pos = 0u64
+    if read_bits(frame, mut bit_pos, 2)? != 2 {
+        return Error(InvalidDescriptor)
+    }
+    let low = read_bits(frame, mut bit_pos, 1)?
+    let high = read_bits(frame, mut bit_pos, 1)?
+    let profile = (high << 1) | low
+    if profile == 3 {
+        if read_bits(frame, mut bit_pos, 1)? != 0 {
+            return Error(InvalidDescriptor)
+        }
+    }
+    // show_existing_frame == 0 and frame_type == 0 (key frame).
+    if read_bits(frame, mut bit_pos, 1)? != 0 || read_bits(frame, mut bit_pos, 1)? != 0 {
+        return Error(InvalidDescriptor)
+    }
+    // show_frame, error_resilient_mode.
+    let _ = read_bits(frame, mut bit_pos, 2)?
+    if read_bits(frame, mut bit_pos, 24)? != 0x498342 {
+        return Error(InvalidDescriptor)
+    }
+    if profile >= 2 {
+        let _ = read_bits(frame, mut bit_pos, 1)?
+    }
+    let space = read_bits(frame, mut bit_pos, 3)?
+    if space != 7 {
+        let _ = read_bits(frame, mut bit_pos, 1)?
+        if profile == 1 || profile == 3 {
+            let _ = read_bits(frame, mut bit_pos, 3)?
+        }
+    } else if profile == 1 || profile == 3 {
+        let _ = read_bits(frame, mut bit_pos, 1)?
+    } else {
+        return Error(InvalidDescriptor)
+    }
+    let w: u32 = int.narrow(read_bits(frame, mut bit_pos, 16)? + 1)
+    let h: u32 = int.narrow(read_bits(frame, mut bit_pos, 16)? + 1)
+    Ok((w, h))
+}

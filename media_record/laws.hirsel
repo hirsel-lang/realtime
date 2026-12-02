@@ -221,3 +221,92 @@ fn late_recorder_discards_frames_from_the_previous_target() -> Result[(), ()] {
     }
     Ok(())
 }
+
+/// bug: unchecked int.narrow traps on VP9 width/height 65536 (0xffff + 1), H.264 SPS/PPS > 65535
+/// bytes, and fMP4 frame gaps > 2^32 - 1 90 kHz ticks; and an audio files.frame error sets
+/// needs_key and emits a video Key PLI request on an Opus track (S21-F3).
+/// oracle: VP9 §6.2 (16-bit width_minus_1 = 0xffff -> 65536 > u16::MAX), ISO/IEC 14496-15 avcC
+/// (16-bit SPS/PPS length), ISO/IEC 14496-12 trun sample_duration (u32 90 kHz ticks), and Ogg
+/// RFC 3533 (max 255 lacing segments = 65,025 bytes) with RTC-6 audio tracks never requesting PLI.
+@test
+fn malformed_frames_refuse_and_audio_error_never_asks_key() -> Result[(), ()] {
+    // 1. VP9 profile 0 keyframe with frame_width_minus_1 = 0xffff (width 65536 > u16::MAX).
+    let mut vp9_w = option.unwrap(files.writer(Vp9))
+    let mut out: Bytes = list.new()
+    let vp9_wide = b"\x82\x49\x83\x42\x0f\xff\xf0\x00\xf0"
+    if let Error(Params) = files.frame(mut vp9_w, 0, true, clone(vp9_wide), mut out) {} else {
+        fail("VP9 65536-wide keyframe did not refuse with Params")
+    }
+    // 2. H.264 keyframe with 65,536-byte SPS (and another with 65,536-byte PPS).
+    let h264_key = h264_frames()[0].data
+    let sps_len = word(h264_key, 0)
+    let pps_off = 4 + sps_len
+    let pps_len = word(h264_key, pps_off)
+    let sps_nal = list.slice(h264_key, 4, 4 + sps_len)
+    let pps_nal = list.slice(h264_key, pps_off + 4, pps_off + 4 + pps_len)
+    let mut big_sps: Bytes = list.with_capacity(65536 + 8 + pps_len)
+    list.put_word_be(mut big_sps, 65536u32)
+    list.append(mut big_sps, sps_nal)
+    list.fill(mut big_sps, 65536 - sps_len, 0)
+    list.put_word_be(mut big_sps, (int.narrow(pps_len) : u32))
+    list.append(mut big_sps, pps_nal)
+    let mut mp4_sps = option.unwrap(files.writer(H264))
+    list.clear(mut out)
+    if let Error(Params) = files.frame(mut mp4_sps, 0, true, take big_sps, mut out) {} else {
+        fail("H.264 65536-byte SPS did not refuse with Params")
+    }
+    let mut big_pps: Bytes = list.with_capacity(65536 + 8 + sps_len)
+    list.put_word_be(mut big_pps, (int.narrow(sps_len) : u32))
+    list.append(mut big_pps, sps_nal)
+    list.put_word_be(mut big_pps, 65536u32)
+    list.append(mut big_pps, pps_nal)
+    list.fill(mut big_pps, 65536 - pps_len, 0)
+    let mut mp4_pps = option.unwrap(files.writer(H264))
+    list.clear(mut out)
+    if let Error(Params) = files.frame(mut mp4_pps, 0, true, take big_pps, mut out) {} else {
+        fail("H.264 65536-byte PPS did not refuse with Params")
+    }
+    // 3. fMP4 duration gap exceeding u32::MAX 90 kHz ticks (50,000 s = 4,500,000,000 ticks).
+    let mut mp4_gap = option.unwrap(files.writer(H264))
+    list.clear(mut out)
+    result.unwrap(files.frame(mut mp4_gap, 0, true, clone(h264_key), mut out))
+    let h264_next = h264_frames()[1].data
+    if let Error(Container) = files.frame(mut mp4_gap, 50000 * NS, false, clone(h264_next),
+        mut out) {} else {
+        fail("fMP4 duration > u32::MAX ticks did not refuse with Container")
+    }
+    // 4. Oversized Opus packet (> 65,025 bytes) fails Ogg paging without emitting a Key PLI.
+    let base = opus_frames()
+    let mut oversized: Bytes = list.with_capacity(66000)
+    list.append(mut oversized, base[0].data)
+    list.fill(mut oversized, 66000 - list.len(base[0].data), 0)
+    let mut audio_fx: List[Fixture] = list.new()
+    list.push(mut audio_fx, Fixture(key: true, data: clone(base[0].data)))
+    list.push(mut audio_fx, Fixture(key: true, data: take oversized))
+    list.push(mut audio_fx, Fixture(key: true, data: clone(base[1].data)))
+    let a = stream(AUDIO, Opus, audio_fx, 4800, 1, 0)
+    let mut r = setup(None, true)
+    report(mut r, a, 0)
+    media(mut r, a, 0)
+    media(mut r, a, 1)
+    media(mut r, a, 2)
+    finish(mut r)
+    let c = record.counts(r.rec)
+    if c.dropped != 1 || c.keys != 0 {
+        fail("audio files.frame error must drop once and ask zero keyframes")
+    }
+    let asked = list.any(r.posts, scoped fn(p: webrtc_sfu.router.Post) -> bool {
+        match p.carried.carry {
+            Key(..) => true,
+            _ => false,
+        }
+    })
+    if asked {
+        fail("audio files.frame error emitted a Key post")
+    }
+    let got = read_back(r.files[file_of(r, AUDIO)])
+    if list.len(got) != 2 || got[0].data != base[0].data || got[1].data != base[1].data {
+        fail("surviving Opus frames were corrupted after container refusal")
+    }
+    Ok(())
+}

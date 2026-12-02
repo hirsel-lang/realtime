@@ -447,3 +447,121 @@ fn pooled_datagrams_stay_with_their_session() -> Result[(), ()] {
     expect(list.len(datagrams_of(client.app, d)), 0, "the new session sees nothing")
     Ok(())
 }
+
+/// bug: conn_index scans all connections (O(C)), owner scans all sessions x streams
+/// (O(sessions * streams)), and take_backlog drains via list.remove(0) in a loop (O(N^2)) (S19-F4).
+/// oracle: 8 sessions x 32 streams (= 256 streams) on a connection must route a Readable/Acked
+/// event on the last stream in O(1) lookup steps (<= 32 steps, not > 256) and deliver exact bytes.
+@test
+fn many_sessions_and_streams_route_in_constant_steps() -> Result[(), ()] {
+    let mut authorities: List[String] = list.new()
+    list.push(mut authorities, "server")
+    let mut origins: List[String] = list.new()
+    list.push(mut origins, "https://good.example")
+    let origin_s = result.unwrap(std.http_origin.origin_policy(clone(origins), false))
+    let origin_c = result.unwrap(std.http_origin.origin_policy(take origins, false))
+    let lim_s = webtransport.Limits(origin: take origin_s, sessions: 16,
+        sessions_per_connection: 16, pending_connects: 16, streams_bidi: 64, streams_uni: 64,
+        data: 65536, buffered: 8, buffered_datagrams: 8, header_bytes: 1024)
+    let lim_c = webtransport.Limits(origin: take origin_c, sessions: 16,
+        sessions_per_connection: 16, pending_connects: 16, streams_bidi: 64, streams_uni: 64,
+        data: 65536, buffered: 8, buffered_datagrams: 8, header_bytes: 1024)
+    let grant = webtransport.TransportGrant(connections: 4, memory_bytes: 134217728)
+    let wt_s = result.unwrap(webtransport.endpoint(webtransport.Admission(authorities: clone(
+        authorities)), take lim_s, webtransport.default_settings(), grant))
+    let t_s = webtransport.transport(wt_s)
+    let mut server = server_with_transport(take wt_s, true, take t_s)
+    let wt_c = result.unwrap(webtransport.endpoint(webtransport.Admission(
+        authorities: take authorities), take lim_c, webtransport.default_settings(), grant))
+    let q_c = result.unwrap(quic.endpoint(provide.random(41), endpoint_config(), list.new()))
+    let mut client = Side(q: take q_c, wt: take wt_c, driven: true, raw: list.new(),
+        app: list.new())
+    let mut client_sessions: List[webtransport.SessionHandle] = list.new()
+    let mut server_sessions: List[webtransport.SessionHandle] = list.new()
+    for s_idx in 0u64 .. 8u64 {
+        let s_cli = result.unwrap(webtransport.connect(mut client.wt, mut client.q, 1 + s_idx,
+            SERVER_ADDR, "https://server/s", pins(), list.new()))
+        list.clear(mut server.app)
+        settle(mut client, mut server, 2 + s_idx)
+        let reqs = requested_handles(server.app)
+        if list.len(reqs) != 1 {
+            fail("expected one Requested per pooled session")
+        }
+        let s_srv = reqs[0]
+        accept_session(mut server, s_srv)
+        settle(mut client, mut server, 3 + s_idx)
+        list.push(mut client_sessions, s_cli)
+        list.push(mut server_sessions, s_srv)
+    }
+    // Open 32 bidi streams per session (256 streams total), keeping all open.
+    let mut last_stream: Option[quic.StreamId] = None
+    for s_idx in 0u64 .. 8u64 {
+        let s_cli = client_sessions[s_idx]
+        for k in 0u64 .. 32u64 {
+            let sid = result.unwrap(webtransport.open(mut client.wt, mut client.q, s_cli, true))
+            if s_idx == 7 && k == 31 {
+                last_stream = Some(sid)
+            }
+        }
+        settle(mut client, mut server, 20 + s_idx)
+    }
+    let target_sid = option.unwrap(last_stream)
+    let target_cli = client_sessions[7]
+    let target_srv = server_sessions[7]
+    list.clear(mut server.app)
+    let steps0 = webtransport.lookup_steps(server.wt)
+    let n = result.unwrap(webtransport.write(mut client.wt, mut client.q, target_cli, target_sid,
+        b"ping-last", true))
+    expect(n, 9, "write on last stream of last session")
+    settle(mut client, mut server, 40)
+    let steps1 = webtransport.lookup_steps(server.wt)
+    let (body, fin) = read_all(mut server, target_srv, target_sid)
+    if body != b"ping-last" || !fin {
+        fail("last stream payload did not arrive at last session")
+    }
+    if steps1 - steps0 > 32 {
+        fail("event dispatch scanned sessions/streams linearly instead of O(1) lookup")
+    }
+    // Verify take_backlog preserves FIFO order and runs in O(N) steps (not O(N^2)).
+    let lim_b = webtransport.Limits(origin: result.unwrap(std.http_origin.origin_policy(list.new(),
+        false)), sessions: 4, sessions_per_connection: 4, pending_connects: 4, streams_bidi: 4,
+        streams_uni: 4, data: 65536, buffered: 4, buffered_datagrams: 24, header_bytes: 1024)
+    let mut auth_b: List[String] = list.new()
+    list.push(mut auth_b, "server")
+    let wt_bs = result.unwrap(webtransport.endpoint(webtransport.Admission(authorities: clone(
+        auth_b)), clone(lim_b), webtransport.default_settings(), grant))
+    let t_bs = webtransport.transport(wt_bs)
+    let mut b_srv = server_with_transport(take wt_bs, true, take t_bs)
+    let wt_bc = result.unwrap(webtransport.endpoint(webtransport.Admission(
+        authorities: take auth_b), take lim_b, webtransport.default_settings(), grant))
+    let q_bc = result.unwrap(quic.endpoint(provide.random(43), endpoint_config(), list.new()))
+    let mut b_cli = Side(q: take q_bc, wt: take wt_bc, driven: true, raw: list.new(),
+        app: list.new())
+    let bs_cli = result.unwrap(webtransport.connect(mut b_cli.wt, mut b_cli.q, 1, SERVER_ADDR,
+        "https://server/backlog", pins(), list.new()))
+    settle(mut b_cli, mut b_srv, 2)
+    let bs_srv = requested_handles(b_srv.app)[0]
+    for seq in 0u8 .. 20u8 {
+        let mut msg: Bytes = list.with_capacity(2)
+        list.push(mut msg, 0x64)
+        list.push(mut msg, seq)
+        send_on(mut b_cli, bs_cli, msg, int.widen(seq))
+    }
+    settle(mut b_cli, mut b_srv, 3)
+    accept_session(mut b_srv, bs_srv)
+    list.clear(mut b_srv.app)
+    let b0 = webtransport.lookup_steps(b_srv.wt)
+    let _ = webtransport.poll(mut b_srv.wt, mut b_srv.q, 4, mut b_srv.app)
+    let b1 = webtransport.lookup_steps(b_srv.wt)
+    let got_dgs = datagrams_of(b_srv.app, bs_srv)
+    expect(list.len(got_dgs), 20, "all 20 backlogged datagrams delivered")
+    for seq in 0u64 .. 20u64 {
+        if list.len(got_dgs[seq]) != 2 || got_dgs[seq][1] != int.narrow(seq) {
+            fail("take_backlog corrupted FIFO order")
+        }
+    }
+    if b1 - b0 > 24 {
+        fail("take_backlog drained in O(N^2) instead of O(N) steps")
+    }
+    Ok(())
+}

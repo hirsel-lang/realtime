@@ -134,3 +134,22 @@ pub fn rewrite_tl0picidx(mut packet: Bytes, value: u8) -> Result[(), Error] {
     packet[at] = value
     Ok(())
 }
+
+// RFC 6386 §9.1: a key frame's 3-byte tag, the start code 9d 01 2a, then the
+// 14-bit width and height, little-endian.
+pub fn frame_size(frame: Bytes) -> Result[(u16, u16), Error] {
+    if list.len(frame) < 10 {
+        return Error(Truncated)
+    }
+    if (frame[0] & 1) != 0 || frame[3] != 0x9d || frame[4] != 0x01 || frame[5] != 0x2a {
+        return Error(InvalidDescriptor)
+    }
+    let w: u16 = list.word_le(frame, 6)
+    let h: u16 = list.word_le(frame, 8)
+    let width = w & 0x3fff
+    let height = h & 0x3fff
+    if width == 0 || height == 0 {
+        return Error(InvalidDescriptor)
+    }
+    Ok((width, height))
+}

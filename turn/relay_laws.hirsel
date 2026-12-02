@@ -851,3 +851,75 @@ fn relay_expiry(rnd: Random) -> Result[(), turn.TurnError] {
     }
     Ok(())
 }
+
+/// bug: ChannelBind counts only live bindings against c.channels, so quarantined records bypass
+/// the 508 cap and force allocations past the pre-funded table; client.bind has the same bug
+/// with Lapsed entries (S20-F3).
+/// oracle: RFC 8656 §12 (600 s binding + 300 s quarantine) and TURN-7 channels setting: when
+/// c.channels = 2 records are quarantined (600 s <= t < 900 s), binding a third channel 0x4002
+/// must return 508 on the relay (with zero bindings-table growth) and ChannelsFull on the client,
+/// then succeed at 900 s once quarantine expires.
+@test
+fn quarantined_channels_count_against_cap() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(141)
+    let mut cfg = relay_config()
+    cfg.channels = 2
+    let mut rl = new_relay(take cfg, list_of1(POOL_1), 142)
+    let o = udp(HOST_A)
+    let n = nonce_for(mut rl, at(1000), rnd, o)
+    let _ = exchange(mut rl, at(1000), rnd, o, alice(stun_ice.ALLOCATE, 1, copy_of(n), list_of2(
+        udp_transport(), lifetime_attr(3600))))
+    if bind_code(mut rl, at(2000), rnd, o, n, 2, 0x4000, PEER_1) != 0 || bind_code(mut rl, at(2000),
+        rnd, o, n, 3, 0x4001, PEER_2) != 0 {
+        fail("initial two ChannelBinds failed")
+    }
+    // At 602 s, both bindings expire into the 300 s quarantine (until 902 s).
+    let req_0x4002 = alice(stun_ice.CHANNEL_BIND, 4, copy_of(n), list_of2(channel_attr(0x4002), Xor(
+        stun_ice.XOR_PEER_ADDRESS, PEER_3)))
+    if code_of(exchange(mut rl, ns(602 * S), rnd, o, copy_of(req_0x4002))) != 508 {
+        fail("relay allowed a third channel while two quarantined records filled c.channels")
+    }
+    // At 902 s, quarantine ends and 0x4002 succeeds.
+    if bind_code(mut rl, ns(902 * S), rnd, o, n, 5, 0x4002, PEER_3) != 0 {
+        fail("relay refused 0x4002 after quarantine ended")
+    }
+    // Client side: c.channels = 2, two bindings time out into Lapsed quarantine -> 3rd bind is ChannelsFull.
+    let mut ccfg = turn.client_defaults()
+    ccfg.channels = 2
+    ccfg.rto_ms = 500
+    ccfg.rc = 1
+    ccfg.rm = 1
+    let mut cl = result.unwrap(turn.client(ccfg, SERVER, username(), user_password()))
+    let mut rl2 = new_relay(relay_config(), list_of1(POOL_1), 143)
+    let o2 = udp(HOST_B)
+    for step in 0u64 .. 4 {
+        let now = at(1000 + 1000 * step)
+        for _ in 0u64 .. 8 {
+            let mut out = buffer(512)
+            let Send(k) = turn.poll(mut cl, now, rnd, mut out)? else {
+                break
+            }
+            list.truncate(mut out, k)
+            let mut reply = exchange(mut rl2, now, rnd, o2, out)
+            let _ = turn.receive(mut cl, now, rnd, mut reply)?
+        }
+    }
+    let c1 = turn.bind(mut cl, PEER_1, at(5000))?
+    let c2 = turn.bind(mut cl, PEER_2, at(5000))?
+    if c1 != 0x4000 || c2 != 0x4001 {
+        fail("client did not allocate 0x4000 and 0x4001")
+    }
+    // Drain the two BindJobs without answering them so both time out into Lapsed at t = 6 s.
+    let mut scratch = buffer(512)
+    while let Send(_) = turn.poll(mut cl, at(5000), rnd, mut scratch)? {}
+    let _ = turn.poll(mut cl, at(6000), rnd, mut scratch)?
+    // Within 300 s quarantine (at 10 s), binding PEER_3 must return ChannelsFull.
+    if let Error(ChannelsFull) = turn.bind(mut cl, PEER_3, at(10000)) {} else {
+        fail("client allowed a third bind while two lapsed channels filled c.channels")
+    }
+    // Past 300 s quarantine (at 306 s), binding PEER_3 succeeds.
+    if turn.bind(mut cl, PEER_3, ns(306 * S))? != 0x4000 {
+        fail("client did not reuse 0x4000 after quarantine ended")
+    }
+    Ok(())
+}

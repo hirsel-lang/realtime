@@ -722,6 +722,10 @@ pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsErr
     if !e.connected {
         return Error(NotConnected)
     }
+    let n = list.len(data)
+    if n == 0 {
+        return Ok(0)
+    }
     let mtu = e.c.mtu
     let room: u64 = int.widen(mtu)
     // RFC 5246 section 6.2.1 caps a record's plaintext at MAX_PLAINTEXT whatever the MTU, so
@@ -730,17 +734,37 @@ pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsErr
     let overhead = record_overhead(e.layer, true)
     let most = (room + MAX_PLAINTEXT + overhead - 1) / (MAX_PLAINTEXT + overhead)
     let fits = room - most * overhead
+    let full_dgrams = (n - 1) / fits
+    let rem = n - full_dgrams * fits
+    let last_count = (rem + MAX_PLAINTEXT - 1) / MAX_PLAINTEXT
+    let records_needed = full_dgrams * most + last_count
+    let bytes_needed = n + records_needed * overhead
+    let available = list.capacity(out) - list.len(out)
+    if available < bytes_needed {
+        return Error(Capacity(Capacity(requested: bytes_needed, available: available)))
+    }
+    if !protected_sequences_available(e.layer, records_needed) {
+        stop(mut e)
+        let mut notify: Bytes = list.with_capacity(room)
+        if let Ok(_) = write_close_notify(mut e.layer, mtu, mut notify) {
+            let _ = enqueue(mut e.out, take notify)
+        }
+        e.closed = Some(Local)
+        return Error(Packet(Range))
+    }
+    let mut d: Bytes = list.new()
+    list.try_reserve(mut d, room) ?=> Capacity
     let mut total = 0u64
     let mut at = 0u64
-    while at < list.len(data) {
-        let mut left = list.len(data) - at
+    while at < n {
+        let mut left = n - at
         let mut count = most
         if left > fits {
             left = fits
         } else {
             count = (left + MAX_PLAINTEXT - 1) / MAX_PLAINTEXT
         }
-        let mut d: Bytes = list.with_capacity(room)
+        list.clear(mut d)
         while count != 0 {
             let end = at + (left + count - 1) / count
             match write_record(mut e.layer, mtu, APPLICATION, list.slice(data, at, end), mut d) {
@@ -748,7 +772,9 @@ pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsErr
                 Error(Packet(Range)) => {
                     stop(mut e)
                     let mut notify: Bytes = list.with_capacity(room)
-                    let _ = write_close_notify(mut e.layer, mtu, mut notify)
+                    if let Ok(_) = write_close_notify(mut e.layer, mtu, mut notify) {
+                        let _ = enqueue(mut e.out, take notify)
+                    }
                     e.closed = Some(Local)
                     return Error(Packet(Range))
                 },
@@ -759,10 +785,6 @@ pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsErr
             left -= end - at
             count -= 1
             at = end
-        }
-        let available = list.capacity(out) - list.len(out)
-        if available < list.len(d) {
-            return Error(Capacity(Capacity(requested: list.len(d), available: available)))
         }
         list.append(mut out, d)
         total += list.len(d)

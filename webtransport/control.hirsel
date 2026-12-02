@@ -259,20 +259,17 @@ fn peer_settings(mut w: Endpoint, mut e: quic.Endpoint, i: u64, s: h3_wire.Setti
         return 0
     }
     // Held requests are processed now, in arrival order.
-    let mut k = 0u64
-    while k < list.len(w.conns[i].sessions) {
-        let id = w.conns[i].sessions[k].id
-        let held = match w.conns[i].sessions[k].phase {
-            Held(_) => true,
-            _ => false,
+    let mut held_ids: List[quic.StreamId] = list.new()
+    for sess in w.conns[i].sessions {
+        if let Held(_) = sess.phase {
+            list.push(mut held_ids, sess.id)
         }
-        if held {
+    }
+    for id in held_ids {
+        if let Some(k) = session_index(w.conns[i], id) {
             if let Held(take fields) = replace(mut w.conns[i].sessions[k].phase, Reading) {
                 request(mut w, mut e, i, k, take fields, mut out)
             }
-        }
-        if let Some(at) = session_index(w.conns[i], id) {
-            k = at + 1
         }
     }
     0
