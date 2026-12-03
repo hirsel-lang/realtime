@@ -89,8 +89,8 @@ fn red_published(mut cs: srtp.Session, k: u64) -> Bytes {
     } else {
         1u64
     }
-    media_carrying(mut cs, MEDIA_SSRC, int.truncate(k), int.truncate(960 * k), b"a", 63, red_of(111,
-        k, n))
+    media_carrying(mut cs, MEDIA_SSRC, int.truncate(k), int.truncate(960 * k), b"a", 63,
+        red_of(111, k, n))
 }
 
 fn red_report(mut cs: srtp.Session, source: u32, fraction: u8) -> Bytes {

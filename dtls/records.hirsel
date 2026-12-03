@@ -173,8 +173,8 @@ pub fn start_sending_protected(mut r: Records, mut s: schedule.Schedule, suite: 
     let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.sealer(mut s, Application, 0, 0) {
         Ok(take cipher) => {
-            r.write = Some(SendKeys(cipher: take cipher, aad: take aad, explicit: explicit_nonce(
-                suite), next: 0))
+            r.write = Some(SendKeys(cipher: take cipher, aad: take aad,
+                explicit: explicit_nonce(suite), next: 0))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
@@ -194,8 +194,9 @@ pub fn start_receiving_protected(mut r: Records, s: schedule.Schedule, suite: sc
     let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.opener(s, Application) {
         Ok(take cipher) => {
-            r.read = Some(ReceiveKeys(cipher: take cipher, aad: take aad, explicit: explicit_nonce(
-                suite), window: result.unwrap(replay.window(REPLAY_WIDTH))))
+            r.read = Some(ReceiveKeys(cipher: take cipher, aad: take aad,
+                explicit: explicit_nonce(suite), window: result.unwrap(replay.window(
+                REPLAY_WIDTH))))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),

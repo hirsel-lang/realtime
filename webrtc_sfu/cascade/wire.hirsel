@@ -403,7 +403,7 @@ pub fn decode_link_msg(tag: u64, body: Bytes, start: u64, end: u64) -> Result[Li
             if end - at != 16 {
                 return Error(Malformed)
             }
-            let mut raw: Inline[u8, 16] =[0; 16]
+            let mut raw: Inline[u8, 16] = [0; 16]
             for i in 0u64 .. 16 {
                 raw[i] = body[at + i]
             }

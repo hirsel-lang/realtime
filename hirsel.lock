@@ -1,144 +1,185 @@
-# hirsel.lock: written by hirsel; do not edit.
-version = 2
-
-[[package]]
-id = "hirsel.ai/cascade_k10@1"
-version = "1.0.0"
-source = "member:webrtc_sfu/cascade/k10"
-edges = ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/dtls@1"
-version = "1.0.0"
-source = "member:dtls"
-edges = ["replay@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/h2@4"
-version = "4.1.0"
-root = "sha256:bbf14fdc411a7a8e23323dfe9fb83a2794f6dda7efd66c0d4e1f439f31a977fc"
-source = "via:runner@1"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/h3@1"
-version = "1.0.0"
-root = "sha256:4fb2df6c18307665b7fd1f508f05b590b6bdd27a5d70a3f66d6e162c33bc0c92"
-source = "git:https://github.com/hirsel-lang/h3#b301628c33184007f3a5591cdc216eb96864936c"
-edges = ["hirsel.ai/quic@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/media_bits@1"
-version = "1.0.0"
-source = "member:media_bits"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/media_container@1"
-version = "1.0.0"
-source = "member:media_container"
-edges = ["hirsel.ai/media_bits@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/media_record@1"
-version = "1.0.0"
-source = "member:media_record"
-edges = ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/moq@1"
-version = "1.0.0"
-source = "member:moq"
-edges = ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/quic@1"
-version = "1.0.0"
-root = "sha256:f1b60d02e9a3874f15867df797332a12624b96b4da204a1ce30ee51bddce1939"
-source = "git:https://github.com/hirsel-lang/quic#a5748c22884d8d3458ca756599f0e289aff046d4"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/rtp@1"
-version = "1.0.0"
-source = "member:rtp"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/rtp_jitter@1"
-version = "1.0.0"
-source = "member:rtp_jitter"
-edges = ["hirsel.ai/media_bits@1", "hirsel.ai/rtp@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/sframe@1"
-version = "1.0.0"
-source = "member:sframe"
-edges = ["hirsel.ai/media_bits@1", "replay@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/srtp@1"
-version = "1.0.0"
-source = "member:srtp"
-edges = ["hirsel.ai/rtp@1", "replay@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/stun_ice@1"
-version = "1.0.0"
-source = "member:stun_ice"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/turn@1"
-version = "1.0.0"
-source = "member:turn"
-edges = ["hirsel.ai/stun_ice@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/webrtc_sfu@1"
-version = "1.0.0"
-source = "member:webrtc_sfu"
-edges = ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@1", "hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@1", "lease_directory@1", "runner@1", "std@1", "store@1"]
-
-[[package]]
-id = "hirsel.ai/webrtc_sfu_service@1"
-version = "1.0.0"
-source = "member:webrtc_sfu/service"
-edges = ["hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "store@1"]
-
-[[package]]
-id = "hirsel.ai/webtransport@1"
-version = "1.0.0"
-source = "member:webtransport"
-edges = ["hirsel.ai/h3@1", "hirsel.ai/quic@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/webtransport_browser_echo@1"
-version = "1.0.0"
-source = "member:webtransport/browser"
-edges = ["hirsel.ai/quic@1", "hirsel.ai/webtransport@1", "std@1"]
-
-[[package]]
-id = "lease_directory@1"
-source = "toolchain"
-edges = ["std@1", "store@1"]
-
-[[package]]
-id = "replay@1"
-source = "toolchain"
-edges = ["std@1"]
-
-[[package]]
-id = "runner@1"
-source = "toolchain"
-edges = ["hirsel.ai/h2@4", "std@1", "store@1"]
-
-[[package]]
-id = "std@1"
-source = "toolchain"
-edges = []
-
-[[package]]
-id = "store@1"
-source = "toolchain"
-edges = ["std@1"]
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/aws_sigv4@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:5ea699bda9694b417e0ba06d675cb8fd9b834f01cafc996da340643841405765",
+                source: Via("hirsel.ai/s3@1"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/bitpack@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
+                source: Git(url: "https://github.com/hirsel-lang/bitpack", rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/cascade_k10@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "webrtc_sfu/cascade/k10",
+            ),
+            edges: ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@1", "std@1"],
+        )),
+        ("hirsel.ai/dtls@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "dtls",
+            ),
+            edges: ["replay@1", "std@1"],
+        )),
+        ("hirsel.ai/h2@4", LockRow(
+            kind: Published(
+                version: "4.1.0",
+                root: "sha256:b3b55c8baecd749f0e6bcdafbe767e5c0ff52d2c9ef13643b3e44547da0c4915",
+                source: Via("runner@1"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/h3@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:4cf022d6bc44bbaec429ef76714ad97cec177fe67131ede5eb8fa081a98c98e1",
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "cfef517538825d125bf5ee0d426ca150b7748fcd"),
+            ),
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/quic@1", "std@1"],
+        )),
+        ("hirsel.ai/media_bits@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "media_bits",
+            ),
+            edges: ["hirsel.ai/bitpack@1", "std@1"],
+        )),
+        ("hirsel.ai/media_container@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "media_container",
+            ),
+            edges: ["hirsel.ai/media_bits@1", "std@1"],
+        )),
+        ("hirsel.ai/media_record@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "media_record",
+            ),
+            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@1", "std@1"],
+        )),
+        ("hirsel.ai/moq@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "moq",
+            ),
+            edges: ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "std@1"],
+        )),
+        ("hirsel.ai/quic@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:867cecb88a269fa23518eccd210e664dd8b4a27ac8ec6731a55644300b85d0b4",
+                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "aa80186af7819452587de4dad439f247be3e1602"),
+            ),
+            edges: ["hirsel.ai/bitpack@1", "std@1"],
+        )),
+        ("hirsel.ai/rtp@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "rtp",
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/rtp_jitter@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "rtp_jitter",
+            ),
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/media_bits@1", "hirsel.ai/rtp@1", "std@1"],
+        )),
+        ("hirsel.ai/s3@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:d28143523c578e613d1db7f6815b1108861d7dec119a9806fd61cb231569487e",
+                source: Via("runner@1"),
+            ),
+            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+        )),
+        ("hirsel.ai/sframe@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "sframe",
+            ),
+            edges: ["hirsel.ai/media_bits@1", "replay@1", "std@1"],
+        )),
+        ("hirsel.ai/srtp@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "srtp",
+            ),
+            edges: ["hirsel.ai/rtp@1", "replay@1", "std@1"],
+        )),
+        ("hirsel.ai/stun_ice@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "stun_ice",
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/turn@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "turn",
+            ),
+            edges: ["hirsel.ai/stun_ice@1", "std@1"],
+        )),
+        ("hirsel.ai/webrtc_sfu@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "webrtc_sfu",
+            ),
+            edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@1", "hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@1", "lease_directory@1", "runner@1", "std@1", "store@1"],
+        )),
+        ("hirsel.ai/webrtc_sfu_service@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "webrtc_sfu/service",
+            ),
+            edges: ["hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "store@1"],
+        )),
+        ("hirsel.ai/webtransport@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "webtransport",
+            ),
+            edges: ["hirsel.ai/h3@1", "hirsel.ai/quic@1", "std@1"],
+        )),
+        ("hirsel.ai/webtransport_browser_echo@1", LockRow(
+            kind: Member(
+                version: "1.0.1",
+                dir: "webtransport/browser",
+            ),
+            edges: ["hirsel.ai/quic@1", "hirsel.ai/webtransport@1", "std@1"],
+        )),
+        ("lease_directory@1", LockRow(
+            kind: Toolchain,
+            edges: ["std@1", "store@1"],
+        )),
+        ("replay@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+        ("runner@1", LockRow(
+            kind: Toolchain,
+            edges: ["hirsel.ai/h2@4", "hirsel.ai/h3@1", "hirsel.ai/quic@1", "hirsel.ai/s3@1", "std@1", "store@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+        ("store@1", LockRow(
+            kind: Toolchain,
+            edges: ["hirsel.ai/s3@1", "std@1"],
+        )),
+    ],
+)

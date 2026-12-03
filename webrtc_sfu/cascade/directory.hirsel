@@ -42,7 +42,7 @@ pub opaque type RoomDirectory {
 
 /// Build a `NodeId` from `b`'s first 16 bytes, zero-padded.
 pub fn node_id(b: Bytes) -> NodeId {
-    let mut out: Inline[u8, 16] =[0; 16]
+    let mut out: Inline[u8, 16] = [0; 16]
     let n = order.min(list.len(b), 16)
     for i in 0u64 .. n {
         out[i] = b[i]
@@ -64,7 +64,7 @@ fn simulated_holder(n: NodeId) -> lease_directory.HolderId {
 }
 
 fn simulated_node(holder: lease_directory.HolderId) -> NodeId {
-    let mut raw: Inline[u8, 16] =[0; 16]
+    let mut raw: Inline[u8, 16] = [0; 16]
     for i in 0u64 .. 8 {
         let shift = (7 - i) * 8
         raw[i] = int.narrow((holder.node >> shift) & 255u64)

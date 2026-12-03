@@ -37,8 +37,8 @@ fn atk_cookie_seq_overflow() -> Result[(), ()] {
     let p = party(711)
     let Party(id: take sid, ..) = take p
     let rs = provide.random(712)
-    let mut server = result.unwrap(dtls.server(take sid, dtls.defaults(), address(20), Cookie(
-        cookie_policy_default())))
+    let mut server = result.unwrap(
+        dtls.server(take sid, dtls.defaults(), address(20), Cookie(cookie_policy_default())))
     let _ = deliver(mut server, rs, 0, single(hello))
     if list.len(drain(mut server, rs, 0)) != 0 {
         fail("Cookie server answered message_seq 0xFFFF")
@@ -62,8 +62,8 @@ fn unpinned_server_pair(seed: u64, rc: Random, rs: Random) -> Pair {
     let Party(id: take client_id, ..) = take a
     let Party(id: take server_id, certificate: server_certificate) = take b
     let mut client = result.unwrap(dtls.client(take client_id, dtls.defaults(), address(1)))
-    let mut server = result.unwrap(dtls.server(take server_id, dtls.defaults(), address(2),
-        Verified))
+    let mut server = result.unwrap(
+        dtls.server(take server_id, dtls.defaults(), address(2), Verified))
     result.unwrap(dtls.expect(mut client, pin_list(server_certificate)))
     run(mut client, rc, mut server, rs, 0)
     if !is_connected(client) {
@@ -143,10 +143,10 @@ fn capacity_refusal_keeps_message() -> Result[(), ()] {
             let total = list.len(body)
             let half = total / 2
             let seq = seq_of(parts[i])
-            let head = plain_record(22, 500, hs_fragment(11, total, seq, 0, bytes_between(body, 0,
-                half)))
-            let tail = plain_record(22, 501, hs_fragment(11, total, seq, half, bytes_between(body,
-                half, total)))
+            let head = plain_record(22, 500,
+                hs_fragment(11, total, seq, 0, bytes_between(body, 0, half)))
+            let tail = plain_record(22, 501,
+                hs_fragment(11, total, seq, half, bytes_between(body, half, total)))
             let _ = deliver(mut client, rc, 0, single(head))
             // The last fragment completes Certificate. 768 bytes admit its record and
             // reassembly and refuse processing it (640 to 896 do).
@@ -399,7 +399,7 @@ fn sweep_order(take flight: List[Bytes], early: bool) -> List[Bytes] {
     }
     let records = records_in(flight)
     let mut out: List[Bytes] = list.new()
-    for sealed in[true, false] {
+    for sealed in [true, false] {
         for i in 0u64 .. list.len(records) {
             // The epoch's low byte is header byte 4.
             if (records[i][4] == 1) == sealed {
@@ -416,10 +416,10 @@ fn swept_handshake(p: SweepParties, index: u64, budget: Option[std.refuse.Budget
     std.refuse.Refusal[SweepEnd] {
     let rc = provide.random(900000 + 2 * index)
     let rs = provide.random(900001 + 2 * index)
-    let mut client = result.unwrap(dtls.client(dtls.share_identity(p.client.id), dtls.defaults(),
-        address(1)))
-    let mut server = result.unwrap(dtls.server(dtls.share_identity(p.server.id), dtls.defaults(),
-        address(2), Verified))
+    let mut client = result.unwrap(
+        dtls.client(dtls.share_identity(p.client.id), dtls.defaults(), address(1)))
+    let mut server = result.unwrap(
+        dtls.server(dtls.share_identity(p.server.id), dtls.defaults(), address(2), Verified))
     result.unwrap(dtls.expect(mut client, pin_list(p.server.certificate)))
     result.unwrap(dtls.expect(mut server, pin_list(p.client.certificate)))
     let mut k = SweepCalls(budget: budget, calls: 0, next: None, now: 0, got: list.new())
@@ -471,7 +471,7 @@ fn swept_handshake(p: SweepParties, index: u64, budget: Option[std.refuse.Budget
 /// Capacity is raised. Each flight goes in order, then again with its sealed records first.
 @test
 fn capacity_sweep_handshake() -> Result[(), ()] {
-    for early in[false, true] {
+    for early in [false, true] {
         let parties = SweepParties(client: party(821), server: party(822), early: early)
         let swept = std.refuse.sweep(parties, swept_handshake, show_sweep_end)
         if let Error(take text) = take swept {
@@ -497,8 +497,8 @@ fn atk_early_epoch0_alert_dropped() -> Result[(), ()] {
     let Party(id: take client_id, certificate: client_certificate) = take a
     let Party(id: take server_id, certificate: server_certificate) = take b
     let mut client = result.unwrap(dtls.client(take client_id, dtls.defaults(), address(1)))
-    let mut server = result.unwrap(dtls.server(take server_id, dtls.defaults(), address(2),
-        Verified))
+    let mut server = result.unwrap(
+        dtls.server(take server_id, dtls.defaults(), address(2), Verified))
     result.unwrap(dtls.expect(mut client, pin_list(server_certificate)))
     result.unwrap(dtls.expect(mut server, pin_list(client_certificate)))
     let flight1 = drain(mut client, rc, 0)
@@ -623,8 +623,8 @@ fn atk_cookie_expires_after_two_buckets() -> Result[(), ()] {
     let p = party(837)
     let Party(id: take sid, ..) = take p
     let rs = provide.random(838)
-    let mut server = result.unwrap(dtls.server(take sid, dtls.defaults(), address(20), Cookie(
-        cookie_policy_default())))
+    let mut server = result.unwrap(
+        dtls.server(take sid, dtls.defaults(), address(20), Cookie(cookie_policy_default())))
     let _ = deliver(mut server, rs, 2 * bucket, single(hello_b0))
     if list.len(drain(mut server, rs, 2 * bucket)) != 0 || dtls.discards(server).malformed != 1 {
         fail("Cookie server admitted a cookie from two buckets ago")
@@ -632,8 +632,8 @@ fn atk_cookie_expires_after_two_buckets() -> Result[(), ()] {
     let doc_limits = std.data.Limits(input_bytes: 1024, depth: 16, nodes: 64, collection: 16,
         decoded_bytes: 1024, comparison_bytes: 1024, diagnostics: 1, validation_steps: 0,
         validation_bytes: 0)
-    let bad = result.unwrap(dtls.read_host_settings(b"dtls.HostSettings(cookie_age: Some(1))",
-        doc_limits))
+    let bad = result.unwrap(
+        dtls.read_host_settings(b"dtls.HostSettings(cookie_age: Some(1))", doc_limits))
     if let Error(Age) = dtls.cookie_listener(cookie_key(), bad) {} else {
         fail("one bucket leaves a just-minted cookie with no minimum lifetime")
     }
@@ -641,8 +641,8 @@ fn atk_cookie_expires_after_two_buckets() -> Result[(), ()] {
     if let Error(HandshakeDeadline) = dtls.bind_cookie(default_listener, bucket + 1) {} else {
         fail("a listener with one previous bucket does not fund the longer deadline")
     }
-    let custom = result.unwrap(dtls.read_host_settings(b"dtls.HostSettings(cookie_age: Some(3))",
-        doc_limits))
+    let custom = result.unwrap(
+        dtls.read_host_settings(b"dtls.HostSettings(cookie_age: Some(3))", doc_limits))
     let listener = result.unwrap(dtls.cookie_listener(cookie_key(), custom))
     let policy = result.unwrap(dtls.bind_cookie(listener, 2 * bucket))
     list.clear(mut out)

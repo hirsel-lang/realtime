@@ -97,24 +97,26 @@ fn fanout_run(net: Net, clock: Clock) waits {
     let (bp, a) = join_unit(mut h, 0, 7610, pub_offer(), gen_of(1), addr_of(1), b"ufragpub", MARK_F)
     let _ = ok_or_say(a, "the publisher was not admitted")
     let mut legs: List[FanLeg] = list.new()
-    for (id, unit, mid, pt, mid_id) in[(2u64, 0u16, b"s1", 100u8, 4u8), (3u64, 0u16, b"s2", 102u8,
+    for (id, unit, mid, pt, mid_id) in [(2u64, 0u16, b"s1", 100u8, 4u8), (3u64, 0u16, b"s2", 102u8,
         6u8), (4u64, 1u16, b"s3", 104u8, 8u8), (5u64, 1u16, b"s4", 106u8, 10u8)] {
         let n: u32 = int.narrow(id)
         let mut ufrag: Bytes = b"ufragsub"
         list.append(mut ufrag, decimal(int.narrow(id)))
-        let (i, joined) = join_unit(mut h, unit, 7620 + 10 * id, leg_offer(mid, pt, pt + 1, mid_id,
-            mid_id + 1), gen_of(id), addr_of(n), ufrag, 0)
+        let (i, joined) = join_unit(mut h, unit, 7620 + 10 * id,
+            leg_offer(mid, pt, pt + 1, mid_id, mid_id + 1), gen_of(id), addr_of(n), ufrag, 0)
         let _ = ok_or_say(joined, "a subscriber was not admitted")
         list.push(mut legs, FanLeg(i: i, unit: unit, mid: copy_of(mid), pt: pt, rtx_pt: pt + 1,
             mid_id: mid_id, twcc_id: mid_id + 1, ssrc: 0, rtx: 0))
     }
-    let pa = published(ok_or_say(call(mut h, Publish(room: room, who: gen_of(1), section: 0,
-        id: PublicationId(0), shape: None)), "publish"))
+    let pa = published(ok_or_say(call(mut h,
+        Publish(room: room, who: gen_of(1), section: 0, id: PublicationId(0), shape: None)),
+        "publish"))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     for k in 0u64 .. 4 {
         let who = h.peers[legs[k].i].c.who
-        let _ = ok_or_say(call(mut h, Subscribe(room: room, who: who, p: pa, section: 0,
-            target: base)), "subscribe")
+        let _ = ok_or_say(
+            call(mut h, Subscribe(room: room, who: who, p: pa, section: 0, target: base)),
+            "subscribe")
         let tracks = if legs[k].unit == 0 {
             router.track_ssrcs(units.router_of(h.w.u0), room, who, pa)
         } else {
@@ -333,9 +335,10 @@ fn av1_units_run(net: Net, clock: Clock) waits {
     let _ = ok_or_say(a, "the publisher was not admitted")
     // S1T1 on the publisher's unit and on unit 1, and S2T2 on unit 1.
     let mut subs: List[(u64, u32)] = list.new()
-    let pa = published(ok_or_say(call(mut h, Publish(room: room, who: gen_of(1), section: 0,
-        id: PublicationId(0), shape: None)), "publish"))
-    for (id, unit, s, t) in[(2u64, 0u16, 1u8, 1u8), (3u64, 1u16, 1u8, 1u8), (4u64, 1u16, 2u8,
+    let pa = published(ok_or_say(call(mut h,
+        Publish(room: room, who: gen_of(1), section: 0, id: PublicationId(0), shape: None)),
+        "publish"))
+    for (id, unit, s, t) in [(2u64, 0u16, 1u8, 1u8), (3u64, 1u16, 1u8, 1u8), (4u64, 1u16, 2u8,
         2u8)] {
         let mut ufrag: Bytes = b"ufragav"
         list.append(mut ufrag, decimal(int.narrow(id)))
@@ -454,8 +457,9 @@ fn loopback_run(net: Net, clock: Clock) waits {
     let (bs, b) = join_unit(mut h, 1, 7720, leg_offer(b"s1", 100, 101, 4, 5), gen_of(2), LOOPBACK,
         b"ufragsub2", 0)
     let _ = ok_or_say(b, "the subscriber was not admitted")
-    let pa = published(ok_or_say(call(mut h, Publish(room: room, who: gen_of(1), section: 0,
-        id: PublicationId(0), shape: None)), "publish"))
+    let pa = published(ok_or_say(call(mut h,
+        Publish(room: room, who: gen_of(1), section: 0, id: PublicationId(0), shape: None)),
+        "publish"))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let who = h.peers[bs].c.who
     let _ = ok_or_say(call(mut h, Subscribe(room: room, who: who, p: pa, section: 0, target: base)),
@@ -531,8 +535,8 @@ fn doorbell_retries_after_refusal(network: Net, clock: Clock) -> Result[(),
     let (take socket1, second) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket2, third) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let mut rules: List[Rule] = list.new()
-    list.push(mut rules, Rule(dir: UdpBind, prefix: LOOPBACK.ip, bits: 32, ports: (0, 65535),
-        reach: Any))
+    list.push(mut rules,
+        Rule(dir: UdpBind, prefix: LOOPBACK.ip, bits: 32, ports: (0, 65535), reach: Any))
     let narrow = result.unwrap(net.narrow(network, rules))
     let (take socket, _) = result.unwrap(host.udp_bind(narrow, LOOPBACK, options))
     let mut denied = take socket
@@ -572,8 +576,9 @@ fn media_queue_holds_the_unit_burst(network: Net, clock: Clock) -> Result[(),
     let (doors, take control, take media_in) = units.inboxes_with(destination, 0, 1, units.ONE_ROOM,
         queues)?
     let opus = shared.new(copy_of(b"stereo=1"))
-    let control_message = units.ControlMessage(step: Order(room: room_id(), seq: 1, change: Open(
-        room: room_id(), limits: room_limits())), opus_fmtp: Some(take opus))
+    let control_message = units.ControlMessage(
+        step: Order(room: room_id(), seq: 1, change: Open(room: room_id(), limits: room_limits())),
+        opus_fmtp: Some(take opus))
     let Ok(()) = conn.try_send(doors.control, take control_message) else {
         fail("the control inbox refused an inline order with shared parameters")
     }

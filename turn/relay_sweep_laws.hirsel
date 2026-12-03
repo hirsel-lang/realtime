@@ -91,8 +91,8 @@ fn swept_relay_flow(mut rl: turn.Relay, rnd: Random, now: turn.Now, o: turn.Orig
     mut k: SweepCalls) -> Result[RelaySweepEnd, turn.TurnError] {
     let challenge = relay_exchange_swept(mut rl, now, rnd, o, bare(7), mut k)?
     let nonce = value_of(challenge, stun_ice.NONCE)
-    let allocate = relay_exchange_swept(mut rl, now, rnd, o, alice(stun_ice.ALLOCATE, 1, copy_of(
-        nonce), list_of1(udp_transport())), mut k)?
+    let allocate = relay_exchange_swept(mut rl, now, rnd, o,
+        alice(stun_ice.ALLOCATE, 1, copy_of(nonce), list_of1(udp_transport())), mut k)?
     if code_of(allocate) != 0 {
         fail("allocate refused")
     }

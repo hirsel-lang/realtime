@@ -208,7 +208,7 @@ fn tkhd_fields(input: Bytes, b: BoxHeader) -> Result[(u32, u64, Inline[u32, 9]),
     if id == 0 {
         return Error(BadMovie)
     }
-    let mut matrix: Inline[u32, 9] =[0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let mut matrix: Inline[u32, 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
     for i in 0u64 .. 9 {
         matrix[i] = list.word_be(input, start + 4 * i)
     }
@@ -382,15 +382,15 @@ fn read_hdr(input: Bytes, start: u64, end: u64) -> Result[track.Hdr, VodError] {
                 if n != 24 {
                     return Error(BadMovie)
                 }
-                let mut primaries: Inline[(u16, u16), 3] =[(0, 0), (0, 0), (0, 0)]
+                let mut primaries: Inline[(u16, u16), 3] = [(0, 0), (0, 0), (0, 0)]
                 for i in 0u64 .. 3 {
                     primaries[i] = (list.word_be(input, off + i * 4), list.word_be(input, off + i *
                         4 + 2))
                 }
                 hdr.mastering_display = Some(track.MasteringDisplay(primaries: primaries,
                     white_point: (list.word_be(input, off + 12), list.word_be(input, off + 14)),
-                    max_luminance: list.word_be(input, off + 16), min_luminance: list.word_be(input,
-                    off + 20)))
+                    max_luminance: list.word_be(input, off + 16),
+                    min_luminance: list.word_be(input, off + 20)))
             },
             _ => {},
         }

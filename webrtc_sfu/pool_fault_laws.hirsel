@@ -59,11 +59,11 @@ fn room_fault_run(net: Net, clock: Clock) waits {
     // Room a: publisher 1 and subscriber 2. Room b: publisher 3 and subscriber 4.
     pool_roster(mut t, a, 5, 1, Some(2))
     pool_roster(mut t, b, 5, 3, Some(4))
-    for (room, p) in[(a, 1u32), (a, 2u32), (b, 3u32), (b, 4u32)] {
+    for (room, p) in [(a, 1u32), (a, 2u32), (b, 3u32), (b, 4u32)] {
         pool_say(mut t, room, p, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
     }
     pool_idle(mut t)
-    for (room, p) in[(a, 1u32), (a, 2u32), (b, 3u32), (b, 4u32)] {
+    for (room, p) in [(a, 1u32), (a, 2u32), (b, 3u32), (b, 4u32)] {
         if !answered_in(t, room, p) {
             fail("a peer was not admitted before the fault")
         }

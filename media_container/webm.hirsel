@@ -253,7 +253,7 @@ fn frames(input: Bytes, b: Element, base: i64, in_group: bool, mut info: Frame, 
         receive(info, list.slice(input, at, b.next))
         return Ok(())
     }
-    let mut sizes: Inline[u64, 256] =[0; 256]
+    let mut sizes: Inline[u64, 256] = [0; 256]
     let count = lace_sizes(input, b.next, mut at, mode, mut sizes)?
     info.lace_count = int.narrow(count)
     for i in 0u64 .. count {

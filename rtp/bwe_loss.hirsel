@@ -47,7 +47,7 @@ const OBSERVATIONS: i64 = 15
 const OBSERVATION_SLOTS: u64 = 15
 
 // 0.9^i in Q16, rounded, for i from 0 to 14.
-const WEIGHTS: Inline[i64, 15] =[65536, 58982, 53084, 47776, 42998, 38698, 34829, 31346, 28211,
+const WEIGHTS: Inline[i64, 15] = [65536, 58982, 53084, 47776, 42998, 38698, 34829, 31346, 28211,
     25390, 22851, 20566, 18509, 16658, 14993]
 
 // ln 2 in Q16.
@@ -314,7 +314,7 @@ fn loss_update(mut l: LossBwe, acked: View[List[twcc.Acked]], delay: i64) {
     }
     let current = l.bw
     let upper = candidate_upper(l)
-    let mut bws: Inline[i64, 6] =[current * 102 / 100, current, current * 95 / 100, 0, 0, 0]
+    let mut bws: Inline[i64, 6] = [current * 102 / 100, current, current * 95 / 100, 0, 0, 0]
     let mut n = 3u64
     if delay > current {
         bws[n] = delay

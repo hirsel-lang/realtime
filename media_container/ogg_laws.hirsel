@@ -14,8 +14,8 @@ fn digest(packet: Bytes) -> String {
 fn check_round_trip(input: Bytes, at: u64, page: ogg.Page, laces: Bytes, body: Bytes) {
     let mut encoded: Bytes = list.with_capacity(282)
     let size = result.unwrap(ogg.write_page(mut encoded, ogg.header(page), laces, body))
-    if encoded != list.slice(input, at, at + size) || body != list.slice(input, at + size, ogg.next(
-        page)) {
+    if encoded != list.slice(input, at, at + size) || body != list.slice(input, at + size,
+        ogg.next(page)) {
         fail("page differs from the FFmpeg muxer")
     }
 }
@@ -64,12 +64,12 @@ fn ogg_opus_reference() -> Result[(), ()] {
         }
     }))
     check_round_trip(tone, 47, comments, b"\x2e", list.slice(tone, 75, 121))
-    let hashes: Inline[String, 4] =[string.from(
+    let hashes: Inline[String, 4] = [string.from(
         "f12879bd942e8920d57837165dd5b4c0ad84adc1abeb116ff2b3c3b2680fcbe6"), string.from(
         "cb9137cc2ecefd9458e3bf9e3b88ce9b6cebe8804206e06c55c337deddb10466"), string.from(
         "715b709527bb214df0fa50a58881ed2824c57bbdfbe79377f65eaa7bbd56e585"), string.from(
         "4c8ff20f630fb819f805941ce1aeff623abcc9bfdb4deed1b92213c7152ec3a1")]
-    let sizes: Inline[u64, 4] =[115, 69, 72, 55]
+    let sizes: Inline[u64, 4] = [115, 69, 72, 55]
     let mut count = 0u64
     let final = result.unwrap(ogg.demux(mut stream, tone, ogg.next(comments), scoped fn(
         packet: Bytes, start: bool, end_packet: bool) {
@@ -94,8 +94,8 @@ fn ogg_opus_reference() -> Result[(), ()] {
     if let Error(BadChecksum) = ogg.read(corrupt, 0) {} else {
         fail("a checksum-mismatched page was accepted")
     }
-    let legacy = result.unwrap(opus.read_head(
-        b"OpusHead\x00\x01\x38\x01\x80\xbb\x00\x00\x00\x00\x00"))
+    let legacy = result.unwrap(
+        opus.read_head(b"OpusHead\x00\x01\x38\x01\x80\xbb\x00\x00\x00\x00\x00"))
     if legacy.channels != 1 || legacy.pre_skip != 312 || legacy.input_rate != 48000 {
         fail("RFC 7845 compatible version-0 header from Mozilla's detodos.opus")
     }

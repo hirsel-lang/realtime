@@ -75,11 +75,11 @@ pub fn bind_transport(settings: TransportSettings, datagram: u64, receive_budget
     Transport, TransportError] noalloc {
     let transport = Transport(mtu: selected(settings.mtu, DEFAULT_TRANSPORT.mtu),
         start_rto_ns: selected(settings.start_rto_ns, DEFAULT_TRANSPORT.start_rto_ns),
-        max_rto_ns: selected(settings.max_rto_ns, DEFAULT_TRANSPORT.max_rto_ns), retries: selected(
-        settings.retries, DEFAULT_TRANSPORT.retries), handshake_ns: selected(settings.handshake_ns,
-        DEFAULT_TRANSPORT.handshake_ns), max_message: selected(settings.max_message,
-        DEFAULT_TRANSPORT.max_message), max_ahead: selected(settings.max_ahead,
-        DEFAULT_TRANSPORT.max_ahead))
+        max_rto_ns: selected(settings.max_rto_ns, DEFAULT_TRANSPORT.max_rto_ns),
+        retries: selected(settings.retries, DEFAULT_TRANSPORT.retries),
+        handshake_ns: selected(settings.handshake_ns, DEFAULT_TRANSPORT.handshake_ns),
+        max_message: selected(settings.max_message, DEFAULT_TRANSPORT.max_message),
+        max_ahead: selected(settings.max_ahead, DEFAULT_TRANSPORT.max_ahead))
     check_transport(transport, datagram)?
     let required = receive_heap(transport, datagram)
     if required == 0xffffffffffffffff || required > receive_budget {
@@ -311,8 +311,9 @@ fn endpoint(side: schedule.Side, take id: Identity, c: Config, peer: Addr, a: Ad
         cookie: list.new(), suite: Aes128GcmSha256, group: X25519, profile: None, share: None,
         peer_point: list.new(), peer_certificate: None, peer_key: list.new(), peer_p384: false,
         session_hash: list.new(), keys: None, pins: None, pinned: false, finished: false,
-        flight: list.new(), out: queue(), timer: Timer(armed: false, at: 0, rto: start, resent: 0,
-        triggered: false, unsent: false), deadline: None, last: 0)
+        flight: list.new(), out: queue(),
+        timer: Timer(armed: false, at: 0, rto: start, resent: 0, triggered: false, unsent: false),
+        deadline: None, last: 0)
 }
 
 pub fn client(take id: Identity, c: Config, peer: Addr) -> Result[Endpoint, DtlsError] {

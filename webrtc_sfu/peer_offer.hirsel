@@ -291,8 +291,8 @@ pub fn offer_answer(reply: sdp.Description, agreed: sdp.Negotiated, first: u64, 
             list.push(mut recvs, section.index)
         }
         if section.send {
-            list.push(mut sends, (section.index, section.media, sdp.Id(name: section.mid,
-                len: section.mid_len)))
+            list.push(mut sends,
+                (section.index, section.media, sdp.Id(name: section.mid, len: section.mid_len)))
         }
     }
     let mut answer: Bytes = list.new()

@@ -9,13 +9,24 @@ fn typed(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, kind:
     }
 }
 
+fn receive_qpack(mut conn: Conn, mut e: quic.Endpoint, id: quic.StreamId, encoder: bool) -> Result[
+    (), u64] {
+    if encoder {
+        while h3.control.read_qpack_encoder(mut conn.decode, mut e, conn.handle, id,
+            mut conn.encoder_buf)? {}
+    } else {
+        while h3.control.read_qpack_decoder(mut conn.encode, mut e, conn.handle, id,
+            mut conn.decoder_buf)? {}
+    }
+    Ok(())
+}
+
 fn critical_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, kind: u64,
     mut out: List[Event]) {
     let c = w.conns[i].handle
     if kind != h3.wire.STREAM_CONTROL {
-        let r = h3.control.receive_static_qpack(mut e, c, id, kind == h3.wire.STREAM_QPACK_ENCODER,
-            mut w.conns[i].decoder_buf)
-        if let Error(code) = r {
+        if let Error(code) = receive_qpack(mut w.conns[i], mut e, id, kind ==
+            h3.wire.STREAM_QPACK_ENCODER) {
             fail_conn(mut w, mut e, i, code, mut out)
         }
         return

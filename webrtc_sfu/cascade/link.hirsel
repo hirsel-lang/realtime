@@ -155,8 +155,9 @@ pub fn cascade_transport(limits: LinkLimits, take client_pins: Option[List[quic.
     let bidi: u64 = rooms_u64 + 4u64
     quic.TransportConfig(max_idle_ms: 30000, initial_max_data: limits.link_bytes,
         initial_max_stream_data: 65536, max_streams_bidi: bidi, max_streams_uni: 4,
-        max_datagram_frame: 1500, send_bytes: limits.link_bytes, flow: quic.FlowPolicy(max_gaps: 64,
-        congestion_controller: Cubic), alpn: take alpn, client_pins: take client_pins)
+        max_datagram_frame: 1500, send_bytes: limits.link_bytes,
+        flow: quic.FlowPolicy(max_gaps: 64, congestion_controller: Cubic), alpn: take alpn,
+        client_pins: take client_pins)
 }
 
 /// Build the standalone endpoint whose MTU bounds the cascade path setting.
@@ -271,8 +272,8 @@ pub fn link_hub(local_node: NodeId, r: Random, limits: LinkLimits,
     let flat_pins = flatten_peer_pins(bindings)
     let transport = cascade_transport(limits, Some(take flat_pins))
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(take server),
-        transport: take transport))
+    list.push(mut profiles,
+        quic.ListenerProfile(identity: Some(take server), transport: take transport))
     let ep = quic.endpoint(r, take cfg, take profiles) ?=> |e| Quic(e)
     let send = LinkSendBatch(wire: list.with_capacity(batch * mtu), tx: list.with_capacity(batch),
         outputs: list.with_capacity(batch))
@@ -432,8 +433,8 @@ pub fn attach_room_stream(mut hub: LinkHub, h: quic.ConnectionHandle, room_num: 
     let mut tx: Bytes = list.new()
     if open_stream {
         let s = quic.open(mut hub.ep, h, true) ?=> |e| Quic(e)
-        let _ = quic.priority(mut hub.ep, h, s, quic.Priority(urgency: 1, then_high: 0,
-            order: int.widen(room_num), then: 0))
+        let _ = quic.priority(mut hub.ep, h, s,
+            quic.Priority(urgency: 1, then_high: 0, order: int.widen(room_num), then: 0))
         hub.counts.streams_opened += 1
         encode_room_msg(RoomOpen(room_num: room_num, term: term, seq: 0), mut tx) ?=> |e| Wire(e)
         sid = Some(s)
@@ -525,7 +526,7 @@ pub fn send_media(mut hub: LinkHub, h: quic.ConnectionHandle, room_num: u32, lay
         return Error(MtuTooSmall)
     }
     let mut framed = quic.framed_from(take rtp)
-    let mut hdr: Inline[u8, 64] =[0u8; 64]
+    let mut hdr: Inline[u8, 64] = [0u8; 64]
     hdr[0] = int.narrow((room_num >> 24) & 0xff)
     hdr[1] = int.narrow((room_num >> 16) & 0xff)
     hdr[2] = int.narrow((room_num >> 8) & 0xff)
@@ -535,10 +536,10 @@ pub fn send_media(mut hub: LinkHub, h: quic.ConnectionHandle, room_num: u32, lay
     hdr[6] = int.narrow((layer_num >> 8) & 0xff)
     hdr[7] = int.narrow(layer_num & 0xff)
     let _ = quic.framed_prepend_inline(mut framed, hdr, MEDIA_HEADER_LEN)
-    let p = quic.Priority(urgency: 3, then_high: 0, order: int.widen(room_num), then: int.widen(
-        layer_num))
-    match quic.send_datagram(mut hub.ep, h, take framed, p, quic.DatagramTag(owner: 0,
-        tag: int.widen(room_num))) {
+    let p = quic.Priority(urgency: 3, then_high: 0, order: int.widen(room_num),
+        then: int.widen(layer_num))
+    match quic.send_datagram(mut hub.ep, h, take framed, p,
+        quic.DatagramTag(owner: 0, tag: int.widen(room_num))) {
         Ok(()) => {
             hub.counts.datagrams_sent += 1
             Ok(())
@@ -639,8 +640,8 @@ pub fn send_staged(mut hub: LinkHub, clock: Clock, mut sock: UdpSocket, deadline
     if n == 0 {
         return 0
     }
-    let sent = match host.udp_send(mut sock, hub.send.wire, list.slice(hub.send.tx, 0, n), At(clock,
-        deadline)) {
+    let sent = match host.udp_send(mut sock, hub.send.wire, list.slice(hub.send.tx, 0, n),
+        At(clock, deadline)) {
         Ok(k) => k,
         Error(_) => 0,
     }
@@ -697,10 +698,11 @@ pub fn process_events(mut hub: LinkHub, take raw: List[quic.Event], mut out: Lis
     for take ev in take raw {
         match take ev {
             Connected(c: h, alpn: alpn) => on_connected(mut hub, h, alpn),
-            Opened(h, s) => on_opened(mut hub, h, s),
-            Readable(h, s) => on_readable(mut hub, h, s),
+            Opened(c: h, s: s, early_data: false) => on_opened(mut hub, h, s),
+            Readable(c: h, s: s, early_data: false) => on_readable(mut hub, h, s),
             Writable(h, s) => on_writable(mut hub, h, s),
-            Datagram(h, take data) => on_datagram(mut hub, h, take data, mut budget, mut out),
+            Datagram(c: h, data: take data, early_data: false) => on_datagram(mut hub, h, take data,
+                mut budget, mut out),
             Closed(h, reason) => {
                 // Deliver what the link sent before it closed, then report the close.
                 if let Some(i) = link_at(hub, h) {
@@ -805,8 +807,8 @@ fn on_connected(mut hub: LinkHub, h: quic.ConnectionHandle, alpn: String) {
     hub.links[idx].connected = true
     if hub.links[idx].dialed {
         if let Ok(s) = quic.open(mut hub.ep, h, true) {
-            let _ = quic.priority(mut hub.ep, h, s, quic.Priority(urgency: 0, then_high: 0,
-                order: 0, then: 0))
+            let _ = quic.priority(mut hub.ep, h, s,
+                quic.Priority(urgency: 0, then_high: 0, order: 0, then: 0))
             hub.counts.streams_opened += 1
             hub.links[idx].ctrl_stream = Some(s)
             let _ = encode_link_msg(Hello(version: WIRE_VERSION, node: hub.node),
@@ -822,15 +824,15 @@ fn on_opened(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {
     }
     if hub.links[i].ctrl_stream == None && !hub.links[i].dialed {
         hub.links[i].ctrl_stream = Some(s)
-        let _ = quic.priority(mut hub.ep, h, s, quic.Priority(urgency: 0, then_high: 0, order: 0,
-            then: 0))
+        let _ = quic.priority(mut hub.ep, h, s,
+            quic.Priority(urgency: 0, then_high: 0, order: 0, then: 0))
         let _ = encode_link_msg(Hello(version: WIRE_VERSION, node: hub.node),
             mut hub.links[i].ctrl_tx)
         flush_ctrl(mut hub, i)
         return
     }
-    list.push(mut hub.links[i].unbound_streams, UnboundStream(stream: s, rx: list.new(), rx_at: 0,
-        rx_more: false))
+    list.push(mut hub.links[i].unbound_streams,
+        UnboundStream(stream: s, rx: list.new(), rx_at: 0, rx_more: false))
 }
 
 fn on_writable(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {

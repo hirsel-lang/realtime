@@ -120,8 +120,8 @@ fn red_keep(mut r: red.Ring, index: u64, ts: u32, take data: Bytes) {
 fn red_written(r: red.Ring, index: u64, ts: u32, take primary: Bytes, distance: u8, since: u64) ->
     Bytes {
     let mut out: Bytes = list.with_capacity(1500)
-    result.unwrap(red.write(mut out, 111, r, index, ts, primary, 0, list.len(primary), distance,
-        since))
+    result.unwrap(
+        red.write(mut out, 111, r, index, ts, primary, 0, list.len(primary), distance, since))
     out
 }
 

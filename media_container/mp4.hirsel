@@ -150,7 +150,7 @@ fn empty_table(mut out: Bytes, kind: u32) {
 }
 
 fn unity_matrix(mut out: Bytes) {
-    let matrix: Inline[u32, 9] =[0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000]
+    let matrix: Inline[u32, 9] = [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000]
     for i in 0u64 .. 9 {
         list.put_word_be(mut out, matrix[i])
     }
@@ -496,8 +496,8 @@ fn run(input: Bytes, b: BoxHeader, moof_at: u64, mdat: BoxHeader, mut offset: u6
         }
         let end_sample = offset + size
         sample(Timing(track: track.id, decode_time: track.decode_time, duration: duration,
-            flags: sample_flags, composition_offset: composition_offset), list.slice(input, offset,
-            end_sample))
+            flags: sample_flags, composition_offset: composition_offset),
+            list.slice(input, offset, end_sample))
         offset = end_sample
         track.decode_time = time_after
     }

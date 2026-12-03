@@ -45,12 +45,12 @@ fn three_units_planned(seed: u64, a0: Addr, a1: Addr, a2: Addr, plane: units.Pla
     list.push(mut doors, take d0)
     list.push(mut doors, take d1)
     list.push(mut doors, take d2)
-    let u0 = result.unwrap(units.unit(provide.random(seed), clock, 0, doors, take c0, take m0,
-        65536, 64, plane))
-    let u1 = result.unwrap(units.unit(provide.random(seed + 1), clock, 1, doors, take c1, take m1,
-        65536, 64, plane))
-    let u2 = result.unwrap(units.unit(provide.random(seed + 2), clock, 2, doors, take c2, take m2,
-        65536, 64, plane))
+    let u0 = result.unwrap(
+        units.unit(provide.random(seed), clock, 0, doors, take c0, take m0, 65536, 64, plane))
+    let u1 = result.unwrap(
+        units.unit(provide.random(seed + 1), clock, 1, doors, take c1, take m1, 65536, 64, plane))
+    let u2 = result.unwrap(
+        units.unit(provide.random(seed + 2), clock, 2, doors, take c2, take m2, 65536, 64, plane))
     Units(u0: take u0, u1: take u1, u2: take u2)
 }
 
@@ -191,10 +191,10 @@ fn world(seed: u64, case: Case) -> World {
     admit_on(mut w, q, 1, mut log)
     admit_on(mut w, s, 2, mut log)
     admit_on(mut w, o, 1, mut log)
-    let pa = published(settle(mut w, 0, Publish(room: room, who: p.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
-    let oa = published(settle(mut w, 0, Publish(room: room, who: o.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
+    let pa = published(settle(mut w, 0,
+        Publish(room: room, who: p.who, section: 0, id: PublicationId(0), shape: None), mut log))
+    let oa = published(settle(mut w, 0,
+        Publish(room: room, who: o.who, section: 0, id: PublicationId(0), shape: None), mut log))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let _ = settle(mut w, 0, Subscribe(room: room, who: q.who, p: pa, section: 2, target: base),
         mut log)
@@ -219,8 +219,8 @@ fn world(seed: u64, case: Case) -> World {
             let big = marked(mut made.p.cs, 11 + k, MARK_P, true)
             result.unwrap(units.take_datagram(mut made.w.u1, made.now, made.p.at, big))
         }
-        let _ = settle(mut made.w, made.now, Rebind(room: room, who: made.q.who, from: pa, to: oa,
-            target: base), mut made.log)
+        let _ = settle(mut made.w, made.now,
+            Rebind(room: room, who: made.q.who, from: pa, to: oa, target: base), mut made.log)
         let key = marked(mut made.o.cs, 50, MARK_O, false)
         result.unwrap(units.take_datagram(mut made.w.u1, made.now, made.o.at, key))
         list.clear(mut made.log)
@@ -374,7 +374,7 @@ fn schedules(a: u64, b: u64, c: u64, mut at: Bytes, mut all: List[Bytes]) {
         list.push(mut all, copy_of(at))
         return
     }
-    for (who, left) in[(A, a), (B, b), (C, c)] {
+    for (who, left) in [(A, a), (B, b), (C, c)] {
         if left == 0 {
             continue
         }
@@ -486,7 +486,7 @@ fn enumerate(case: Case, negative: bool) -> u64 {
 /// acknowledgement and retries it unchecked must break the invariant in some of them.
 @test
 fn revoke_fence_schedules() -> Result[(), router.RouterError] {
-    for case in[Publisher, Subscriber, Suspend, Rebound] {
+    for case in [Publisher, Subscriber, Suspend, Rebound] {
         let _ = enumerate(case, false)
     }
     if enumerate(Publisher, true) == 0 {

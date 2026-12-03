@@ -59,7 +59,7 @@ fn unauthenticated_changes_nothing() -> Result[(), peer.PeerError] {
     let mut now = 20 * MS
     let mut replayed: Bytes = list.new()
     let mut number = 0u16
-    for seq in[65533u16, 65534u16, 65535u16, 0u16, 1u16] {
+    for seq in [65533u16, 65534u16, 65535u16, 0u16, 1u16] {
         let pkt = media_numbered(mut a.cs, MEDIA_SSRC, seq, b"a", 96, number)
         number += 1
         replayed = copy_of(pkt)
@@ -432,8 +432,8 @@ fn deliver_peer_b(mut b: Rig, track: u16, step: u64, now: u64) -> (u64, Bytes, u
         Ok(Media(take m)) => take m,
         _ => fail("peer B did not accept authenticated media"),
     }
-    if m.section != 0 || m.index != int.widen(seq) || !same(list.slice(slot, m.payload_at,
-        m.payload_at + m.payload_len), expected_body) {
+    if m.section != 0 || m.index != int.widen(seq) || !same(
+        list.slice(slot, m.payload_at, m.payload_at + m.payload_len), expected_body) {
         fail("peer B decoded unexpected RTP media")
     }
     let none = result.unwrap(rtp.red.ring(0))
@@ -488,8 +488,8 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
             let mut s1 = copy_of(pkt1)
             let mut s2 = copy_of(pkt2)
             match peer.receive(mut a.p, now, peer_a_addr(), mut s1, mut a.out) {
-                Ok(Media(m)) if m.index == 10 && m.section == 0 && same(list.slice(s1, m.payload_at,
-                    m.payload_at + m.payload_len), body) => {
+                Ok(Media(m)) if m.index == 10 && m.section == 0 && same(
+                    list.slice(s1, m.payload_at, m.payload_at + m.payload_len), body) => {
                     parses += 1
                 },
                 _ => fail("peer A valid media packet 1 failed"),
@@ -663,7 +663,7 @@ fn two_peers_preserve_authenticated_ingress(tasks: Tasks) -> Result[(), peer.Pee
     let (take ctrl_first, take ctrl_second, _) = result.unwrap(bound bytes 33554432 {
         sfu_peer_schedule(tasks, BOnly)
     })
-    let rows: Inline[peer.IngressRow, 8] =[ValidMedia, BadAuthAndReplay, TypedParseRefusal, NoCell,
+    let rows: Inline[peer.IngressRow, 8] = [ValidMedia, BadAuthAndReplay, TypedParseRefusal, NoCell,
         CountedNoCell, Checked, NoSteps, CancelDecode]
     for row in rows {
         let (take actual_first, take actual_second, parses) = result.unwrap(bound bytes 33554432 {

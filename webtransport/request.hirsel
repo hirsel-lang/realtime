@@ -586,8 +586,8 @@ pub fn answer(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, take v: V
             h3.message.push_status(200, mut fields)
             let legacy02 = w.conns[i].sessions[k].draft == Legacy2b603742
             if legacy02 {
-                list.push(mut fields, h3.qpack.Field(name: b"sec-webtransport-http3-draft",
-                    value: b"draft02"))
+                list.push(mut fields,
+                    h3.qpack.Field(name: b"sec-webtransport-http3-draft", value: b"draft02"))
             }
             if let Some(p) = protocol {
                 let mut value: Bytes = list.with_capacity(string.byte_len(p) + 2)
@@ -623,8 +623,8 @@ fn split_url(url: String) -> Option[(String, String, String)] {
         return None
     }
     let (authority, path) = match string.find(rest, 0, "/") {
-        Some(x) => (string.from(string.slice(rest, 0, x)), string.from(string.slice(rest, x,
-            string.byte_len(rest)))),
+        Some(x) => (string.from(string.slice(rest, 0, x)), string.from(
+            string.slice(rest, x, string.byte_len(rest)))),
         None => (string.from(rest), string.from("/")),
     }
     if string.byte_len(authority) == 0 {
@@ -724,8 +724,8 @@ pub fn connect(mut w: Endpoint, mut e: quic.Endpoint, now: u64, to: Addr, url: S
     conn.destination = Some(Destination(addr: to, authority: clone(authority), pins: take pins))
     // This connection has no other users until the first CONNECT is opened and sent.
     let id: quic.StreamId = StreamId(0)
-    let _ = add_session(mut conn, new_session(id, Unsent(authority: take authority, path: take path,
-        protocols: take protocols), None))
+    let _ = add_session(mut conn, new_session(id,
+        Unsent(authority: take authority, path: take path, protocols: take protocols), None))
     let _ = add_conn(mut w, take conn)
     w.live += 1
     Ok(SessionHandle(conn: c, id: id))
@@ -758,8 +758,8 @@ fn connect_frame(take authority: String, take path: String, protocols: List[Stri
     list.push(mut fields, h3.qpack.Field(name: b":method", value: b"CONNECT"))
     list.push(mut fields, h3.qpack.Field(name: b":protocol", value: b"webtransport-h3"))
     list.push(mut fields, h3.qpack.Field(name: b":scheme", value: b"https"))
-    list.push(mut fields, h3.qpack.Field(name: b":authority", value: string.into_bytes(
-        take authority)))
+    list.push(mut fields,
+        h3.qpack.Field(name: b":authority", value: string.into_bytes(take authority)))
     list.push(mut fields, h3.qpack.Field(name: b":path", value: string.into_bytes(take path)))
     if list.len(protocols) > 0 {
         let mut value: Bytes = list.new()

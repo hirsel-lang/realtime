@@ -74,23 +74,23 @@ fn probe_room_from(seed: u64, limits: router.RoomLimits, rtx: Bytes, start_bps: 
     for k in 0u16 .. 3u16 {
         list.push(mut seqs, 100 * k)
     }
-    Probed(r: take r, out: take out, p: take p, s: take s, log: result.unwrap(rtp.twcc.recv_log(
-        1024)), credit: POLICE_DEPTH * 8 * 1000000000, filled: 0, media: 0, seqs: take seqs,
-        heard: list.new())
+    Probed(r: take r, out: take out, p: take p, s: take s,
+        log: result.unwrap(rtp.twcc.recv_log(1024)), credit: POLICE_DEPTH * 8 * 1000000000,
+        filled: 0, media: 0, seqs: take seqs, heard: list.new())
 }
 
 // The publisher's packet of encoding `e` (0 q, 1 h, 2 f) at `now`: `size` bytes up to
 // its payload's end (20 bytes of header with MID and RID), a keyframe filled with the
 // encoding's byte.
 fn publish_one(mut w: Probed, e: u64, size: u64, now: u64) {
-    let fills =[FILL_Q, FILL_H, FILL_F]
+    let fills = [FILL_Q, FILL_H, FILL_F]
     publish_from(mut w.r, mut w.p, mut w.seqs, e, size, fills[e], now, mut w.out)
 }
 
 // The same from publisher `p`, filled with `fill`.
 fn publish_from(mut r: router.Router, mut p: Client, mut seqs: List[u16], e: u64, size: u64,
     fill: u8, now: u64, mut out: peer.Outbox) {
-    let rids =[b"q", b"h", b"f"]
+    let rids = [b"q", b"h", b"f"]
     let mut body = vp8_key()
     while list.len(body) + 20 < size {
         list.push(mut body, fill)
@@ -214,8 +214,8 @@ fn run_late(mut w: Probed, shape: Shape, target: router.Target, feedback: bool, 
         }
         if !subscribed && now == sub {
             if let Some(who) = far {
-                result.unwrap(router.subscribe(mut w.r, room, who, pa, 0, Layer(encoding: 0,
-                    spatial: 0, temporal: 0), now, mut w.out))
+                result.unwrap(router.subscribe(mut w.r, room, who, pa, 0,
+                    Layer(encoding: 0, spatial: 0, temporal: 0), now, mut w.out))
             }
             result.unwrap(router.subscribe(mut w.r, room, w.s.who, pa, 0, target, now, mut w.out))
             subscribed = true
@@ -564,9 +564,9 @@ fn two_publishers(seed: u64, until: u64, a_f: u64, start_bps: u64) -> List[Heard
         list.push(mut a_seqs, 100 * k)
         list.push(mut seqs, 100 * k)
     }
-    let mut w = Probed(r: take r, out: take out, p: take p, s: take s, log: result.unwrap(
-        rtp.twcc.recv_log(1024)), credit: POLICE_DEPTH * 8 * 1000000000, filled: 0, media: 0,
-        seqs: take seqs, heard: list.new())
+    let mut w = Probed(r: take r, out: take out, p: take p, s: take s,
+        log: result.unwrap(rtp.twcc.recv_log(1024)), credit: POLICE_DEPTH * 8 * 1000000000,
+        filled: 0, media: 0, seqs: take seqs, heard: list.new())
     let pa = result.unwrap(router.publish(mut w.r, room, a.who, 0))
     let pb = result.unwrap(router.publish(mut w.r, room, w.p.who, 0))
     let sub = SUBSCRIBE_AT * MS

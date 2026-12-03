@@ -260,38 +260,38 @@ fn vp8_legs() {
     let mut u = leg_of(mut r, 147, receiving(mid_d()), 4, true)
     let pa = result.unwrap(router.publish(mut r, room, p.who, 0))
     let mut now = 10 * MS
-    result.unwrap(router.subscribe(mut r, room, s.c.who, pa, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 255), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, t.c.who, pa, 0, Layer(encoding: 2, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, u.c.who, pa, 0, Layer(encoding: 1, spatial: 0,
-        temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, s.c.who, pa, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 255), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, t.c.who, pa, 0,
+        Layer(encoding: 2, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, u.c.who, pa, 0,
+        Layer(encoding: 1, spatial: 0, temporal: 0), now, mut out))
     peer.clear_outbox(mut out)
     let mut packets = vectors.vp8_simulcast()
     // 39: S = 1 with partition index 1 (RFC 7741 section 4.2) of picture 27492, TID 1,
     // Y = 1, whose first packet (sequence 3248) was lost. 40 and 41: picture 27493,
     // TID 1, Y = 1, an interframe (tag P = 1) in two packets.
-    list.push(mut packets, vp8_hand(3249, 3004469738, true,
-        b"\x91\xe0\xeb\x64\x97\x60\x9b\x01\x00\x00"))
-    list.push(mut packets, vp8_hand(3250, 3004474238, false,
-        b"\x90\xe0\xeb\x65\x97\x60\x31\x01\x00\x00"))
-    list.push(mut packets, vp8_hand(3251, 3004474238, true,
-        b"\x80\xe0\xeb\x65\x97\x60\x9b\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3249, 3004469738, true, b"\x91\xe0\xeb\x64\x97\x60\x9b\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3250, 3004474238, false, b"\x90\xe0\xeb\x65\x97\x60\x31\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3251, 3004474238, true, b"\x80\xe0\xeb\x65\x97\x60\x9b\x01\x00\x00"))
     // Arrival order across the three SSRCs is the law's; each SSRC keeps its own order.
     let order =
         b"\x04\x03\x06\x0b\x00\x01\x02\x05\x07\x08\x09\x0a\x13\x0c\x0d\x0e\x0f\x10\x11\x12\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29"
     for j in 0u64 .. list.len(order) {
         if j == 3 {
-            result.unwrap(router.set_target(mut r, room, s.c.who, pa, Layer(encoding: 2, spatial: 0,
-                temporal: 255), now, mut out))
+            result.unwrap(router.set_target(mut r, room, s.c.who, pa,
+                Layer(encoding: 2, spatial: 0, temporal: 255), now, mut out))
         }
         if j == 20 {
-            result.unwrap(router.set_target(mut r, room, t.c.who, pa, Layer(encoding: 2, spatial: 0,
-                temporal: 1), now, mut out))
+            result.unwrap(router.set_target(mut r, room, t.c.who, pa,
+                Layer(encoding: 2, spatial: 0, temporal: 1), now, mut out))
         }
         if j == 39 {
-            result.unwrap(router.set_target(mut r, room, u.c.who, pa, Layer(encoding: 1, spatial: 0,
-                temporal: 1), now, mut out))
+            result.unwrap(router.set_target(mut r, room, u.c.who, pa,
+                Layer(encoding: 1, spatial: 0, temporal: 1), now, mut out))
         }
         peer.clear_outbox(mut out)
         let k: u64 = int.widen(order[j])
@@ -330,22 +330,22 @@ fn h264_legs() {
     let mut down = leg_of(mut r, 155, h264_receiving(), 3, false)
     let pa = result.unwrap(router.publish(mut r, room, p.who, 0))
     let mut now = 10 * MS
-    result.unwrap(router.subscribe(mut r, room, up.c.who, pa, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, down.c.who, pa, 0, Layer(encoding: 2, spatial: 0,
-        temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, up.c.who, pa, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, down.c.who, pa, 0,
+        Layer(encoding: 2, spatial: 0, temporal: 0), now, mut out))
     peer.clear_outbox(mut out)
     let packets = vectors.h264_simulcast()
     let order =
         b"\x0a\x00\x01\x02\x07\x03\x04\x05\x06\x08\x09\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e"
     for j in 0u64 .. list.len(order) {
         if j == 1 {
-            result.unwrap(router.set_target(mut r, room, up.c.who, pa, Layer(encoding: 2,
-                spatial: 0, temporal: 0), now, mut out))
+            result.unwrap(router.set_target(mut r, room, up.c.who, pa,
+                Layer(encoding: 2, spatial: 0, temporal: 0), now, mut out))
         }
         if j == 4 {
-            result.unwrap(router.set_target(mut r, room, down.c.who, pa, Layer(encoding: 1,
-                spatial: 0, temporal: 0), now, mut out))
+            result.unwrap(router.set_target(mut r, room, down.c.who, pa,
+                Layer(encoding: 1, spatial: 0, temporal: 0), now, mut out))
         }
         peer.clear_outbox(mut out)
         let k: u64 = int.widen(order[j])
@@ -374,20 +374,20 @@ fn vp9_legs() {
     let mut two = leg_of(mut r, 167, vp9_offer(b"y", b"a=recvonly"), 4, false)
     let pv = result.unwrap(router.publish(mut r, room, p.who, 0))
     let mut now = 10 * MS
-    result.unwrap(router.subscribe(mut r, room, wide.c.who, pv, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, fast.c.who, pv, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, two.c.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, wide.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, fast.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, two.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 0), now, mut out))
     peer.clear_outbox(mut out)
     let packets = vectors.vp9_l3t3()
     for k in 0u64 .. list.len(packets) {
         if k == 11 {
-            result.unwrap(router.set_target(mut r, room, wide.c.who, pv, Layer(encoding: 0,
-                spatial: 2, temporal: 2), now, mut out))
-            result.unwrap(router.set_target(mut r, room, fast.c.who, pv, Layer(encoding: 0,
-                spatial: 0, temporal: 2), now, mut out))
+            result.unwrap(router.set_target(mut r, room, wide.c.who, pv,
+                Layer(encoding: 0, spatial: 2, temporal: 2), now, mut out))
+            result.unwrap(router.set_target(mut r, room, fast.c.who, pv,
+                Layer(encoding: 0, spatial: 0, temporal: 2), now, mut out))
         }
         peer.clear_outbox(mut out)
         give(mut r, now, mut p, packets[k], mut out)
@@ -480,16 +480,16 @@ fn av1_legs(reversed: bool) {
     let pv = result.unwrap(router.publish(mut r, room, p.who, 0))
     let now0 = 10 * MS
     let mut now = now0
-    result.unwrap(router.subscribe(mut r, room, a.c.who, pv, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, b.c.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 1), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, c.c.who, pv, 0, Layer(encoding: 0, spatial: 2,
-        temporal: 2), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, d.c.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 255), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, e.c.who, pv, 0, Layer(encoding: 0, spatial: 2,
-        temporal: 2), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, a.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, b.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 1), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, c.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 2, temporal: 2), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, d.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 255), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, e.c.who, pv, 0,
+        Layer(encoding: 0, spatial: 2, temporal: 2), now, mut out))
     peer.clear_outbox(mut out)
     let mut packets = vectors.av1_l3t3()
     if reversed {

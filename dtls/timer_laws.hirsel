@@ -74,7 +74,7 @@ fn transport_settings_bind_before_flight() -> Result[(), ()] {
     if let Error(HandshakeNs) = dtls.bind_transport(invalid, 1500, budget) {} else {
         fail("a zero handshake deadline must refuse")
     }
-    for size in[2047u32, 16777216u32] {
+    for size in [2047u32, 16777216u32] {
         invalid = settings
         invalid.max_message = Some(size)
         if let Error(Message) = dtls.bind_transport(invalid, 1500, budget) {} else {
@@ -183,8 +183,8 @@ fn flight_timer_schedule() -> Result[(), ()] {
         mut nothing) {} else {
         fail("resent flight 3 not admitted")
     }
-    let mut server = result.unwrap(dtls.server(take server_id, dtls.defaults(), address(1), Cookie(
-        cookie_policy_default())))
+    let mut server = result.unwrap(
+        dtls.server(take server_id, dtls.defaults(), address(1), Cookie(cookie_policy_default())))
     let _ = deliver(mut server, rs, 2 * SECOND, resent)
     let _ = deliver(mut client, rc, 2 * SECOND, drain(mut server, rs, 2 * SECOND))
     if list.len(drain(mut client, rc, 2 * SECOND)) == 0 {

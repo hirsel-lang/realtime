@@ -134,9 +134,9 @@ fn check_target_layers() {
     if dependency.target_layers(view structure, 0) != None {
         fail("decode target in an empty structure")
     }
-    let _ = result.unwrap(dependency.parse(b"\xc0\x00\x01\x80\x04\x5b\xff\x20\x44\x33\x30\x00",
-        mut structure))
-    let expected: Inline[(u8, u8), 5] =[(1, 2), (0, 0), (1, 0), (0, 2), (0, 0)]
+    let _ = result.unwrap(
+        dependency.parse(b"\xc0\x00\x01\x80\x04\x5b\xff\x20\x44\x33\x30\x00", mut structure))
+    let expected: Inline[(u8, u8), 5] = [(1, 2), (0, 0), (1, 0), (0, 2), (0, 0)]
     for index in 0u64 .. 5u64 {
         if dependency.target_layers(view structure, index) != Some(expected[index]) {
             fail("AV1 decode target maps to the wrong layer")
@@ -169,8 +169,8 @@ fn expect_unit(got: unit.Unit, start: bool, end: bool, keyframe: bool, needs: u3
 fn check_vp8_units() {
     // Chromium packet 32412: S=1, PID=0, TID 0, Y=1, P=0. A keyframe sets
     // every switch bit; TID 0 is needed by every target.
-    let key = result.unwrap(unit.vp8(
-        b"\x90\xe0\xf8\x61\xef\x20\xd0\x87\x00\x9d\x01\x2a\x80\x02\x68\x01", false))
+    let key = result.unwrap(
+        unit.vp8(b"\x90\xe0\xf8\x61\xef\x20\xd0\x87\x00\x9d\x01\x2a\x80\x02\x68\x01", false))
     expect_unit(key, true, false, true, 0xffffffff, 0xffffffff, "VP8 keyframe unit")
     // Chromium packet 32436: TID 1, Y=1, P=1, the frame's last packet.
     // Targets 1 .. 31 need it, and Y allows target 1 only.

@@ -46,10 +46,10 @@ fn bad_tag() -> Bytes {
 }
 
 fn schedules(suite: schedule.Suite12) -> (schedule.Schedule, schedule.Schedule) {
-    let a = provide.random_tape(unhex(
-        "49af42ba7f7994852d713ef2784bcbcaa7911de26adc5642cb634540e7ea5005"))
-    let b = provide.random_tape(unhex(
-        "b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"))
+    let a = provide.random_tape(
+        unhex("49af42ba7f7994852d713ef2784bcbcaa7911de26adc5642cb634540e7ea5005"))
+    let b = provide.random_tape(
+        unhex("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"))
     let mut cp: Bytes = list.with_capacity(32)
     let mut sp: Bytes = list.with_capacity(32)
     let local = result.unwrap(secret.key_share(a, X25519, mut cp))
@@ -99,13 +99,13 @@ fn receive_flight_six(mut r: dtls.Records, mut a: dtls.Ahead, server: schedule.S
     let mut hs = dtls.reassembly(4, 16384)
     let hello_done = unhex("16fefd0000000000000003000c0e0000000004000000000000")
     let high_copy = unhex("16fefd0000ffffffffffff000c0e0000000004000000000000")
-    for wire in[hello_done, high_copy] {
+    for wire in [hello_done, high_copy] {
         let HandshakeRecord(h, take body) = received(mut r, mut a, wire) else {
             fail("plaintext handshake record")
         }
         let mut at = 0u64
-        let event = result.unwrap(dtls.receive_fragment(mut hs, mut r, mut a, h.epoch, body,
-            mut at))
+        let event = result.unwrap(
+            dtls.receive_fragment(mut hs, mut r, mut a, h.epoch, body, mut at))
         match event {
             Buffered => {
                 let Some(message) = dtls.next_message(mut hs, mut a) else {
@@ -235,8 +235,8 @@ fn record_replay_and_discards() -> Result[(), ()] {
     let mut chacha_send = take chacha_client
     check_write(mut chacha_send, ChaCha20Poly1305Sha256, chacha_zero(), None)
     let mut chacha_receive = dtls.records(0)
-    result.unwrap(dtls.start_receiving_protected(mut chacha_receive, chacha_server,
-        ChaCha20Poly1305Sha256))
+    result.unwrap(
+        dtls.start_receiving_protected(mut chacha_receive, chacha_server, ChaCha20Poly1305Sha256))
     let HandshakeRecord(_, take chacha_body) = received(mut chacha_receive, mut a,
         chacha_zero()) else {
         fail("ChaCha20 record did not authenticate")
@@ -276,8 +276,8 @@ fn check_fragment_writes(body: Bytes) {
     let mut r = dtls.records(0)
     let mut offset = 0u64
     let mut datagram: Bytes = list.with_capacity(300)
-    let done = result.unwrap(dtls.write_handshake_record(mut r, 300, 11, 1, body, mut offset,
-        mut datagram))
+    let done = result.unwrap(
+        dtls.write_handshake_record(mut r, 300, 11, 1, body, mut offset, mut datagram))
     let first = fragment("16fefd0000000000000000011f0b000bb80001000000000113", body, 0, 275)
     if done || offset != 275 || datagram != first {
         fail("fragment at MTU boundary")
@@ -290,8 +290,8 @@ fn check_fragment_writes(body: Bytes) {
         fail("refusal changed output or offset")
     }
     list.clear(mut datagram)
-    let _: bool = result.unwrap(dtls.write_handshake_record(mut r, 300, 11, 1, body, mut offset,
-        mut datagram))
+    let _: bool = result.unwrap(
+        dtls.write_handshake_record(mut r, 300, 11, 1, body, mut offset, mut datagram))
     let second = fragment("16fefd0000000000000001011f0b000bb80001000113000113", body, 275, 550)
     if offset != 550 || datagram != second {
         fail("next fragment offset or record sequence")
@@ -492,8 +492,8 @@ fn dtls_record_total_law(pkt: Bytes) -> Result[(), String] {
                 Some(h) => {
                     if h.start != at + 13 || h.end < h.start || h.end > len || h.sequence >
                         0xffffffffffff {
-                        return Error(string.from(
-                            "record_header returned invalid bounds or sequence"))
+                        return Error(
+                            string.from("record_header returned invalid bounds or sequence"))
                     }
                     if let Fixed = mode {
                         let re = dtls_reencode_record(pkt, h)

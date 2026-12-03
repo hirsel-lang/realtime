@@ -140,8 +140,9 @@ fn pooled_session(take l: Profile) {
     } else {
         fail("the next uni stream must wait for WT_MAX_STREAMS")
     }
-    expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, a, id, b"123456789abc",
-        true)), 8, "only one data window is accepted")
+    expect(
+        result.unwrap(webtransport.write(mut client.wt, mut client.q, a, id, b"123456789abc", true)),
+        8, "only one data window is accepted")
     settle(mut client, mut server, 6)
     let mut first: Bytes = list.with_capacity(1)
     let (n, fin) = result.unwrap(result.unwrap(bound bytes 0 {
@@ -151,8 +152,8 @@ fn pooled_session(take l: Profile) {
         fail("consuming below half a window reads the first byte")
     }
     let mut three: Bytes = list.with_capacity(3)
-    let (more, ended) = result.unwrap(webtransport.read(mut server.wt, mut server.q, ah, id,
-        mut three))
+    let (more, ended) = result.unwrap(
+        webtransport.read(mut server.wt, mut server.q, ah, id, mut three))
     if more != 3 || ended || three != b"234" {
         fail("a slow reader consumes only half a window")
     }
@@ -188,8 +189,9 @@ fn pooled_session(take l: Profile) {
         quic.payload_whole(shared.new(b"123456789")), false)) {
         fail("a shared write past WT_MAX_DATA is atomic")
     }
-    expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, b, bidi, b"12345678",
-        false)), 8, "the other session has its whole window")
+    expect(
+        result.unwrap(webtransport.write(mut client.wt, mut client.q, b, bidi, b"12345678", false)),
+        8, "the other session has its whole window")
     result.unwrap(webtransport.reset(mut client.wt, mut client.q, b, bidi, 12))
     let uni = result.unwrap(webtransport.open(mut client.wt, mut client.q, b, false))
     expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, b, uni, b"abcdefgh",
@@ -242,7 +244,7 @@ fn distinct_clients() {
 /// oracle: draft-17 §5's per-session cumulative limits, final sizes and credit capsules.
 @test
 fn session_flow_control() -> Result[(), ()] {
-    for v in[DataLimit, ResetFinalSize, StreamLimit, RepeatedMaximum, PerStreamCapsule] {
+    for v in [DataLimit, ResetFinalSize, StreamLimit, RepeatedMaximum, PerStreamCapsule] {
         session_violation(v)
     }
     pooled_session(small_windows())
@@ -276,8 +278,8 @@ fn pooled_streams_stay_with_their_session() -> Result[(), ()] {
     let mut client = client_side(take l, true)
     let (a, b, ah, bh) = pooled_pair(mut client, mut server)
     let sa = result.unwrap(webtransport.open(mut client.wt, mut client.q, a, false))
-    if let Error(State) = webtransport.priority(client.wt, mut client.q, b, sa, quic.Priority(
-        urgency: 0, then_high: 0, order: 0, then: 0)) {
+    if let Error(State) = webtransport.priority(client.wt, mut client.q, b, sa,
+        quic.Priority(urgency: 0, then_high: 0, order: 0, then: 0)) {
         ()
     } else {
         fail("priority on another session's stream is refused")
@@ -291,12 +293,14 @@ fn pooled_streams_stay_with_their_session() -> Result[(), ()] {
         "the owner's stream still takes its write")
     // A short write takes the window of 8, then RESET_STREAM_AT keeps 3 of its bytes.
     let sb = result.unwrap(webtransport.open(mut client.wt, mut client.q, b, true))
-    expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, b, sb, b"123456789abc",
-        false)), 8, "a short write takes one window")
+    expect(result.unwrap(
+        webtransport.write(mut client.wt, mut client.q, b, sb, b"123456789abc", false)), 8,
+        "a short write takes one window")
     result.unwrap(webtransport.reset_at(mut client.wt, mut client.q, b, sb, 12, 3))
     let more = result.unwrap(webtransport.open(mut client.wt, mut client.q, b, false))
-    expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, b, more, b"wxyzwxyz",
-        false)), 5, "the reset refunds the window less the reliable prefix")
+    expect(
+        result.unwrap(webtransport.write(mut client.wt, mut client.q, b, more, b"wxyzwxyz", false)),
+        5, "the reset refunds the window less the reliable prefix")
     let empty = result.unwrap(webtransport.open(mut client.wt, mut client.q, b, true))
     expect(result.unwrap(webtransport.write(mut client.wt, mut client.q, b, empty, b"", true)), 0,
         "a FIN alone needs no credit")
@@ -321,13 +325,22 @@ fn pooled_streams_stay_with_their_session() -> Result[(), ()] {
     if kept != b"123" {
         fail("the peer reads exactly the reliable prefix")
     }
-    let got = acked(client.app)
-    expect(list.len(got), 2, "each finished stream is acknowledged once")
-    for (s, id) in got {
-        if !((s == a && id == sa) || (s == b && id == empty)) {
+    let webtransport.SessionHandle(conn: conn, ..) = a
+    let peer = option.unwrap(quic.peer_params(client.q, conn))
+    settle(mut client, mut server, 6 + peer.max_ack_delay_ms * 1000000)
+    let mut acks_a = 0u64
+    let mut acks_b = 0u64
+    for (s, id) in acked(client.app) {
+        if s == a && id == sa {
+            acks_a += 1
+        } else if s == b && id == empty {
+            acks_b += 1
+        } else {
             fail("an acknowledgement reaches only the session that owns the stream")
         }
     }
+    expect(acks_a, 1, "session a's finished stream is acknowledged once")
+    expect(acks_b, 1, "session b's finished stream is acknowledged once")
     Ok(())
 }
 

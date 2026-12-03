@@ -104,8 +104,9 @@ fn glare_settles_in_one_round() -> Result[(), sdp.SdpError] {
     expect_running(running, 1)
     local.origin_version = 2
     let mut adds: List[sdp.SendSection] = list.new()
-    list.push(mut adds, Add(sdp.TrackSource(media: Video, formats: clone(
-        incoming.sections[0].formats), ssrc: 101, rtx_ssrc: 102, msid: b"stream track")))
+    list.push(mut adds, Add(sdp.TrackSource(media: Video,
+        formats: clone(incoming.sections[0].formats), ssrc: 101, rtx_ssrc: 102,
+        msid: b"stream track")))
     sdp.offer(policy, running, local, adds, mut outbound)?
     if outbound.setup != ActPass || outbound.sections[1].dir != SendOnly ||
         outbound.sections[1].mid[0] != b's' || outbound.sections[1].mid[1] != b'0' ||
@@ -249,8 +250,8 @@ fn party(seed: u64) -> Party {
     let start = option.unwrap(std.time.from_unix(1704067200, 0))
     let end = option.unwrap(std.time.from_unix(2524608000, 0))
     let mut der: Bytes = list.new()
-    result.unwrap(std.x509_build.self_signed_p256(mut der, key, r, point, seed, "webrtc.test",
-        start, end))
+    result.unwrap(
+        std.x509_build.self_signed_p256(mut der, key, r, point, seed, "webrtc.test", start, end))
     let mut certificate: Bytes = list.with_capacity(list.len(der))
     list.append(mut certificate, der)
     let mut chain: List[Bytes] = list.with_capacity(1)
@@ -308,8 +309,8 @@ fn to_client(mut c: dtls.Endpoint, rc: Random, now: u64, out: peer.Outbox) {
 }
 
 fn established(seed: u64) -> Rig {
-    established_on(seed, session_offer(), peer.Participant(gen: Gen(id: 1, epoch: 1), room: RoomId(
-        7)), client_addr())
+    established_on(seed, session_offer(),
+        peer.Participant(gen: Gen(id: 1, epoch: 1), room: RoomId(7)), client_addr())
 }
 
 /// A session for `who`, from the browser at `client` that sent `offer`.
@@ -366,8 +367,8 @@ fn handshake(seed: u64, offer_bytes: Bytes, who: peer.Participant, client: Addr,
     list.fill(mut scratch, 576, 0)
     let check = stun_ice.Check(role: stun_ice.IceRole(role: Controlling, tie: 7),
         priority: 0x6e0001ff, nominate: true)
-    let k = result.unwrap(stun_ice.binding_request(stun_ice.Transaction(high: 1, low: 2), username(
-        ufrag), Some(check), Sha1, true, server_pwd(), mut pkt, mut scratch))
+    let k = result.unwrap(stun_ice.binding_request(stun_ice.Transaction(high: 1, low: 2),
+        username(ufrag), Some(check), Sha1, true, server_pwd(), mut pkt, mut scratch))
     let mut slot = copy_of(list.slice(pkt, 0, k))
     if let Ok(Replied) = peer.receive(mut p, 0, client, mut slot, mut out) {} else {
         fail("nomination not answered")
@@ -418,8 +419,8 @@ fn handshake(seed: u64, offer_bytes: Bytes, who: peer.Participant, client: Addr,
     }
     let profile = option.unwrap(dtls.srtp_profile(c))
     let keys = result.unwrap(dtls.take_srtp(mut c))
-    let cs = result.unwrap(srtp.session(take keys, profile, srtp.Limits(send_streams: 32,
-        receive_streams: 32, ended_streams: 32)))
+    let cs = result.unwrap(srtp.session(take keys, profile,
+        srtp.Limits(send_streams: 32, receive_streams: 32, ended_streams: 32)))
     (Rig(p: take p, c: take c, cs: take cs, out: take out), refusal)
 }
 
@@ -439,7 +440,7 @@ fn sfu_srtp_startup_refusal_is_terminal() -> Result[(), ()] {
     let mut record: Bytes = list.with_capacity(1500)
     let _ = result.unwrap(dtls.send(mut r.c, b"probe", mut record))
     let mut packet = media(mut r.cs, CLIENT_SSRC, 1, b"a", 96)
-    for now in[MS, 3000 * MS] {
+    for now in [MS, 3000 * MS] {
         if let Idle = peer.poll(mut r.p, now, mut r.out) {} else {
             fail("failed peer scheduled another transmission")
         }
@@ -541,7 +542,7 @@ fn twcc(mut cs: srtp.Session, media_ssrc: u32, count: u16, now: u64) -> Bytes {
 
 fn counts(d: peer.Drops) -> List[u64] {
     let mut out: List[u64] = list.new()
-    for v in[d.classified, d.short_stun, d.short_dtls, d.short_rtp, d.short_rtcp, d.off_path,
+    for v in [d.classified, d.short_stun, d.short_dtls, d.short_rtp, d.short_rtcp, d.off_path,
         d.stun, d.early, d.srtp, d.malformed, d.unbound, d.format, d.repair, d.late, d.nack,
         d.capacity] {
         list.push(mut out, v)
@@ -640,7 +641,7 @@ fn rfc9443(first: u8, second: u8) -> peer.Class {
 fn demux_prefix() -> Result[(), peer.PeerError] {
     for f in 0u64 .. 256 {
         let first: u8 = int.narrow(f)
-        for second in[191u8, 192u8, 223u8, 224u8] {
+        for second in [191u8, 192u8, 223u8, 224u8] {
             let mut prefix: Bytes = list.with_capacity(2)
             list.push(mut prefix, first)
             list.push(mut prefix, second)

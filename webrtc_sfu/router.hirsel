@@ -767,12 +767,12 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
     for _ in 0u8 .. shape.encodings {
         // Every encoding starts published: the publisher sends all of them until a
         // mask says otherwise (RTC-6).
-        list.push(mut encodings, Encoding(ssrc: 0, keyframes: rtp.loss.keyframes(shape.fir,
-            r.keyframe_min_ns), interval: r.keyframe_min_ns, vp9: media_bits.unit.vp9_layers(),
-            svc: no_svc(), rate: 0, counted: 0, planned: 0, idle: false, empty: 0, wanting: 0,
-            demand: 0, on: true, since: None, remote_seq: None, remote_ts: 0,
-            structure: media_bits.dependency.empty(), structure_frame: None, last: None, last_ts: 0,
-            last_marker: false))
+        list.push(mut encodings, Encoding(ssrc: 0,
+            keyframes: rtp.loss.keyframes(shape.fir, r.keyframe_min_ns),
+            interval: r.keyframe_min_ns, vp9: media_bits.unit.vp9_layers(), svc: no_svc(), rate: 0,
+            counted: 0, planned: 0, idle: false, empty: 0, wanting: 0, demand: 0, on: true,
+            since: None, remote_seq: None, remote_ts: 0, structure: media_bits.dependency.empty(),
+            structure_frame: None, last: None, last_ts: 0, last_marker: false))
     }
     let depth = if shape.codec == Opus {
         rtp.red.MAX_DISTANCE
@@ -829,8 +829,8 @@ fn rewrite_target(p: Publication, t: Target) -> Option[rtp.rewrite.Target] {
 /// the source's first structure there is no map yet: the target is 0, and the router
 /// maps it again at the keyframe that brings the structure.
 fn av1_target(structure: View[media_bits.dependency.Structure], s: u8, t: u8) -> Option[u8] {
-    let mut spatial: Inline[u8, 32] =[0; 32]
-    let mut temporal: Inline[u8, 32] =[0; 32]
+    let mut spatial: Inline[u8, 32] = [0; 32]
+    let mut temporal: Inline[u8, 32] = [0; 32]
     let mut n = 0u64
     while n < 32 {
         let Some((sd, td)) = media_bits.dependency.target_layers(structure, n) else {

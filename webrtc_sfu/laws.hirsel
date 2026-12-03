@@ -43,8 +43,8 @@ fn check_browser(raw: Bytes, expected: Bytes, audio: u8, video: u8, rtx: u8, fir
     sdp.answer(sdp.default_policy(), None, d, local, mut answer, mut agreed)?
     let mut out: Bytes = b"prefix"
     let n = sdp.write(answer, mut out)?
-    if n != list.len(expected) || !same(list.slice(out, 0, 6), b"prefix") || !same(list.slice(out,
-        6, list.len(out)), expected) {
+    if n != list.len(expected) || !same(list.slice(out, 0, 6), b"prefix") || !same(
+        list.slice(out, 6, list.len(out)), expected) {
         fail("independent browser answer text")
     }
     let before: Bytes = clone(out)
@@ -316,7 +316,7 @@ fn video_offer() -> Bytes {
 }
 
 fn append_number(mut b: Bytes, n: u64) {
-    let mut digits: Inline[u8, 64] =[0; 64]
+    let mut digits: Inline[u8, 64] = [0; 64]
     let start = int.radix_digits(n, 10, mut digits)
     for i in start .. 64 {
         list.push(mut b, digits[i])

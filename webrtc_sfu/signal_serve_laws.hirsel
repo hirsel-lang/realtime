@@ -2,12 +2,13 @@
 // The service (`signal.serve_pool` with one room, two units on loopback), an in-process
 // member of one room in a running place, and a browser's signaling, a
 // `runner.room_client[signal.Signal]` session of that room. The place names the service's
-// Caller "sfu". The fixture's binding names each session by its credential: the Caller's
-// subject is the credential. The admission view grants `Join` to "sfu", `Watch` to "watch" and `Spoke` to
+// Caller "sfu". The fixture's binding decodes each session's Bearer token into the Caller's
+// subject. The admission view grants `Join` to "sfu", `Watch` to "watch" and `Spoke` to
 // every other Caller, as a deployment's own view would from its Store.
 fn sfu_bound(_grant: (), credential: Bytes) -> Result[runner.BindAnswer[runner.BoundCaller],
     runner.BindRefusal] {
-    Ok(Named(runner.BoundCaller(caller: store.Caller(issuer: 2u8, subject: clone(credential)),
+    Ok(Named(runner.BoundCaller(
+        caller: store.Caller(issuer: 2u8, subject: runner.fixture.presented(credential)),
         expires_at_ms: None)))
 }
 
@@ -48,13 +49,14 @@ fn sfu_place(c: Clock, random: Random, tasks: Tasks, net: Net, take seats: Sende
     runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
         sizes: store.default_settings(), selection: Current(0u64), place: code.describe(sfu_room),
         n_place: 1048576u64, schema: code.describe(sfu_schema), session: config, max_sessions: 8u64,
-        proxies: list.new(), publisher_bytes: Some(4194304u64), listen: Network(std.net.localhost(
-        0u16)), net, tasks, clock: c, random, telemetry: trace_sink, stop: runner.Stop(lag_ms: 1u64,
-        grace_ms: 1000u64), wire: Some(runner.wire(code.describe(sfu_bound), 4096u64, 65536u64)),
-        grants: Some(runner.Grants(attempt: None, call: None, claim: None, bind: Some(runner.Mint(
-        seed: (), mint: sfu_bind_mint, mint_bytes: 4096u64, mint_steps: runner.DEFAULT_STEPS)))),
-        triggers: None, idle: None, http: None, members: Some(runner.local_members(store.Caller(
-        issuer: 2u8, subject: b"sfu"), take seats)))
+        proxies: list.new(), publisher_bytes: Some(4194304u64),
+        listen: Network(std.net.localhost(0u16)), net, tasks, clock: c, random,
+        telemetry: trace_sink, stop: runner.Stop(lag_ms: 1u64, grace_ms: 1000u64),
+        wire: Some(runner.wire(code.describe(sfu_bound), 4096u64, 65536u64)), grants: Some(
+        runner.Grants(attempt: None, call: None, claim: None, bind: Some(runner.Mint(seed: (),
+        mint: sfu_bind_mint, mint_bytes: 4096u64, mint_steps: runner.DEFAULT_STEPS)))),
+        triggers: None, idle: None, http: None,
+        members: Some(runner.local_members(store.Caller(issuer: 2u8, subject: b"sfu"), take seats)))
 }
 
 // The service's seat: the handle the started place granted.
@@ -68,9 +70,9 @@ fn sfu_dial(tasks: Tasks, net: Net, c: Clock, random: Random, address: Addr, tak
     runner.room_client.Dial {
     let keys = result.unwrap(runner.fixture.entry_keys(code.describe(sfu_room)))
     runner.room_client.Dial(tasks, budget: runner.client.worker_cost(SocketWithProvider), net,
-        address, clock: c, random, keys, credential: Provider(fn() -> Option[Bytes] {
-        Some(clone(name))
-    }), socket: std.wsock.defaults(std.http_origin.native_origin()), entry: 0u32, arg: list.new(),
+        address, clock: c, random, keys,
+        credential: runner.credential.fixed(runner.fixture.token(name)),
+        socket: std.wsock.defaults(std.http_origin.native_origin()), entry: 0u32, arg: list.new(),
         within_ms: 5000u64, idle_ms: 3000u64)
 }
 
@@ -90,8 +92,8 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
     let Browser(tasks: tasks, net: net, clock: clock, random: random, address: address,
         until: until, finished: take finished) = take b
     let entry: Result[runner.room_client.Membership[u32, signal.Signal],
-        runner.room_client.RoomError] = runner.room_client.join(sfu_dial(tasks, net, clock, random,
-        address, b"browser"))
+        runner.room_client.RoomError] = runner.room_client.join(
+        sfu_dial(tasks, net, clock, random, address, b"browser"))
     let mut room = match take entry {
         Ok(take r) => take r,
         Error(_) => return None,
@@ -108,8 +110,8 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
         }
         let m = runner.room_client.member(room)
         if !offered && m.you != None && list.len(m.roster.peers) >= 1 {
-            let _ = runner.room_client.send(mut room, ToRoom(Offer(1, unit_offer(2, b"96", b"97",
-                b"1", b"3"))))
+            let _ = runner.room_client.send(mut room,
+                ToRoom(Offer(1, unit_offer(2, b"96", b"97", b"1", b"3"))))
             offered = true
         }
         for take e in replace(mut into, list.new()) {
@@ -235,7 +237,7 @@ fn close_and_reseat(orders: Sender[signal.PoolOrder[signal.Signal]], c: Clock, u
 @test
 fn service_answers_over_the_room(c: Clock, random: Random, tasks: Tasks, net: Net,
     trace_sink: Telemetry) -> Result[(), u64] waits {
-    let unspecified: Inline[Ip, 2] =[V4(0, 0, 0, 0), V6(0, 0, 0, 0, 0, 0, 0, 0)]
+    let unspecified: Inline[Ip, 2] = [V4(0, 0, 0, 0), V6(0, 0, 0, 0, 0, 0, 0, 0)]
     for ip in unspecified {
         let (take pool, take reported) = startup_pool(c, random, tasks, net, Some(ip))
         match signal.serve_pool(take pool) {
@@ -387,8 +389,8 @@ fn guest(take g: Guest) -> GuestHeard waits {
         }
     }
     let entry: Result[runner.room_client.Membership[u32, signal.Signal],
-        runner.room_client.RoomError] = runner.room_client.join(sfu_dial(tasks, net, clock, random,
-        address, take name))
+        runner.room_client.RoomError] = runner.room_client.join(
+        sfu_dial(tasks, net, clock, random, address, take name))
     let mut room = match take entry {
         Ok(take r) => take r,
         Error(_) => return heard,
@@ -424,8 +426,8 @@ fn guest(take g: Guest) -> GuestHeard waits {
             }
             if let Some(after) = offer_after {
                 if !offered && m.you != None && list.len(heard.published) >= after {
-                    let _ = runner.room_client.send(mut room, ToRoom(Offer(1, unit_offer(2, b"96",
-                        b"97", b"1", b"3"))))
+                    let _ = runner.room_client.send(mut room,
+                        ToRoom(Offer(1, unit_offer(2, b"96", b"97", b"1", b"3"))))
                     offered = true
                 }
             }
@@ -521,7 +523,7 @@ fn spoke_offers_reach_the_service_alone(c: Clock, random: Random, tasks: Tasks, 
         return Error(9u64)
     }
     let mut k = 0u64
-    for h in[heard_a, heard_b, heard_w] {
+    for h in [heard_a, heard_b, heard_w] {
         if list.len(h.published) != 2 || !heard_from(h, service, pa) || !heard_from(h, service,
             pb) {
             return Error(10u64 + k)

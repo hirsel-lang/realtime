@@ -161,7 +161,7 @@ fn indications(data: Bytes, mut at: u64, count: u64) -> Result[u64, Error] {
 }
 
 fn chain_diffs(data: Bytes, mut at: u64, count: u64, width: u64) -> Result[Inline[u64, 4], Error] {
-    let mut packed: Inline[u64, 4] =[0; 4]
+    let mut packed: Inline[u64, 4] = [0; 4]
     for index in 0u64 .. count {
         packed[index / 8] |= bits(data, mut at, width)? << (8 * (index % 8))
     }
@@ -207,8 +207,8 @@ fn read_structure(data: Bytes, mut at: u64) -> Result[Structure, Error] {
     structure.chain_count = nonsymmetric(data, mut at, structure.targets + 1)?
     if structure.chain_count > 0 {
         for index in 0u64 .. structure.targets {
-            structure.protectors[index] = int.narrow(nonsymmetric(data, mut at,
-                structure.chain_count)?)
+            structure.protectors[index] = int.narrow(
+                nonsymmetric(data, mut at, structure.chain_count)?)
         }
         for index in 0u64 .. structure.count {
             structure.templates[index].chains = chain_diffs(data, mut at, structure.chain_count, 4)?

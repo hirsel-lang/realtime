@@ -140,8 +140,8 @@ fn record_rx_layer(mut hub: LinkHub, i: u64, room_num: u32, term: u64, layer_num
             if list.len(hub.links[i].rooms) >= int.widen(hub.limits.rooms) {
                 return false
             }
-            list.push(mut hub.links[i].rooms, new_room(room_num, term, None, list.new(), 0,
-                list.new()))
+            list.push(mut hub.links[i].rooms,
+                new_room(room_num, term, None, list.new(), 0, list.new()))
             list.len(hub.links[i].rooms) - 1
         },
     }
@@ -267,8 +267,8 @@ fn serve_unbound(mut hub: LinkHub, i: u64, ui: u64, mut budget: u64, mut out: Li
             list.len(hub.links[i].rooms) - 1
         },
     }
-    let _ = quic.priority(mut hub.ep, h, s, quic.Priority(urgency: 1, then_high: 0,
-        order: int.widen(rn), then: 0))
+    let _ = quic.priority(mut hub.ep, h, s,
+        quic.Priority(urgency: 1, then_high: 0, order: int.widen(rn), then: 0))
     flush_room(mut hub, i, ri)
     serve_room(mut hub, i, ri, mut budget, mut out)
 }

@@ -12,8 +12,8 @@ fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
     loop {
-        match h3.stream.next(mut w.conns[i].sessions[k].reader, mut e, c, id, request_bound(
-            w.limits), 256, Some(wt_wire.SIGNAL_WT_BIDI)) {
+        match h3.stream.next(mut w.conns[i].sessions[k].reader, mut e, c, id,
+            request_bound(w.limits), 256, Some(wt_wire.SIGNAL_WT_BIDI)) {
             Ok(Pending) => return,
             Ok(Finished) => {
                 remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
@@ -197,7 +197,7 @@ pub fn close(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, code: u32,
             let cut = reason_cut(reason)
             let mut value: Bytes = list.with_capacity(4 + cut)
             let wide: u64 = int.widen(code)
-            for shift in[24u64, 16u64, 8u64, 0u64] {
+            for shift in [24u64, 16u64, 8u64, 0u64] {
                 let b: u8 = int.truncate(wide >> shift & 0xff)
                 list.push(mut value, b)
             }

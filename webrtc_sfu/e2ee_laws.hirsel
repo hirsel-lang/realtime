@@ -630,12 +630,12 @@ fn e2_vp8_scene() -> E2Video {
     list.push(mut changes, E2Change(at: 20, leg: 1, target: e2_layer(2, 0, 1)))
     list.push(mut changes, E2Change(at: 39, leg: 2, target: e2_layer(1, 0, 1)))
     let mut packets = vectors.vp8_simulcast()
-    list.push(mut packets, vp8_hand(3249, 3004469738, true,
-        b"\x91\xe0\xeb\x64\x97\x60\x9b\x01\x00\x00"))
-    list.push(mut packets, vp8_hand(3250, 3004474238, false,
-        b"\x90\xe0\xeb\x65\x97\x60\x31\x01\x00\x00"))
-    list.push(mut packets, vp8_hand(3251, 3004474238, true,
-        b"\x80\xe0\xeb\x65\x97\x60\x9b\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3249, 3004469738, true, b"\x91\xe0\xeb\x64\x97\x60\x9b\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3250, 3004474238, false, b"\x90\xe0\xeb\x65\x97\x60\x31\x01\x00\x00"))
+    list.push(mut packets,
+        vp8_hand(3251, 3004474238, true, b"\x80\xe0\xeb\x65\x97\x60\x9b\x01\x00\x00"))
     let order =
         b"\x04\x03\x06\x0b\x00\x01\x02\x05\x07\x08\x09\x0a\x13\x0c\x0d\x0e\x0f\x10\x11\x12\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29"
     E2Video(kind: E2Vp8, seed: 140, publisher: vectors.vp8_simulcast_offer(), legs: take legs,
@@ -737,8 +737,8 @@ fn e2_run_video(s: E2Video, mode: E2Mode) -> E2Trace {
     for j in 0u64 .. list.len(s.order) {
         for c in s.changes {
             if c.at == j {
-                result.unwrap(router.set_target(mut r, room, legs[c.leg].who, pa, c.target, now,
-                    mut out))
+                result.unwrap(
+                    router.set_target(mut r, room, legs[c.leg].who, pa, c.target, now, mut out))
             }
         }
         let k: u64 = int.widen(s.order[j])

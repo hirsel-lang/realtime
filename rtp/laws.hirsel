@@ -158,8 +158,8 @@ fn extension_forms() -> Result[(), ()] {
     if result.unwrap(ext.audio_level(mixed, values, vh, e)) != (None, 42u8) {
         fail("audio level without VAD")
     }
-    let Error(Value(AudioLevel)) = ext.audio_level(mixed, values, vh, ext.Element(id: 2, at: 32,
-        len: 2)) else {
+    let Error(Value(AudioLevel)) = ext.audio_level(mixed, values, vh,
+        ext.Element(id: 2, at: 32, len: 2)) else {
         fail("two-byte audio level accepted")
     }
     Ok(())
@@ -502,8 +502,8 @@ fn send(mut l: Leg, index: u64, take s: Sent, src: Bytes) -> Bytes {
     let w = leg_exts(mut l)
     let mut out: Bytes = list.with_capacity(64)
     let seq: u16 = int.truncate(index)
-    result.unwrap(header.write(mut out, header.Fields(marker: s.marker, pt: l.pt, seq: seq,
-        ts: s.ts, ssrc: l.ssrc), view w))
+    result.unwrap(header.write(mut out,
+        header.Fields(marker: s.marker, pt: l.pt, seq: seq, ts: s.ts, ssrc: l.ssrc), view w))
     for b in s.pre {
         list.push(mut out, b)
     }
@@ -529,8 +529,9 @@ fn repair(mut l: Leg, wire: u16, src: Bytes) -> Result[(Bytes, u64), history.Loo
     }
     let mut out: Bytes = list.with_capacity(64)
     let osn: u16 = int.truncate(i)
-    result.unwrap(rtx.write(mut out, header.Fields(marker: s.marker, pt: l.rtx_pt, seq: l.rtx_seq,
-        ts: s.ts, ssrc: l.rtx_ssrc), view w, osn, s.pre, src, s.from, s.len))
+    result.unwrap(rtx.write(mut out,
+        header.Fields(marker: s.marker, pt: l.rtx_pt, seq: l.rtx_seq, ts: s.ts, ssrc: l.rtx_ssrc),
+        view w, osn, s.pre, src, s.from, s.len))
     let head = result.unwrap(header.parse(out)).end
     l.rtx_seq += 1
     Ok((out, head))
@@ -551,8 +552,8 @@ fn rtx_layout() -> Result[(), ()] {
         fail("RTX repair read back")
     }
     let mut probe: Bytes = list.with_capacity(32)
-    result.unwrap(rtx.write_probe(mut probe, header.Fields(marker: false, pt: 97, seq: 6, ts: 3000,
-        ssrc: 0xbeef), view empty, 4))
+    result.unwrap(rtx.write_probe(mut probe,
+        header.Fields(marker: false, pt: 97, seq: 6, ts: 3000, ssrc: 0xbeef), view empty, 4))
     if probe != b"\xa0\x61\x00\x06\x00\x00\x0b\xb8\x00\x00\xbe\xef\x00\x00\x00\x04" {
         fail("padding-only probe layout")
     }
@@ -567,10 +568,10 @@ fn rtx_layout() -> Result[(), ()] {
     let src = b"\x90\x80\x81\x00\xaa\xbb\xcc"
     let mut one_leg = leg(1, b"0", 3, 96, 0x1111, 97, 0x2222, 0x10, 7)
     let mut two_leg = leg(2, b"v-1", 5, 100, 0x3333, 101, 0x4444, 0x200, 40)
-    let media_one = send(mut one_leg, 100, Sent(generation: 1, ts: 3000, marker: true,
-        pre: b"\x90\x80\x92\x34", from: 4, len: 3), src)
-    let media_two = send(mut two_leg, 500, Sent(generation: 1, ts: 9000, marker: true,
-        pre: b"\x90\x80\x80\x42", from: 4, len: 3), src)
+    let media_one = send(mut one_leg, 100,
+        Sent(generation: 1, ts: 3000, marker: true, pre: b"\x90\x80\x92\x34", from: 4, len: 3), src)
+    let media_two = send(mut two_leg, 500,
+        Sent(generation: 1, ts: 9000, marker: true, pre: b"\x90\x80\x80\x42", from: 4, len: 3), src)
     if media_one !=
         b"\x90\xe0\x00\x64\x00\x00\x0b\xb8\x00\x00\x11\x11\xbe\xde\x00\x02\x10\x30\x31\x00\x07\x00\x00\x00\x90\x80\x92\x34\xaa\xbb\xcc" ||
         media_two !=
@@ -896,8 +897,8 @@ fn twcc_report_bytes() -> Result[(), ()] {
         fail("refusal for room appended")
     }
     if feed(mut s, out, mut acked) != 4 || acked[0] != arrival(10, Some(0)) || acked[1] != arrival(
-        11, Some(12000)) || acked[2] != arrival(12, Some(23000)) || acked[3] != arrival(13, Some(
-        43000)) {
+        11, Some(12000)) || acked[2] != arrival(12, Some(23000)) || acked[3] != arrival(13,
+        Some(43000)) {
         fail("arrivals after the refusal")
     }
     list.clear(mut acked)
@@ -966,10 +967,12 @@ fn twcc_chunks() -> Result[(), ()] {
     }
     let mut wrap = sent(2)
     list.clear(mut acked)
-    feed(mut wrap, twcc_pkt(b"\x8f\xcd\x00\x05",
-        b"\x00\x00\x00\x01\xff\xff\xff\x00\xa0\x00\x00\x00"), mut acked)
-    feed(mut wrap, twcc_pkt(b"\x8f\xcd\x00\x05",
-        b"\x00\x01\x00\x01\x00\x00\x00\x01\xa0\x00\x00\x00"), mut acked)
+    feed(mut wrap,
+        twcc_pkt(b"\x8f\xcd\x00\x05", b"\x00\x00\x00\x01\xff\xff\xff\x00\xa0\x00\x00\x00"),
+        mut acked)
+    feed(mut wrap,
+        twcc_pkt(b"\x8f\xcd\x00\x05", b"\x00\x01\x00\x01\x00\x00\x00\x01\xa0\x00\x00\x00"),
+        mut acked)
     let (Some(before), Some(after)) = (acked[0].arrived_us, acked[1].arrived_us) else {
         fail("wrapped reference lost an arrival")
     }
@@ -978,7 +981,7 @@ fn twcc_chunks() -> Result[(), ()] {
     }
     let mut rev = result.unwrap(twcc.recv_log(16))
     let mut far = sent(6)
-    let steps =[0u64, 1073741824u64, 2147483648u64, 3221225472u64, 4294967297u64]
+    let steps = [0u64, 1073741824u64, 2147483648u64, 3221225472u64, 4294967297u64]
     let mut last: Bytes = list.new()
     i = 0
     while i < 5 {
@@ -1004,12 +1007,15 @@ fn twcc_chunks() -> Result[(), ()] {
         acked[0] != arrival(0, Some(250)) || acked[1] != arrival(1, Some(750)) {
         fail("zero-length run chunk")
     }
-    expect_refused(twcc_pkt(b"\xaf\xcd\x00\x05",
-        b"\x00\x0a\x00\x04\x00\x00\x00\x00\xbc\x00\x00\x03"), b"Chunk")
-    expect_refused(twcc_pkt(b"\x8f\xcd\x00\x05",
-        b"\x00\x00\x00\x01\x00\x00\x00\x00\xf0\x00\x00\x00"), b"Symbol")
-    expect_refused(twcc_pkt(b"\x8f\xcd\x00\x05",
-        b"\x00\x00\x00\x01\x00\x00\x00\x00\x60\x01\x00\x00"), b"Symbol")
+    expect_refused(
+        twcc_pkt(b"\xaf\xcd\x00\x05", b"\x00\x0a\x00\x04\x00\x00\x00\x00\xbc\x00\x00\x03"),
+        b"Chunk")
+    expect_refused(
+        twcc_pkt(b"\x8f\xcd\x00\x05", b"\x00\x00\x00\x01\x00\x00\x00\x00\xf0\x00\x00\x00"),
+        b"Symbol")
+    expect_refused(
+        twcc_pkt(b"\x8f\xcd\x00\x05", b"\x00\x00\x00\x01\x00\x00\x00\x00\x60\x01\x00\x00"),
+        b"Symbol")
     expect_refused(short_delta(), b"Deltas")
     expect_refused(twcc_pkt(b"\xaf\xcd\x00\x06",
         b"\x00\x00\x00\x01\x00\x00\x00\x00\xa0\x00\x00\x01\x01\x01\x01\x01"), b"Tail")

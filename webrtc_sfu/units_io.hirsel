@@ -9,8 +9,8 @@ pub opaque type AllocationRoute: shareable + cross {
 const PORT_BITMAP_BYTES: u64 = 8192
 
 pub fn allocation_route_bytes() -> u64 {
-    option.unwrap(charge.shared(bytes[AllocationRoute])) + option.unwrap(charge.seq(1,
-        PORT_BITMAP_BYTES))
+    option.unwrap(charge.shared(bytes[AllocationRoute])) + option.unwrap(
+        charge.seq(1, PORT_BITMAP_BYTES))
 }
 
 pub fn allocation_route(bind_ip: Ip, advertised: Ip, addresses: List[Addr]) -> Option[Shared[
@@ -139,8 +139,8 @@ pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
     let n = ready(mut u)
     if n != 0 {
         let deadline = int.saturating_add(host.mono_ns(clock), u.timing.media_send_ns)
-        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, n), At(clock,
-            deadline))
+        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, n),
+            At(clock, deadline))
         match sent {
             Ok(k) => committed(mut u, k),
             Error(TimedOut) => committed(mut u, 0),
@@ -156,8 +156,8 @@ fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64)
         if ready(mut u) == 0 {
             return
         }
-        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, 1), At(clock,
-            deadline))
+        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, 1),
+            At(clock, deadline))
         match sent {
             Ok(1) => advance(mut u, 1, true),
             Ok(_) => return,

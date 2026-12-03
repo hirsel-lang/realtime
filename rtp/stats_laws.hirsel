@@ -164,8 +164,8 @@ fn reception_report() -> Result[(), ()] {
     }
     // An SR whose middle 32 NTP bits are the RFC example's LSR, 5.25 s
     // (0x54000 / 65536) before the next report.
-    stats.on_sr(mut r, rtcp.SenderInfo(ssrc: 9, ntp: 0xdeadb7052000beef, rtp: 0, packets: 0,
-        octets: 0), 300 * MS)
+    stats.on_sr(mut r,
+        rtcp.SenderInfo(ssrc: 9, ntp: 0xdeadb7052000beef, rtp: 0, packets: 0, octets: 0), 300 * MS)
     i = 10
     while i <= 19 {
         let ts: i64 = int.narrow(3000 * i)
@@ -246,8 +246,8 @@ fn keyframe_coalesce() -> Result[(), ()] {
         fail("FIR repeat")
     }
     loss.set_interval(mut k, 100 * MS)
-    if loss.want(mut k, Switch, 300 * MS) != None || loss.want(mut k, Switch, 310 * MS) != Some(Fir(
-        2)) {
+    if loss.want(mut k, Switch, 300 * MS) != None || loss.want(mut k, Switch, 310 * MS) != Some(
+        Fir(2)) {
         fail("repeat after set_interval")
     }
     loss.keyframe_seen(mut k)

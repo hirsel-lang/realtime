@@ -7,8 +7,8 @@ fn tx_read_more[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, mut buf:
             if list.len(buf) >= max_cap {
                 return (false, None)
             }
-            let target = order.min(max_cap, order.max(int.saturating_mul(list.capacity(buf), 2),
-                1024))
+            let target = order.min(max_cap,
+                order.max(int.saturating_mul(list.capacity(buf), 2), 1024))
             if target <= list.capacity(buf) {
                 return (false, None)
             }
@@ -117,8 +117,8 @@ fn hold_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take 
         },
     }
     if let Some(take chunk) = take data {
-        list.push(mut s.outgoing[i].chunks, OutChunk(data: take chunk, deadline: deadline,
-            charge: payload_charge))
+        list.push(mut s.outgoing[i].chunks,
+            OutChunk(data: take chunk, deadline: deadline, charge: payload_charge))
     }
     if deadline != None {
         s.outgoing[i].reliable = reliable
@@ -222,8 +222,8 @@ fn flush_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> b
             },
             SharedChunk(p) => {
                 let left = quic.payload_len(p) - off
-                let suffix = option.unwrap(quic.payload_trim_range(quic.payload_share(p), off,
-                    left))
+                let suffix = option.unwrap(
+                    quic.payload_trim_range(quic.payload_share(p), off, left))
                 match tx_write_slice(s.link, mut io, stream, take suffix, fin) {
                     Ok(n) => Ok((n == left, off + n)),
                     Error(_) => Error(()),

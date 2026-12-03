@@ -109,14 +109,16 @@ pub fn read_timing(input: Bytes, envelope: std.data.Limits) -> Result[ServiceTim
     let witness: std.data.Witness[TimingSettings] = std.data.witness("signal")
     let settings = std.data.decode(witness, input, envelope) ?=> |take e| Data(take e)
     let d = DEFAULT_TIMING
-    let timing = ServiceTiming(udp: units.Timing(idle_poll_ns: timing_value(settings.idle_poll,
-        d.udp.idle_poll_ns), media_send_ns: timing_value(settings.media_send, d.udp.media_send_ns),
+    let timing = ServiceTiming(udp: units.Timing(
+        idle_poll_ns: timing_value(settings.idle_poll, d.udp.idle_poll_ns),
+        media_send_ns: timing_value(settings.media_send, d.udp.media_send_ns),
         control_send_ns: timing_value(settings.control_send, d.udp.control_send_ns)),
         active_tick_ns: timing_value(settings.active_tick, d.active_tick_ns),
         rejoin_initial_ns: timing_value(settings.rejoin_min, d.rejoin_initial_ns),
         rejoin_max_ns: timing_value(settings.rejoin_max, d.rejoin_max_ns),
-        empty_idle_ns: timing_value(settings.empty_idle, d.empty_idle_ns), speaker: speaker_value(
-        settings), keyframe_min_ns: timing_value(settings.keyframe_min_ns, d.keyframe_min_ns))
+        empty_idle_ns: timing_value(settings.empty_idle, d.empty_idle_ns),
+        speaker: speaker_value(settings),
+        keyframe_min_ns: timing_value(settings.keyframe_min_ns, d.keyframe_min_ns))
     check_timing(timing) ?=> |take e| InvalidTiming(take e)
     Ok(timing)
 }

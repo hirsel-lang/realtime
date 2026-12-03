@@ -77,10 +77,10 @@ pub fn default_policy() -> Policy {
     let mut exts: List[Ext] = list.new()
     list.push(mut audio, Opus)
     list.push(mut audio, Red)
-    for codec in[Vp8, Vp9, H264, Av1, Flexfec] {
+    for codec in [Vp8, Vp9, H264, Av1, Flexfec] {
         list.push(mut video, codec)
     }
-    for ext in[Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime, TransportCc,
+    for ext in [Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime, TransportCc,
         DependencyDescriptor, VideoLayersAllocation, PlayoutDelay, VideoOrientation,
         AbsCaptureTime] {
         list.push(mut exts, ext)
@@ -333,10 +333,10 @@ fn ext_form(s: Section, mixed: bool) -> ExtForm {
 
 fn choose_rids(enabled: bool, sent: Section, mut s: Section) -> Result[RidDrops, SdpError] {
     let mut drops = drop_rids()
-    let mut remap: Inline[u8, 4] =[255; 4]
-    let mut kept: Inline[bool, 4] =[false; 4]
-    let mut seen: Inline[bool, 4] =[false; 4]
-    let mut unpaused: Inline[bool, 4] =[false; 4]
+    let mut remap: Inline[u8, 4] = [255; 4]
+    let mut kept: Inline[bool, 4] = [false; 4]
+    let mut seen: Inline[bool, 4] = [false; 4]
+    let mut unpaused: Inline[bool, 4] = [false; 4]
     let mut pts: List[List[u8]] = list.new()
     for stream in sent.simulcast.send {
         for i in 0 .. list.len(stream.alternatives) {

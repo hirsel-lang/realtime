@@ -13,7 +13,7 @@ fn mux_test_track(base: u64) -> mp4.MuxTrack {
         composition_offset: -32, sync: false))
     list.push(mut samples, mp4.VodSample(offset: base + 7, size: 3, decode_time: 1024,
         duration: 512, composition_offset: 32, sync: false))
-    let matrix: Inline[u32, 9] =[0, 0xffff0000, 0, 0x00010000, 0, 0, 0, 0, 0x40000000]
+    let matrix: Inline[u32, 9] = [0, 0xffff0000, 0, 0x00010000, 0, 0, 0, 0, 0x40000000]
     mp4.MuxTrack(id: 1, timescale: 12288, media: Video(320, 240), matrix: matrix,
         movie_duration: 125, sample_entry: take entry, edits: list.new(), samples: take samples)
 }
@@ -21,15 +21,16 @@ fn mux_test_track(base: u64) -> mp4.MuxTrack {
 fn written_vod(payload: u64, base: u64, expected_header: u64) waits {
     let mut tracks: List[mp4.MuxTrack] = list.with_capacity(1)
     list.push(mut tracks, mux_test_track(base))
-    let headers = result.unwrap(mp4.write_vod(1000, 125, tracks, payload, mp4.MuxLimits(
-        metadata_bytes: 65536, sample_count: 3)))
+    let headers = result.unwrap(mp4.write_vod(1000, 125, tracks, payload,
+        mp4.MuxLimits(metadata_bytes: 65536, sample_count: 3)))
     if list.len(headers.prefix) != expected_header {
         fail("mdat header width")
     }
     let moov_at = expected_header + payload
     let limit = moov_at + list.len(headers.suffix)
-    let movie = result.unwrap(mp4.video_probe(limit, mp4.VodLimits(metadata_bytes: 65536,
-        top_boxes: 3, tracks: 1), scoped fn(at: u64, count: u64) -> Result[Bytes, mp4.VodError] {
+    let movie = result.unwrap(mp4.video_probe(limit,
+        mp4.VodLimits(metadata_bytes: 65536, top_boxes: 3, tracks: 1), scoped fn(at: u64,
+        count: u64) -> Result[Bytes, mp4.VodError] {
         let mut raw: Bytes = list.with_capacity(count)
         if at + count <= expected_header {
             list.append(mut raw, list.slice(headers.prefix, at, at + count))
@@ -47,9 +48,9 @@ fn written_vod(payload: u64, base: u64, expected_header: u64) waits {
     if track.sample_count != 3 || track.decode_duration != 1536 || rotation != Some(90) {
         fail("muxed track timing or display matrix")
     }
-    let offsets: Inline[u64, 3] =[0, 4, 7]
-    let sizes: Inline[u32, 3] =[4, 2, 3]
-    let composition: Inline[i64, 3] =[0, -32, 32]
+    let offsets: Inline[u64, 3] = [0, 4, 7]
+    let sizes: Inline[u32, 3] = [4, 2, 3]
+    let composition: Inline[i64, 3] = [0, -32, 32]
     let mut seen = 0u64
     result.unwrap(mp4.vod_samples(movie, 0, 3, scoped fn(sample: mp4.VodSample) -> Result[(),
         mp4.VodError] {

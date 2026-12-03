@@ -207,8 +207,9 @@ fn route_event(mut d: MixedDriver, address: BoundLink, take event: LinkEvent, mu
 /// owner delivers its HTTP/3 connection events to WebTransport separately.
 pub fn native_events(mut d: MixedDriver, events: List[quic.Event], mut out: List[AddressedEvent]) {
     for ev in events {
-        let (c, take event) = native_link_event(d.q, ev)
-        route_event(mut d, Native(c), take event, mut out)
+        if let Some((c, take event)) = native_link_event(d.q, ev) {
+            route_event(mut d, Native(c), take event, mut out)
+        }
     }
 }
 

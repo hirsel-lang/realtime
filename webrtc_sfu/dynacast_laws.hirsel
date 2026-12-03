@@ -30,8 +30,8 @@ fn four_units(seed: u64) -> Four {
     list.push(mut doors, take d1)
     list.push(mut doors, take d2)
     list.push(mut doors, take d3)
-    let u0 = result.unwrap(units.unit(provide.random(seed), clock, 0, doors, take c0, take m0,
-        65536, 64, TEST_PLANE))
+    let u0 = result.unwrap(
+        units.unit(provide.random(seed), clock, 0, doors, take c0, take m0, 65536, 64, TEST_PLANE))
     let u1 = result.unwrap(units.unit(provide.random(seed + 1), clock, 1, doors, take c1, take m1,
         65536, 64, TEST_PLANE))
     let u2 = result.unwrap(units.unit(provide.random(seed + 2), clock, 2, doors, take c2, take m2,
@@ -85,8 +85,8 @@ fn browser_with(mut u: units.Unit, seed: u64, id: u64, offer: Bytes) -> Client {
 }
 
 fn admit_four(mut f: Four, c: Client, home: u16, mut log: List[Wire]) {
-    let _ = settle_four(mut f, 0, Admit(who: peer.Participant(gen: c.who, room: room_id()),
-        home: home), mut log)
+    let _ = settle_four(mut f, 0,
+        Admit(who: peer.Participant(gen: c.who, room: room_id()), home: home), mut log)
 }
 
 // A payload of `size` bytes: VP8 keyframe or interframe bytes, then `mark`.
@@ -205,43 +205,43 @@ fn dynacast_mask() -> Result[(), router.RouterError] {
     admit_four(mut f, p, 1, mut log)
     admit_four(mut f, v, 1, mut log)
     admit_four(mut f, m, 1, mut log)
-    let homes: Inline[u16, 4] =[1u16, 0u16, 2u16, 3u16]
+    let homes: Inline[u16, 4] = [1u16, 0u16, 2u16, 3u16]
     for s in 0u64 .. 4u64 {
         admit_four(mut f, subs[s], homes[s], mut log)
     }
     let base_ns = 10 * MS
-    let pa = published(settle_four(mut f, base_ns, Publish(room: room, who: p.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
-    let va = published(settle_four(mut f, base_ns, Publish(room: room, who: v.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
-    let ma = published(settle_four(mut f, base_ns, Publish(room: room, who: m.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
+    let pa = published(settle_four(mut f, base_ns,
+        Publish(room: room, who: p.who, section: 0, id: PublicationId(0), shape: None), mut log))
+    let va = published(settle_four(mut f, base_ns,
+        Publish(room: room, who: v.who, section: 0, id: PublicationId(0), shape: None), mut log))
+    let ma = published(settle_four(mut f, base_ns,
+        Publish(room: room, who: m.who, section: 0, id: PublicationId(0), shape: None), mut log))
     let at_q: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let at_h: router.Target = Layer(encoding: 1, spatial: 0, temporal: 0)
     let at_f: router.Target = Layer(encoding: 2, spatial: 0, temporal: 0)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[0].who, p: pa, section: 0,
-        target: at_q), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[0].who, p: ma, section: 1,
-        target: at_q), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[1].who, p: pa, section: 0,
-        target: at_q), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[1].who, p: va, section: 1,
-        target: at_q), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[2].who, p: pa, section: 0,
-        target: at_h), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[3].who, p: pa, section: 0,
-        target: at_f), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[0].who, p: pa, section: 0, target: at_q), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[0].who, p: ma, section: 1, target: at_q), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[1].who, p: pa, section: 0, target: at_q), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[1].who, p: va, section: 1, target: at_q), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[2].who, p: pa, section: 0, target: at_h), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[3].who, p: pa, section: 0, target: at_f), mut log)
     list.clear(mut log)
     let _ = units.take_events(mut f.u0)
-    let sizes: Inline[u64, 3] =[730, 1030, 1180]
-    let rids: Inline[Bytes, 3] =[b"q", b"h", b"f"]
+    let sizes: Inline[u64, 3] = [730, 1030, 1180]
+    let rids: Inline[Bytes, 3] = [b"q", b"h", b"f"]
     let mut seen: List[(u64, router.PublicationId, u8)] = list.new()
     for k in 0u64 .. 293u64 {
         let now = base_ns + k * 50 * MS
         let b_who = subs[2].who
         if k == 40 {
-            let _ = settle_four(mut f, now, Retarget(room: room, who: subs[3].who, p: pa,
-                target: at_h), mut log)
+            let _ = settle_four(mut f, now,
+                Retarget(room: room, who: subs[3].who, p: pa, target: at_h), mut log)
         }
         if k == 80 || k == 190 {
             let _ = settle_four(mut f, now, Retarget(room: room, who: b_who, p: pa, target: at_q),
@@ -253,18 +253,18 @@ fn dynacast_mask() -> Result[(), router.RouterError] {
         }
         let seq: u16 = int.truncate(k)
         let ts: u32 = int.truncate(k)
-        let sound = media_carrying(mut m.cs, MEDIA_SSRC, seq, 2400 * ts, b"a", 111, filled(true,
-            LAYER_AUDIO, 1180))
+        let sound = media_carrying(mut m.cs, MEDIA_SSRC, seq, 2400 * ts, b"a", 111,
+            filled(true, LAYER_AUDIO, 1180))
         result.unwrap(units.take_datagram(mut f.u1, now, m.at, sound))
         for e in 0u64 .. 3u64 {
             // h sends only interframes from 2,000 ms to 3,000 ms.
             let key = e != 1 || k < 40 || k >= 60
-            let packet = rid_media(mut p.cs, E0 + int.truncate(e), seq, 4500 * ts, rids[e], filled(
-                key, LAYER_Q + int.truncate(e), sizes[e]))
+            let packet = rid_media(mut p.cs, E0 + int.truncate(e), seq, 4500 * ts, rids[e],
+                filled(key, LAYER_Q + int.truncate(e), sizes[e]))
             result.unwrap(units.take_datagram(mut f.u1, now, p.at, packet))
         }
-        let other = media_carrying(mut v.cs, MEDIA_SSRC, seq, 4500 * ts, b"v", 96, filled(true,
-            LAYER_V, 1180))
+        let other = media_carrying(mut v.cs, MEDIA_SSRC, seq, 4500 * ts, b"v", 96,
+            filled(true, LAYER_V, 1180))
         result.unwrap(units.take_datagram(mut f.u1, now, v.at, other))
         turn_four(mut f, now, 4, mut log)
         // The pacers leave what they held back (RTP-10).
@@ -336,8 +336,8 @@ fn allocated_media(mut cs: srtp.Session, ssrc: u32, seq: u16, ts: u32, rid: Byte
     result.unwrap(rtp.ext.put(mut w, m, Mid, b"s", 0, 1))
     result.unwrap(rtp.ext.put(mut w, m, Rid, rid, 0, list.len(rid)))
     if list.len(allocation) != 0 {
-        result.unwrap(rtp.ext.put(mut w, m, VideoLayersAllocation, allocation, 0, list.len(
-            allocation)))
+        result.unwrap(
+            rtp.ext.put(mut w, m, VideoLayersAllocation, allocation, 0, list.len(allocation)))
     }
     let f = rtp.header.Fields(marker: true, pt: 96, seq: seq, ts: ts, ssrc: ssrc)
     let mut b: Bytes = list.with_capacity(1500)
@@ -412,19 +412,19 @@ fn allocation_drops_a_stream() -> Result[(), router.RouterError] {
     admit_four(mut f, subs[1], 3, mut log)
     admit_four(mut f, subs[2], 1, mut log)
     let base_ns = 10 * MS
-    let pa = published(settle_four(mut f, base_ns, Publish(room: room, who: p.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
+    let pa = published(settle_four(mut f, base_ns,
+        Publish(room: room, who: p.who, section: 0, id: PublicationId(0), shape: None), mut log))
     let at_q: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let at_h: router.Target = Layer(encoding: 1, spatial: 0, temporal: 0)
     let at_f: router.Target = Layer(encoding: 2, spatial: 0, temporal: 0)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[0].who, p: pa, section: 0,
-        target: at_h), mut log)
-    let _ = settle_four(mut f, base_ns, Subscribe(room: room, who: subs[2].who, p: pa, section: 0,
-        target: at_q), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[0].who, p: pa, section: 0, target: at_h), mut log)
+    let _ = settle_four(mut f, base_ns,
+        Subscribe(room: room, who: subs[2].who, p: pa, section: 0, target: at_q), mut log)
     list.clear(mut log)
     let _ = units.take_events(mut f.u0)
-    let rids: Inline[Bytes, 3] =[b"q", b"h", b"f"]
-    let mut seqs: Inline[u16, 3] =[0u16; 3]
+    let rids: Inline[Bytes, 3] = [b"q", b"h", b"f"]
+    let mut seqs: Inline[u16, 3] = [0u16; 3]
     // The streams the publisher sends, and those whose next packet carries the
     // allocation because it changed since that stream last sent one.
     let mut sending = 7u8
@@ -438,14 +438,14 @@ fn allocation_drops_a_stream() -> Result[(), router.RouterError] {
             due = 5
         }
         if k == 30 {
-            let _ = settle_four(mut f, now, Subscribe(room: room, who: subs[1].who, p: pa,
-                section: 0, target: at_h), mut log)
+            let _ = settle_four(mut f, now,
+                Subscribe(room: room, who: subs[1].who, p: pa, section: 0, target: at_h), mut log)
         }
         if k == 120 {
-            let _ = settle_four(mut f, now, Retarget(room: room, who: subs[2].who, p: pa,
-                target: at_f), mut log)
-            let _ = settle_four(mut f, now, Retarget(room: room, who: subs[1].who, p: pa,
-                target: at_f), mut log)
+            let _ = settle_four(mut f, now,
+                Retarget(room: room, who: subs[2].who, p: pa, target: at_f), mut log)
+            let _ = settle_four(mut f, now,
+                Retarget(room: room, who: subs[1].who, p: pa, target: at_f), mut log)
         }
         if k == 140 {
             sending = sending | 2

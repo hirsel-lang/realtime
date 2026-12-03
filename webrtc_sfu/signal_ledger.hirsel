@@ -133,8 +133,8 @@ fn room_share[S, M](l: Ledger[S, M], cost: RoomCost, limits: router.RoomLimits, 
         return router.observer_room_bytes(limits)
     }
     if k == 0 {
-        int.saturating_add(int.saturating_add(cost.replicated, cost.control), int.saturating_add(
-            cost.bridge, cost.cascade))
+        int.saturating_add(int.saturating_add(cost.replicated, cost.control),
+            int.saturating_add(cost.bridge, cost.cascade))
     } else {
         cost.replicated
     }

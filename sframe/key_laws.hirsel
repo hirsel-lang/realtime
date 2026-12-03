@@ -19,7 +19,7 @@ fn ratchet_steps() -> Result[(), ()] {
     }
     let mut s = ratchet_sender(1, 2, 0, 0, counting(), l)
     let mut r = follower(follow, counting(), l)
-    for want in[5u64, 6u64, 7u64, 4u64, 5u64] {
+    for want in [5u64, 6u64, 7u64, 4u64, 5u64] {
         result.unwrap(sframe.ratchet(mut s))
         let _ = result.unwrap(sframe.reserve(mut s, 4, 1024))
         check(sframe.current_kid(s) == want, "a ratcheted KID has the wrong low bits")
@@ -36,20 +36,21 @@ fn ratchet_resume() -> Result[(), ()] {
     let mut l = sframe.limits()
     l.kept_steps = 1
     let scheme: sframe.Scheme = Ratcheted(sframe.Ratchet(generation: 1, bits: 2, step: 3))
-    let back = match sframe.sender(suite(), Rfc, scheme, sending(counting(), 4, 2), 4, sframe.Mark(
-        ctr: 0, volume: 0), l) {
+    let back = match sframe.sender(suite(), Rfc, scheme, sending(counting(), 4, 2), 4,
+        sframe.Mark(ctr: 0, volume: 0), l) {
         Error((Invalid, take keys)) => take keys,
         _ => fail("a sender with at past its step is not Invalid"),
     }
-    let mut s = made(sframe.sender(suite(), Rfc, scheme, take back, 0, sframe.Mark(ctr: 0,
-        volume: 0), l))
+    let mut s = made(
+        sframe.sender(suite(), Rfc, scheme, take back, 0, sframe.Mark(ctr: 0, volume: 0), l))
     let _ = result.unwrap(sframe.reserve(mut s, 1, 16))
     let wire = seal_rfc(mut s, b"", unhex("68697273656c"))
     check(wire == unhex("70bc317de7760a88b1039fee32a291b1b8933de0c10a30"),
         "a sender resumed at step 3 differs from oracle.py's frame")
     let mut q = result.unwrap(sframe.receiver(suite(), Rfc, l))
-    match sframe.install_ratcheted(mut q, sframe.Follow(generation: 1, bits: 2, step: 3, at: 4,
-        forward: 1, floor: 0), receiving(counting())) {
+    match sframe.install_ratcheted(mut q,
+        sframe.Follow(generation: 1, bits: 2, step: 3, at: 4, forward: 1, floor: 0),
+        receiving(counting())) {
         Error((Invalid, _)) => {},
         _ => fail("a Follow with at past its step is not Invalid"),
     }
@@ -247,7 +248,7 @@ fn receiver_operator_settings() -> Result[(), ()] {
         _ => fail("a finite jump admitted a value smaller than the window"),
     }
     limits.jump = 0
-    for frame_bytes in[0u64, (1u64 << 30) + 1] {
+    for frame_bytes in [0u64, (1u64 << 30) + 1] {
         limits.frame_bytes = frame_bytes
         match sframe.receiver(suite(), Rfc, limits) {
             Error(Setting(key)) if key == "place.sframe.frame_bytes" => {},
@@ -255,7 +256,7 @@ fn receiver_operator_settings() -> Result[(), ()] {
         }
     }
     limits.frame_bytes = 1
-    for keys in[0u64, 257u64] {
+    for keys in [0u64, 257u64] {
         limits.keys = keys
         match sframe.receiver(suite(), Rfc, limits) {
             Error(Setting(key)) if key == "place.sframe.keys" => {},
@@ -282,8 +283,8 @@ fn receiver_operator_settings() -> Result[(), ()] {
     let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
         decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
         validation_bytes: 0)
-    let decoded = result.unwrap(sframe.read_limits(b"sframe.Settings(frame_bytes: Some(1))",
-        decode))
+    let decoded = result.unwrap(
+        sframe.read_limits(b"sframe.Settings(frame_bytes: Some(1))", decode))
     let base = base_of(5)
     let mut recv = receiver_for(Rfc, 5, base, 0, decoded)
     let mut send = sender_at(Rfc, 5, 0, base, sframe.limits())

@@ -248,8 +248,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
     if result.unwrap(codec.max_control_message_size(options)) != 100000 {
         fail("MAX_CONTROL_MESSAGE_SIZE value")
     }
-    message_vector(b"\xaf\x00\x0b\x01\x02\x2f\x6d\x07\x04\x01\x03\xc1\x86\xa0", Setup(
-        options: options))
+    message_vector(b"\xaf\x00\x0b\x01\x02\x2f\x6d\x07\x04\x01\x03\xc1\x86\xa0",
+        Setup(options: options))
     // SUBSCRIBE 0x3, Length 27: Request ID 0; Namespace 2 fields, "live" and "cam"; Name
     // "hd"; 4 Parameters in ascending type: 0x03 AUTHORIZATION TOKEN, Length 2, USE_ALIAS
     // (0x2) alias 7; 0x20 (delta 0x1d) SUBSCRIBER_PRIORITY uint8 128; 0x21 (delta 1)
@@ -269,8 +269,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
     list.push(mut ok_ps, LargestObject(loc(10, 3)))
     let mut props: List[codec.KeyValue] = list.new()
     list.push(mut props, Number(kind: 0x02, value: 1))
-    message_vector(b"\x04\x0a\x01\x02\x08\x81\x2c\x01\x0a\x03\x02\x01", SubscribeOk(alias: 1,
-        params: ok_ps, properties: props))
+    message_vector(b"\x04\x0a\x01\x02\x08\x81\x2c\x01\x0a\x03\x02\x01",
+        SubscribeOk(alias: 1, params: ok_ps, properties: props))
     // FETCH 0x16, Length 14: Request ID 2; Namespace ("a"); Name "b"; 1 Parameter, 0x26
     // OBJECTID_FILTER, Length 5: SetID 0, then the §8.6 example ranges 3-5 and 10-15 as
     // Start 3, End 2, Start 5, End 5.
@@ -278,10 +278,10 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
     list.push(mut ranges, codec.IdRange(start: 3, end: Some(5)))
     list.push(mut ranges, codec.IdRange(start: 10, end: Some(15)))
     let mut fetch_ps: List[codec.Param] = list.new()
-    list.push(mut fetch_ps, RangeFilter(Ranges(kind: ObjectIds, set: 0, property: 0,
-        ranges: ranges)))
-    message_vector(b"\x16\x0e\x02\x01\x01a\x01b\x01\x26\x05\x00\x03\x02\x05\x05", Fetch(id: 2,
-        track: track(ns1(b"a"), b"b"), params: fetch_ps))
+    list.push(mut fetch_ps,
+        RangeFilter(Ranges(kind: ObjectIds, set: 0, property: 0, ranges: ranges)))
+    message_vector(b"\x16\x0e\x02\x01\x01a\x01b\x01\x26\x05\x00\x03\x02\x05\x05",
+        Fetch(id: 2, track: track(ns1(b"a"), b"b"), params: fetch_ps))
     // PUBLISH_DONE 0xb, Length 6: Status Code 2, Stream Count 5, Reason Phrase "bye".
     message_vector(b"\x0b\x06\x02\x05\x03bye", PublishDone(status: 2, streams: 5, reason: b"bye"))
     // GOAWAY 0x10, Length 3: empty URI, Timeout 1000 (83 e8).
@@ -303,8 +303,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
         value: b"\x08moqt://b\x01\x04live\x00") {
         fail("REDIRECT detail encode")
     }
-    message_vector(b"\x05\x15\x34\x00\x00\x01\x10\x08moqt://b\x01\x04live\x00", RequestError(
-        code: 0x34, retry: 0, reason: b"", details: details))
+    message_vector(b"\x05\x15\x34\x00\x00\x01\x10\x08moqt://b\x01\x04live\x00",
+        RequestError(code: 0x34, retry: 0, reason: b"", details: details))
     // Control refusals (moqt-23 §9, §8.3, §8.7, §8.9, §9.19, §12).
     message_refused(b"\x01\x00", UnexpectedMessage)
     // Length 65536 (c1 00 00) is past the default 65535 before any body byte arrives.
@@ -419,8 +419,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
         fail("moqt-23 subgroup stream encode")
     }
     let mut oa = 0u64
-    if let Error(e) = codec.read_subgroup_object(b"\x01\x00\x05", mut oa, 3, zero, Some(
-        0xfffffffffffffffe), 65536) {
+    if let Error(e) = codec.read_subgroup_object(b"\x01\x00\x05", mut oa, 3, zero,
+        Some(0xfffffffffffffffe), 65536) {
         if !same(e, DeltaEncodingOverflow) || oa != 0 {
             fail("subgroup object id past 2^64 - 1 refused with the wrong error")
         }
@@ -502,8 +502,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, fetch_object(loc(4, 5), Some(2), 0x40, 0))
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, FetchGroupEnd)
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, fetch_object(loc(6, 0), Some(0), 0x40, 1))
-    fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, EndOfRange(kind: NonExistentRange, end: loc(
-        6, 4)))
+    fetch_step(fetch, mut fa, mut rd, mut wr, mut fout,
+        EndOfRange(kind: NonExistentRange, end: loc(6, 4)))
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, EndOfRange(kind: GoneRange, end: loc(8, 7)))
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, fetch_object(loc(8, 8), None, 0x40, 0))
     fetch_step(fetch, mut fa, mut rd, mut wr, mut fout, FetchTrackEnd)
@@ -522,8 +522,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
     let mut dout: Bytes = list.new()
     fetch_step(down, mut da, mut drd, mut dwr, mut dout, fetch_object(loc(9, 2), Some(0), 0x80, 0))
     fetch_step(down, mut da, mut drd, mut dwr, mut dout, fetch_object(loc(7, 0), Some(0), 0x80, 0))
-    fetch_step(down, mut da, mut drd, mut dwr, mut dout, EndOfRange(kind: UnknownRange, end: loc(5,
-        1)))
+    fetch_step(down, mut da, mut drd, mut dwr, mut dout,
+        EndOfRange(kind: UnknownRange, end: loc(5, 1)))
     if da != list.len(down) || dout != down {
         fail("moqt-23 descending fetch stream")
     }

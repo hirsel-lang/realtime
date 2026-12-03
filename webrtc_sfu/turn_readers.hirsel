@@ -70,8 +70,8 @@ fn datagram_reader_bytes(options: UdpOptions) -> u64 {
     let UdpOptions(slots: count, slot_bytes, ..) = options
     let slots: u64 = int.widen(count)
     let stride: u64 = int.widen(slot_bytes)
-    option.unwrap(charge.seq(1u64, slots * stride)) + option.unwrap(charge.seq(bytes[UdpPacket],
-        slots)) + 8192
+    option.unwrap(charge.seq(1u64, slots * stride)) + option.unwrap(
+        charge.seq(bytes[UdpPacket], slots)) + 8192
 }
 
 fn forward_datagrams(take job: DatagramForward) waits {
@@ -123,8 +123,8 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
                 let mut batch = take available
                 list.clear(mut batch.data)
                 list.clear(mut batch.packets)
-                match host.udp_recv(mut socket, mut batch.data, mut batch.packets, At(interrupt,
-                    next)) {
+                match host.udp_recv(mut socket, mut batch.data, mut batch.packets,
+                    At(interrupt, next)) {
                     Error(TimedOut) => {
                         buffer = Some(take batch)
                     },
@@ -234,8 +234,8 @@ fn accept_streams(take job: AcceptWork) waits {
     let mut listener = take owned
     loop {
         match host.accept(mut listener, Never) {
-            Ok((take stream, peer)) => if let Error(_) = channel.send(inbox, Accepted(take stream,
-                peer)) {
+            Ok((take stream, peer)) => if let Error(_) = channel.send(inbox,
+                Accepted(take stream, peer)) {
                 return
             },
             Error(_) => {

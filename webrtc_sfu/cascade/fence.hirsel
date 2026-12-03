@@ -307,8 +307,8 @@ pub fn home_renew_term(mut a: CascadeAdapter, mut dir: RoomDirectory, room_name:
             }
             a.fence.leases[li].proposed_deadline_ns = new_dl
             a.fence.leases[li].lease_suspend_proposed = false
-            list.push(mut a.changes, SetLease(room: room, lease: Leased(deadline_ns: new_dl,
-                guard_ms: a.limits.guard_ms)))
+            list.push(mut a.changes, SetLease(room: room,
+                lease: Leased(deadline_ns: new_dl, guard_ms: a.limits.guard_ms)))
             list.push(mut a.changes, Suspend(room: room, cause: Lease, on: false))
             list.push(mut a.changes, Suspend(room: room, cause: Term, on: false))
             Ok(grant.lease_ns)
@@ -354,8 +354,8 @@ pub fn step_edge_leases(mut a: CascadeAdapter, mut hub: LinkHub, boot: router.Bo
         if let Ok(()) = send_control(mut hub, h, LeaseRequest(room_num: rn, term: term, seq: seq)) {
             a.fence.leases[li].next_req_seq = next
             a.fence.leases[li].last_request = Some(boot)
-            list.push(mut a.fence.pending_reqs, LeaseReqRecord(room_name: take rname, seq: seq,
-                sent_boot: boot))
+            list.push(mut a.fence.pending_reqs,
+                LeaseReqRecord(room_name: take rname, seq: seq, sent_boot: boot))
         }
     }
 }
@@ -405,8 +405,8 @@ pub fn on_home_edge_attached(mut a: CascadeAdapter, mut hub: LinkHub, ri: u64,
     let fences: List[(u64, u64)] = router.observer_fences(a.obs, room)
     list.push(mut a.fence.trace, FenceTrace(kind: TraceFenceTable, room_num: rn, term: term,
         seq: ft_seq, at_ms: boot.ns / lease_directory.NS_PER_MS))
-    let _ = send_control(mut hub, h, FenceTable(room_num: rn, term: term, seq: ft_seq,
-        fences: take fences))
+    let _ = send_control(mut hub, h,
+        FenceTable(room_num: rn, term: term, seq: ft_seq, fences: take fences))
 }
 
 /// CAS-7: On link loss (`LinkDown`), end room attachments on both sides, recompute demand
@@ -468,8 +468,8 @@ pub fn reattach_edge_room(mut a: CascadeAdapter, mut hub: LinkHub, room_name: By
     attach_room_stream(mut hub, new_home_handle, rn, term, true)?
     let seq = a.rooms[ri].next_ctrl_seq
     a.rooms[ri].next_ctrl_seq += 1
-    send_control(mut hub, new_home_handle, Attach(room_num: rn, term: term, seq: seq,
-        room_name: clone(room_name)))?
+    send_control(mut hub, new_home_handle,
+        Attach(room_num: rn, term: term, seq: seq, room_name: clone(room_name)))?
     a.rooms[ri].home_handle = Some(new_home_handle)
     a.rooms[ri].edge_room_num = rn
     a.rooms[ri].edge_attached = false
@@ -545,8 +545,9 @@ fn send_applied_fences(mut a: CascadeAdapter, mut hub: LinkHub, ri: u64, boot: r
                 continue
             }
             let rn = a.fence.ledger[j].room_num
-            if let Ok(()) = send_control(mut hub, h, Fence(room_num: rn, term: term, seq: fseq,
-                participant: participant, epoch: epoch)) {
+            if let Ok(()) = send_control(mut hub, h,
+                Fence(room_num: rn, term: term, seq: fseq, participant: participant,
+                epoch: epoch)) {
                 list.push(mut a.fence.trace, FenceTrace(kind: TraceFence, room_num: rn, term: term,
                     seq: fseq, at_ms: boot.ns / lease_directory.NS_PER_MS))
             } else {
@@ -667,14 +668,14 @@ pub fn flush_pending_fence_acks(mut a: CascadeAdapter, mut hub: LinkHub, boot: r
                 a.fence.leases[li].fence_table_applied = true
                 a.fence.leases[li].last_request = None
             }
-            let _ = send_control(mut hub, ack.handle, FenceTableAck(room_num: ack.room_num,
-                term: ack.term, seq: ack.seq))
+            let _ = send_control(mut hub, ack.handle,
+                FenceTableAck(room_num: ack.room_num, term: ack.term, seq: ack.seq))
             list.push(mut a.fence.trace, FenceTrace(kind: TraceFenceTableAck,
                 room_num: ack.room_num, term: ack.term, seq: ack.seq, at_ms: boot.ns /
                 lease_directory.NS_PER_MS))
         } else {
-            let _ = send_control(mut hub, ack.handle, FenceAck(room_num: ack.room_num,
-                term: ack.term, seq: ack.seq))
+            let _ = send_control(mut hub, ack.handle,
+                FenceAck(room_num: ack.room_num, term: ack.term, seq: ack.seq))
             list.push(mut a.fence.trace, FenceTrace(kind: TraceFenceAck, room_num: ack.room_num,
                 term: ack.term, seq: ack.seq, at_ms: boot.ns / lease_directory.NS_PER_MS))
         }
@@ -728,8 +729,8 @@ pub fn on_fence_ctrl_msg(mut a: CascadeAdapter, mut hub: LinkHub, h: quic.Connec
                 lease_directory.NS_PER_MS, drift_ppm, Milliseconds) else {
                 return
             }
-            if let Ok(()) = send_control(mut hub, h, LeaseGrant(room_num: rn, term: term,
-                seq: req_seq, remaining_ms: grant_ms)) {
+            if let Ok(()) = send_control(mut hub, h,
+                LeaseGrant(room_num: rn, term: term, seq: req_seq, remaining_ms: grant_ms)) {
                 let previous = match a.fence.ledger[idx].grant_exclusion_ns {
                     Some(end) => end,
                     None => 0u64,
@@ -798,8 +799,8 @@ pub fn on_fence_ctrl_msg(mut a: CascadeAdapter, mut hub: LinkHub, h: quic.Connec
                 return
             }
             a.fence.leases[li].proposed_deadline_ns = cand_dl
-            list.push(mut a.changes, SetLease(room: room, lease: Leased(deadline_ns: cand_dl,
-                guard_ms: a.limits.guard_ms)))
+            list.push(mut a.changes, SetLease(room: room,
+                lease: Leased(deadline_ns: cand_dl, guard_ms: a.limits.guard_ms)))
             if !router.lease_deadline_passed(boot, cand_dl, a.limits.guard_ms) {
                 // Lift `Lease` (bit 2), and `Term` (bit 4) once the current term's fence table is applied;
                 // never lifts `Signaling` (bit 1).

@@ -476,8 +476,8 @@ fn on_ctrl_msg(mut a: CascadeAdapter, mut hub: LinkHub, h: quic.ConnectionHandle
                     let out_rid = encode_pub_rid(pub_slot, encoding, total_encodings, user_rid)
                     if let Ok(out_ln) = announce_layer(mut hub, eh, ern, a.rooms[ri].term, seq, p,
                         ep, kind, out_rid) {
-                        list.push(mut a.rooms[ri].edges[ei].outbound_layers, OutboundLayer(key: key,
-                            encoding: encoding, layer_num: out_ln))
+                        list.push(mut a.rooms[ri].edges[ei].outbound_layers,
+                            OutboundLayer(key: key, encoding: encoding, layer_num: out_ln))
                     }
                 }
                 recompute_key_demand(mut a, ri, key)
@@ -530,8 +530,8 @@ fn on_room_msg(mut a: CascadeAdapter, mut hub: LinkHub, h: quic.ConnectionHandle
                 a.fence.stale_msgs_ignored += 1
                 return
             }
-            list.push(mut a.admitted, AdmittedPeer(req_id: req_id, ok: ok, participant: p,
-                epoch: ep, reason: why))
+            list.push(mut a.admitted,
+                AdmittedPeer(req_id: req_id, ok: ok, participant: p, epoch: ep, reason: why))
         },
         Subscribe(room_num: _, term: term, seq: _, layer_num: ln, on: on) => {
             if a.rooms[ri].role != Home || term != a.rooms[ri].term {
@@ -689,8 +689,8 @@ fn on_media_in(mut a: CascadeAdapter, mut hub: LinkHub, h: quic.ConnectionHandle
     }
     repair_record(mut a, ri, key, encoding, seq, quic.payload_share(pkt), now.ns)
     if a.rooms[ri].role == Home {
-        forward_to_edges(mut a, mut hub, ri, Some(h), key, encoding, seq, ts, quic.payload_share(
-            pkt), now.ns / 1000000)
+        forward_to_edges(mut a, mut hub, ri, Some(h), key, encoding, seq, ts,
+            quic.payload_share(pkt), now.ns / 1000000)
     }
     // Deliver into `router.Router` (Unit 0) as `Carry.RemoteMedia` with zero payload copy.
     let mut target_pub: Option[router.PublicationId] = None

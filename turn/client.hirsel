@@ -77,13 +77,14 @@ fn defaulted[T: plain](supplied: Option[T], default_value: T) -> T {
 
 pub fn client_config(settings: ClientSettings) -> ClientConfig {
     let d = client_defaults()
-    ClientConfig(transport: defaulted(settings.transport, d.transport), family: defaulted(
-        settings.family, d.family), lifetime_s: defaulted(settings.lifetime_s, d.lifetime_s),
+    ClientConfig(transport: defaulted(settings.transport, d.transport),
+        family: defaulted(settings.family, d.family),
+        lifetime_s: defaulted(settings.lifetime_s, d.lifetime_s),
         rto_ms: defaulted(settings.rto_ms, d.rto_ms), rc: defaulted(settings.rc, d.rc),
         rm: defaulted(settings.rm, d.rm), ti_ms: defaulted(settings.ti_ms, d.ti_ms),
-        channels: defaulted(settings.channels, d.channels), payload_max: defaulted(
-        settings.payload_max, d.payload_max), refresh_margin: defaulted(settings.refresh_margin,
-        d.refresh_margin))
+        channels: defaulted(settings.channels, d.channels),
+        payload_max: defaulted(settings.payload_max, d.payload_max),
+        refresh_margin: defaulted(settings.refresh_margin, d.refresh_margin))
 }
 
 pub type Allocation {

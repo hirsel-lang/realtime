@@ -55,8 +55,8 @@ pub fn post_bridge(mut u: Unit, room: peer.RoomId, serial: u64, frame_bytes: Opt
         return Error(NoRoom)
     }
     let i: u64 = int.widen(v.index)
-    match conn.try_send(u.doors[i].control, ControlMessage(step: BridgeOrder(room: room,
-        serial: serial, frame_bytes: frame_bytes), opus_fmtp: None)) {
+    match conn.try_send(u.doors[i].control, ControlMessage(
+        step: BridgeOrder(room: room, serial: serial, frame_bytes: frame_bytes), opus_fmtp: None)) {
         Ok(()) => {
             u.rung |= 1u64 << i
             Ok(true)

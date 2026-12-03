@@ -2,7 +2,7 @@
 pub type Error = Truncated | InvalidHeader | Unsupported
 
 fn rate(index: u8) -> Result[u32, Error] {
-    let rates: Inline[u32, 13] =[96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000,
+    let rates: Inline[u32, 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000,
         12000, 11025, 8000, 7350]
     let at: u64 = int.widen(index)
     if at >= 13 {

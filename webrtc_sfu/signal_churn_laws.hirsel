@@ -434,7 +434,7 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
     let PublicationId(old) = pub_for(r, 2)
     let PublicationId(fresh) = pub_for(r, 1)
     // Peer 3 is on a worker, peer 1 on unit 0.
-    for p in[3u32, 1u32] {
+    for p in [3u32, 1u32] {
         say_as(mut r, p, Subscribe(old, base_layer()))
     }
     until_idle(mut r)
@@ -468,7 +468,7 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
         list.len(r.refused) != 0 {
         fail("target and unsubscribe each require one answer")
     }
-    let requests: Inline[signal.Signal, 4] =[Offer(1, b""), Subscribe(old, base_layer()), Target(
+    let requests: Inline[signal.Signal, 4] = [Offer(1, b""), Subscribe(old, base_layer()), Target(
         old, base_layer()), Unsubscribe(old)]
     for request in requests {
         if outcome_count(r, 3, request) != 1 {
@@ -503,7 +503,7 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
     }
     let gen = seat_of_peer(r, 3).gen
     let Gen(id: _, epoch: epoch) = gen
-    for i in[0u64, 2u64] {
+    for i in [0u64, 2u64] {
         let (p, publication, section, mid, generation, source) = r.subscribed[i]
         let expected = if i == 0 {
             old

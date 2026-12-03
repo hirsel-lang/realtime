@@ -129,8 +129,8 @@ pub fn session_bytes(limits: Limits) -> u64 noalloc {
     let request_state = int.saturating_add(table_bytes(bytes[ReqStream], requests),
         int.saturating_mul(requests, control))
     let parked = table_bytes(bytes[EarlyStream], int.widen(limits.max_early_streams))
-    let track_state = int.saturating_add(table_bytes(bytes[TrackGuard], tracks), table_bytes(
-        bytes[PubTrack], tracks))
-    int.saturating_add(int.saturating_add(buffered, control), int.saturating_add(request_state,
-        int.saturating_add(parked, track_state)))
+    let track_state = int.saturating_add(table_bytes(bytes[TrackGuard], tracks),
+        table_bytes(bytes[PubTrack], tracks))
+    int.saturating_add(int.saturating_add(buffered, control),
+        int.saturating_add(request_state, int.saturating_add(parked, track_state)))
 }

@@ -110,8 +110,8 @@ pub fn browser_server(mut w: Endpoint, r: Random, now: std.time.Timestamp,
     let admitted = admit_identity(r, now, take next)?
     let BrowserIdentity(identity: take identity, digest: digest, rotate_at: due, ..) = take current
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(take identity),
-        transport: transport(w)))
+    list.push(mut profiles,
+        quic.ListenerProfile(identity: Some(take identity), transport: transport(w)))
     let server = match quic.endpoint(r, take config, take profiles) {
         Ok(take q) => take q,
         Error(err) => return Error(Quic(err)),

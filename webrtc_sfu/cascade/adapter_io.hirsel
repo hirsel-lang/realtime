@@ -134,8 +134,8 @@ fn bind(take l: CascadeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueu
         list.push(mut ps, Cert(digest))
         list.push(mut pins, PeerPins(node: pnode, pins: take ps))
     }
-    let hub = link_hub(local_node, r, limits, take identity, take pins, max_conn, hub_bytes(limits,
-        max_conn)) ?=> |e| Link(e)
+    let hub = link_hub(local_node, r, limits, take identity, take pins, max_conn,
+        hub_bytes(limits, max_conn)) ?=> |e| Link(e)
     let (take socket, local) = host.udp_bind(n, at, options) ?=> |e| Bind(e)
     let (take doors, take control_in, take media) = units.inboxes_with(local, unit, total, plane,
         q) ?=> |e| Router(e)
@@ -226,8 +226,8 @@ fn run(take s: Start) waits {
             }
         }
         for take ch in take_changes(mut adapter) {
-            list.push(mut acks, units.ControlMessage(step: CascadePropose(change: take ch),
-                opus_fmtp: None))
+            list.push(mut acks,
+                units.ControlMessage(step: CascadePropose(change: take ch), opus_fmtp: None))
         }
         while list.len(acks) != 0 {
             let a_msg = list.remove(mut acks, 0)

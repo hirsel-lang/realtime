@@ -50,8 +50,8 @@ fn sframe_total_law(wire: Bytes) -> Result[(), String] {
     for at in 0u64 .. order.min(len, 4) {
         if let Ok((h, n)) = sframe.decode_header(wire, at) {
             if n > len - at || n != sframe.header_len(h) {
-                return Error(string.from(
-                    "decode_header consumed past the input or not its own length"))
+                return Error(
+                    string.from("decode_header consumed past the input or not its own length"))
             }
             let mut re = room(17)
             let _ = result.unwrap(sframe.encode_header(h, mut re))
@@ -63,7 +63,7 @@ fn sframe_total_law(wire: Bytes) -> Result[(), String] {
     // 2. Layout decode over every [lo, hi) window; an Ok layout re-encodes to exactly [lo, hi).
     for lo in 0u64 .. order.min(len, 3) {
         for hi in lo .. order.min(len, lo + 24) + 1 {
-            for n in[0u64, 16u64, 1u64 << 40] {
+            for n in [0u64, 16u64, 1u64 << 40] {
                 if let Some(layout) = ranges.decode_layout(wire, lo, hi, n, 4) {
                     let mut re = room(hi - lo)
                     ranges.encode_layout(layout, mut re)

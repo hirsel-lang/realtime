@@ -114,13 +114,13 @@ fn h264_starts(payload: Bytes) -> bool {
         Ok(StapA(_)) => {
             let mut at: u64 = 1
             match media_bits.h264.stap_next(payload, mut at) {
-                Ok(Some(unit)) => begins_unit(unit.nal.kind, list.slice(payload, unit.start,
-                    unit.end)),
+                Ok(Some(unit)) => begins_unit(unit.nal.kind,
+                    list.slice(payload, unit.start, unit.end)),
                 _ => false
             }
         },
-        Ok(FuA(fragment)) => fragment.first && begins_unit(fragment.nal.kind, list.slice(payload, 1,
-            list.len(payload))),
+        Ok(FuA(fragment)) => fragment.first && begins_unit(fragment.nal.kind,
+            list.slice(payload, 1, list.len(payload))),
         Error(_) => false
     }
 }
@@ -185,15 +185,6 @@ fn h264(parts: List[Bytes]) -> Result[Assembled, ()] {
     Ok(Assembled(key: key, data: take data))
 }
 
-fn put_leb128(mut out: Bytes, value: u64) {
-    let mut rest = value
-    while rest >= 128 {
-        list.push(mut out, (int.narrow(rest & 127) : u8) | 128)
-        rest = rest >> 7
-    }
-    list.push(mut out, (int.narrow(rest) : u8))
-}
-
 // AV1 §5.3.1 with the RTP payload format §4.5: write one reassembled OBU
 // element with obu_has_size_field set and its size, as a decoder reads a
 // low-overhead bitstream. Temporal delimiters (kind 2) and tile lists (kind 8)
@@ -212,7 +203,11 @@ fn put_obu(mut out: Bytes, element: Bytes) -> Result[(), ()] {
     if header_end == 2 {
         list.push(mut out, element[1])
     }
-    put_leb128(mut out, obu.end - obu.payload_start)
+    let size = obu.end - obu.payload_start
+    let policy = bitpack.VarintPolicy(max_octets: 8, max_value: 0xffffffff, minimal: false)
+    let len = bitpack.uleb128_len(size, policy) ?=> |_| ()
+    list.try_reserve(mut out, len) ?=> |_| ()
+    bitpack.put_uleb128(mut out, size, policy) ?=> |_| ()
     list.append(mut out, list.slice(element, obu.payload_start, obu.end))
     Ok(())
 }

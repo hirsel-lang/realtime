@@ -582,8 +582,8 @@ fn parse_allocation(pkt: Bytes, from: u64, end: u64) -> Option[Allocation] {
 }
 
 pub fn writer() -> ExtWriter {
-    ExtWriter(form: Mixed, conflicting_forms: false, one_byte: true, entries: [Entry(id: 0,
-        len: 0); 16], data: [0u8; 256], count: 0, used: 0)
+    ExtWriter(form: Mixed, conflicting_forms: false, one_byte: true,
+        entries: [Entry(id: 0, len: 0); 16], data: [0u8; 256], count: 0, used: 0)
 }
 
 // Empty the writer for the next header without touching its buffers: only

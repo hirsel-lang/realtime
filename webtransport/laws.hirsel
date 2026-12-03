@@ -157,22 +157,25 @@ fn qpack_static_vectors() -> Result[(), ()] {
     refused(hex(b"0000518860d5485f2bce9a68"), 47, TooLarge)
     // Encoder stream: only Set Dynamic Table Capacity 0 (0x20); capacity 1 (0x21) and an
     // insert with static name reference (c0 00) are QPACK_ENCODER_STREAM_ERROR (§4.3).
-    same(result.unwrap(h3.qpack.read_encoder_stream(hex(b"2020"), 0, 2)), 2, "capacity 0 accepted")
-    if let Error(EncoderStream) = h3.qpack.read_encoder_stream(hex(b"21"), 0, 1) {} else {
+    let mut decoder = result.unwrap(h3.qpack.decoder(0, 0))
+    same(result.unwrap(h3.qpack.receive_encoder(mut decoder, hex(b"2020"))), 2,
+        "capacity 0 accepted")
+    if let Error(EncoderStream) = h3.qpack.receive_encoder(mut decoder, hex(b"21")) {} else {
         fail("Set Dynamic Table Capacity 1 accepted")
     }
-    if let Error(EncoderStream) = h3.qpack.read_encoder_stream(hex(b"c000"), 0, 2) {} else {
+    if let Error(EncoderStream) = h3.qpack.receive_encoder(mut decoder, hex(b"c000")) {} else {
         fail("an insert on the encoder stream accepted")
     }
     // Decoder stream: Stream Cancellation (01, §4.4.2) is consumed; a Section
     // Acknowledgment (1, §4.4.1) or Insert Count Increment (00, §4.4.3) is an error.
-    same(result.unwrap(h3.qpack.read_decoder_stream(hex(b"44"), 0, 1)), 1, "stream cancellation")
-    same(result.unwrap(h3.qpack.read_decoder_stream(hex(b"447f"), 0, 2)), 1,
+    let mut encoder = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
+    same(result.unwrap(h3.qpack.receive_decoder(mut encoder, hex(b"44"))), 1, "stream cancellation")
+    same(result.unwrap(h3.qpack.receive_decoder(mut encoder, hex(b"447f"))), 1,
         "partial cancellation waits")
-    if let Error(DecoderStream) = h3.qpack.read_decoder_stream(hex(b"84"), 0, 1) {} else {
+    if let Error(DecoderStream) = h3.qpack.receive_decoder(mut encoder, hex(b"84")) {} else {
         fail("a Section Acknowledgment accepted")
     }
-    if let Error(DecoderStream) = h3.qpack.read_decoder_stream(hex(b"01"), 0, 1) {} else {
+    if let Error(DecoderStream) = h3.qpack.receive_decoder(mut encoder, hex(b"01")) {} else {
         fail("an Insert Count Increment accepted")
     }
     Ok(())
@@ -223,8 +226,8 @@ fn huffman_round_trip_and_vectors() -> Result[(), ()] {
     huffman_vector(b"307", hex(b"640eff"))
     huffman_vector(b"private", hex(b"aec3771a4b"))
     huffman_vector(b"gzip", hex(b"9bd9ab"))
-    huffman_vector(b"Mon, 21 Oct 2013 20:13:21 GMT", hex(
-        b"d07abe941054d444a8200595040b8166e082a62d1bff"))
+    huffman_vector(b"Mon, 21 Oct 2013 20:13:21 GMT",
+        hex(b"d07abe941054d444a8200595040b8166e082a62d1bff"))
     huffman_vector(b"https://www.example.com", hex(b"9d29ad171863c78f0b97c8e9ae82ae43d3"))
     huffman_vector(b"foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1", hex(
         b"94e7821dd7f2e6c7b335dfdfcd5b3960d5af27087f3672c1ab270fb5291f9587316065c003ed4ee5b1063d5007"))
@@ -353,7 +356,7 @@ fn wt_total_law(wire: Bytes) -> Result[(), String] {
         }
     }
     // 3. QPACK field section: whatever decodes re-encodes and decodes to the same fields.
-    for max in[0u64, 64u64, 1u64 << 20] {
+    for max in [0u64, 64u64, 1u64 << 20] {
         let mut fields: List[h3.qpack.Field] = list.new()
         if let Ok(()) = h3.qpack.decode_section(wire, 0, len, max, mut fields) {
             let mut re: Bytes = list.new()
@@ -377,12 +380,14 @@ fn wt_total_law(wire: Bytes) -> Result[(), String] {
         }
     }
     // 5. QPACK encoder and decoder streams consume at most their input.
-    if let Ok(n) = h3.qpack.read_encoder_stream(wire, 0, len) {
+    let mut decoder = result.unwrap(h3.qpack.decoder(0, 0))
+    if let Ok(n) = h3.qpack.receive_encoder(mut decoder, wire) {
         if n > len {
             return Error(string.from("encoder stream consumed past the input"))
         }
     }
-    if let Ok(n) = h3.qpack.read_decoder_stream(wire, 0, len) {
+    let mut encoder = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
+    if let Ok(n) = h3.qpack.receive_decoder(mut encoder, wire) {
         if n > len {
             return Error(string.from("decoder stream consumed past the input"))
         }
@@ -481,7 +486,9 @@ fn reviewed_qpack_section(wire: Bytes, max: u64) -> (u8, Bytes, u64) {
 // as it is.
 fn reviewed_qpack_decoder(wire: Bytes, ends: Bytes) -> (u8, Bytes, u64) {
     let size = list.len(wire)
-    let whole = h3.qpack.read_decoder_stream(wire, 0, size)
+    let mut oracle = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
+    let whole = h3.qpack.receive_decoder(mut oracle, wire)
+    let mut encoder = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
     let mut buf: Bytes = list.new()
     let mut partials = 0u64
     let mut consumed = 0u64
@@ -493,7 +500,7 @@ fn reviewed_qpack_decoder(wire: Bytes, ends: Bytes) -> (u8, Bytes, u64) {
         }
         list.append(mut buf, list.slice(wire, from, stop))
         from = stop
-        match h3.qpack.read_decoder_stream(buf, 0, list.len(buf)) {
+        match h3.qpack.receive_decoder(mut encoder, buf) {
             Ok(n) => {
                 if n > list.len(buf) {
                     return (9u8, b"", partials)
@@ -527,12 +534,13 @@ fn reviewed_qpack_decoder(wire: Bytes, ends: Bytes) -> (u8, Bytes, u64) {
     }
 }
 
-// The encoder stream, each chunk read on its own as the connection reads it. The owner
-// law: the chunks consume what one read of the whole stream consumes, or are refused
-// as it is.
+// Every complete instruction admitted with zero table capacity is a one-byte
+// capacity update. The split stream must match the whole stream's result.
 fn reviewed_qpack_encoder(wire: Bytes, ends: Bytes) -> (u8, Bytes, u64) {
     let size = list.len(wire)
-    let whole = h3.qpack.read_encoder_stream(wire, 0, size)
+    let mut oracle = result.unwrap(h3.qpack.decoder(0, 0))
+    let whole = h3.qpack.receive_encoder(mut oracle, wire)
+    let mut decoder = result.unwrap(h3.qpack.decoder(0, 0))
     let mut consumed = 0u64
     let mut from = 0u64
     for i in 0u64 .. list.len(ends) / 2 {
@@ -540,7 +548,7 @@ fn reviewed_qpack_encoder(wire: Bytes, ends: Bytes) -> (u8, Bytes, u64) {
         if stop < from || stop > size {
             return (9u8, b"", 0)
         }
-        match h3.qpack.read_encoder_stream(wire, from, stop) {
+        match h3.qpack.receive_encoder(mut decoder, list.slice(wire, from, stop)) {
             Ok(n) => {
                 consumed += n
             },

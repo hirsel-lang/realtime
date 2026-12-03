@@ -186,8 +186,8 @@ fn channel_bind(mut r: Relay, now: Now, v: Verified, h: stun_ice.Header, packet:
         None => {
             list.try_reserve(mut r.leases[i].bindings, 1) ?=> Capacity
             let idx = list.len(r.leases[i].bindings)
-            list.push(mut r.leases[i].bindings, Binding(number: number, peer: peer, live: true,
-                expires_ns: expires))
+            list.push(mut r.leases[i].bindings,
+                Binding(number: number, peer: peer, live: true, expires_ns: expires))
             let _ = map.try_reserve(mut r.leases[i].binding_by_number, 1)
             let _ = map.try_reserve(mut r.leases[i].binding_by_peer, 1)
             map.insert(mut r.leases[i].binding_by_number, number, idx)

@@ -135,8 +135,8 @@ fn ratchet_sender(generation: u64, bits: u8, step: u64, at: u64, base: Bytes, l:
     sframe.Sender {
     let scheme: sframe.Scheme = Ratcheted(sframe.Ratchet(generation, bits, step))
     let keys = sending(base, generation << int.widen(bits), int.widen(bits))
-    let mut s = made(sframe.sender(suite(), Rfc, scheme, take keys, at, sframe.Mark(ctr: 0,
-        volume: 0), l))
+    let mut s = made(
+        sframe.sender(suite(), Rfc, scheme, take keys, at, sframe.Mark(ctr: 0, volume: 0), l))
     let _ = result.unwrap(sframe.reserve(mut s, 1 << 20, 1 << 34))
     take s
 }
@@ -180,8 +180,8 @@ fn kid_label(prefix: String, kid: u64) -> Bytes {
 
 fn forge(base: Bytes, kid: u64, ctr: u64, metadata: Bytes, plain: Bytes) -> Bytes {
     let prk = inline32(std.hmac.sha256(b"", base), 32)
-    let key = result.unwrap(secret.seal(expand1(prk, kid_label("SFrame 1.0 Secret key ", kid), 16),
-        "aead(aes128-gcm)"))
+    let key = result.unwrap(
+        secret.seal(expand1(prk, kid_label("SFrame 1.0 Secret key ", kid), 16), "aead(aes128-gcm)"))
     let mut iv = expand1(prk, kid_label("SFrame 1.0 Secret salt ", kid), 12)
     for i in 0u64 .. 8 {
         let b: u8 = int.truncate(ctr >> (8 * (7 - i)))
@@ -429,14 +429,14 @@ fn header_vectors() -> Result[(), ()] {
             }
         }
     }
-    for bad in["8005", "8007", "0800", "0807", "900001", "8100ff", "090007", "a0000005"] {
+    for bad in ["8005", "8007", "0800", "0807", "900001", "8100ff", "090007", "a0000005"] {
         match sframe.decode_header(unhex(bad), 0) {
             Error(Malformed) => {},
             _ => fail("a non-minimal header is not Malformed"),
         }
     }
     // RFC 9605 §4.3: 7 is the maximum inline 3-bit KID/CTR value; 8 requires 1 extended byte.
-    for (kid, ctr, want_hex) in[(7u64, 0u64, "70"), (0u64, 7u64, "07"), (7u64, 7u64, "77"), (8u64,
+    for (kid, ctr, want_hex) in [(7u64, 0u64, "70"), (0u64, 7u64, "07"), (7u64, 7u64, "77"), (8u64,
         7u64, "8708"), (7u64, 8u64, "7808"), (8u64, 8u64, "880808")] {
         let want = unhex(want_hex)
         let h = sframe.Header(kid: kid, ctr: ctr)
@@ -679,8 +679,8 @@ fn top_of(m: Model) -> u64 {
 @test
 fn replay_window() -> Result[(), ()] {
     let mut g = Rng(s: 7)
-    for size in[64u64, 100u64, 128u64] {
-        for jumping in[false, true] {
+    for size in [64u64, 100u64, 128u64] {
+        for jumping in [false, true] {
             let jump: u64 = if jumping {
                 2 * size
             } else {
@@ -710,7 +710,7 @@ fn replay_window() -> Result[(), ()] {
                 }
             }
             let top = top_of(m)
-            for back in[size + 1, size, size - 1] {
+            for back in [size + 1, size, size - 1] {
                 window_step(mut r, mut m, size, jump, top - back)
             }
             if jumping {
@@ -811,8 +811,8 @@ fn sender_counters() -> Result[(), ()] {
     }))
     check(sealed.ctr == 0 && sealed.len == 20, "a Capacity refusal consumed a CTR")
     {
-        let mut resumed = made(sframe.sender(suite(), Rfc, Fixed(1), sending(base_of(2), 1, 0), 0,
-            mark, l))
+        let mut resumed = made(
+            sframe.sender(suite(), Rfc, Fixed(1), sending(base_of(2), 1, 0), 0, mark, l))
         let _ = result.unwrap(sframe.reserve(mut resumed, 1, 1000))
         check(result.unwrap(seal_result(mut resumed, b"abc", 64)).ctr == 10,
             "a resumed sender does not start at its ceiling")
@@ -870,7 +870,7 @@ fn volume_cases() {
     let l = sframe.limits()
     for k in 0u64 .. 2 {
         let framing = framing_of(k)
-        for n in[16u64, 17u64] {
+        for n in [16u64, 17u64] {
             let seed: u8 = int.truncate(6 + 2 * k + n - 16)
             let mut s = made(sframe.sender(suite(), framing, Fixed(1), sending(base_of(seed), 1, 0),
                 0, sframe.Mark(ctr: 0, volume: (1 << 34) - 3), l))

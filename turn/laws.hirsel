@@ -113,16 +113,16 @@ fn add_credentials(mut b: stun_ice.Builder, name: Bytes, nonce: Bytes, algs: u8,
     if algs == 1 {
         result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS,
             b"\x00\x02\x00\x00\x00\x01\x00\x00", mut out))
-        result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x02\x00\x00",
-            mut out))
+        result.unwrap(
+            stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x02\x00\x00", mut out))
     } else if algs == 2 {
-        result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x02\x00\x00",
-            mut out))
+        result.unwrap(
+            stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x02\x00\x00", mut out))
     } else if algs == 3 {
-        result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, b"\x00\x01\x00\x00",
-            mut out))
-        result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x01\x00\x00",
-            mut out))
+        result.unwrap(
+            stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, b"\x00\x01\x00\x00", mut out))
+        result.unwrap(
+            stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x01\x00\x00", mut out))
     }
 }
 
@@ -135,12 +135,12 @@ fn request(method: u16, low: u64, name: Bytes, nonce: Bytes, algs: u8, take key:
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(method, Request, tx, mut out))
     if method == stun_ice.ALLOCATE {
-        result.unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00",
-            mut out))
+        result.unwrap(
+            stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
     }
     add_credentials(mut b, name, nonce, algs, mut out)
-    let n = result.unwrap(stun_ice.finish(take b, integrity, Long(take key), false, mut out,
-        mut scratch))
+    let n = result.unwrap(
+        stun_ice.finish(take b, integrity, Long(take key), false, mut out, mut scratch))
     list.truncate(mut out, n)
     out
 }
@@ -151,8 +151,8 @@ fn bare(low: u64) -> Bytes {
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(stun_ice.ALLOCATE, Request, tx, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
-    let n = result.unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out,
-        mut scratch))
+    let n = result.unwrap(
+        stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch))
     list.truncate(mut out, n)
     out
 }
@@ -339,8 +339,8 @@ fn supplied_challenge_tag() -> Result[(), turn.TurnError] {
     let rnd = provide.random(93)
     let offered = b"\x00\x02\x00\x00\x00\x01\x00\x00"
     let nonce = b"obMatJos2gAAAf//499k954d6OL34oL9FSTvy64sA"
-    for over_stream in[false, true] {
-        for code in[401u16, 438u16] {
+    for over_stream in [false, true] {
+        for code in [401u16, 438u16] {
             let mut cfg = turn.client_defaults()
             if over_stream {
                 cfg.transport = Stream
@@ -381,8 +381,8 @@ fn supplied_challenge_tag() -> Result[(), turn.TurnError] {
 fn userhash_vector() -> Result[(), turn.TurnError] {
     let rnd = provide.random(21)
     let name = b"\xe3\x83\x9e\xe3\x83\x88\xe3\x83\xaa\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9"
-    let mut cl = turn.client(turn.client_defaults(), SERVER, copy_of(name), sealed(9, 0x41,
-        "digest"))?
+    let mut cl = turn.client(turn.client_defaults(), SERVER, copy_of(name),
+        sealed(9, 0x41, "digest"))?
     let first = first_request(mut cl, at(1000), rnd)?
     // Cookie features "wAAA": bit 0 (Password algorithms) and bit 1 (Username anonymity).
     let challenge = challenge_for(first, 401, b"obMatJos2wAAAf//499k954d6OL34oL9FSTvy64sA",
@@ -472,16 +472,16 @@ fn nonce_bound_to_tuple() -> Result[(), turn.TurnError] {
 fn bid_down_refused() -> Result[(), turn.TurnError] {
     let mut g = new_gate(config(), 41)
     let n = challenge_nonce(mut g, at(1000), HOST_A)?
-    if admit_code(mut g, at(1000), HOST_A, request(stun_ice.ALLOCATE, 1, username(), n, 3, user_key(
-        Md5), Sha256), None)? != 400 {
+    if admit_code(mut g, at(1000), HOST_A,
+        request(stun_ice.ALLOCATE, 1, username(), n, 3, user_key(Md5), Sha256), None)? != 400 {
         fail("PASSWORD-ALGORITHMS other than the offer admitted")
     }
-    if admit_code(mut g, at(1000), HOST_A, request(stun_ice.ALLOCATE, 2, username(), n, 2, user_key(
-        Sha256), Sha256), None)? != 400 {
+    if admit_code(mut g, at(1000), HOST_A,
+        request(stun_ice.ALLOCATE, 2, username(), n, 2, user_key(Sha256), Sha256), None)? != 400 {
         fail("PASSWORD-ALGORITHM alone admitted")
     }
-    if admit_code(mut g, at(1000), HOST_A, request(stun_ice.ALLOCATE, 3, username(), n, 1, user_key(
-        Sha256), Sha256), None)? != 0 {
+    if admit_code(mut g, at(1000), HOST_A,
+        request(stun_ice.ALLOCATE, 3, username(), n, 1, user_key(Sha256), Sha256), None)? != 0 {
         fail("the offered algorithms refused")
     }
     let legacy = request(stun_ice.ALLOCATE, 4, username(), n, 0, user_key(Md5), Sha1)
@@ -595,17 +595,17 @@ fn expired_costs_no_derivation() -> Result[(), turn.TurnError] {
         b'0'
     }
     let mut costless: List[Bytes] = list.new()
-    list.push(mut costless, request(stun_ice.ALLOCATE, 1, b"1699980000:alice", n, 1, forged_key(),
-        Sha256))
+    list.push(mut costless,
+        request(stun_ice.ALLOCATE, 1, b"1699980000:alice", n, 1, forged_key(), Sha256))
     list.push(mut costless, request(stun_ice.ALLOCATE, 2, b"alice", n, 1, forged_key(), Sha256))
-    list.push(mut costless, request(stun_ice.ALLOCATE, 3, b"1700000000:mallory", n, 1, forged_key(),
-        Sha256))
-    list.push(mut costless, request(stun_ice.ALLOCATE, 4, b"1800000000:alice", n, 1, forged_key(),
-        Sha256))
-    list.push(mut costless, request(stun_ice.ALLOCATE, 5, b"01700000000:alice", n, 1, forged_key(),
-        Sha256))
-    list.push(mut costless, request(stun_ice.ALLOCATE, 6, username(), forged, 1, forged_key(),
-        Sha256))
+    list.push(mut costless,
+        request(stun_ice.ALLOCATE, 3, b"1700000000:mallory", n, 1, forged_key(), Sha256))
+    list.push(mut costless,
+        request(stun_ice.ALLOCATE, 4, b"1800000000:alice", n, 1, forged_key(), Sha256))
+    list.push(mut costless,
+        request(stun_ice.ALLOCATE, 5, b"01700000000:alice", n, 1, forged_key(), Sha256))
+    list.push(mut costless,
+        request(stun_ice.ALLOCATE, 6, username(), forged, 1, forged_key(), Sha256))
     for i in 0u64 .. 10000 {
         let _ = admit_code(mut g, at(2000), HOST_A, costless[i % 6], None)?
     }
@@ -694,8 +694,8 @@ fn challenge_exchange() -> Result[(), turn.TurnError] {
         fail("stale nonce re-derived, or the Refresh did not take")
     }
     let mut wrong_rl = relay_for(config(), 63)
-    let mut wrong = turn.client(turn.client_defaults(), SERVER, username(), sealed(44, 0x41,
-        "digest"))?
+    let mut wrong = turn.client(turn.client_defaults(), SERVER, username(),
+        sealed(44, 0x41, "digest"))?
     match drive(mut wrong, mut wrong_rl, at(1000), rnd) {
         Error(Closed(Credentials)) => (),
         _ => fail("wrong password did not end Closed(Credentials)"),
@@ -714,7 +714,7 @@ fn challenge_exchange() -> Result[(), turn.TurnError] {
     let _ = turn.receive(mut checking, at(1001), rnd, mut next_reply)?
     let sent = first_request(mut checking, at(1001), rnd)?
     let next_nonce = b"obMatJos2gAAAf//499k954d6OL34oL9FSTvy64sA"
-    for code in[401u16, 438u16] {
+    for code in [401u16, 438u16] {
         let mut bad_reply = challenge_for(sent, code, next_nonce,
             b"\x00\x02\x00\x00\x00\x01\x00\x00", Some(forged_key()))
         let Discarded = turn.receive(mut checking, at(1002), rnd, mut bad_reply)? else {
@@ -738,13 +738,13 @@ fn schedule(transport: turn.Transport, rnd: Random) -> Result[(), turn.TurnError
     } else {
         1u64
     }
-    let offsets =[0u64, 500u64, 1500u64, 3500u64, 7500u64, 15500u64, 31500u64]
+    let offsets = [0u64, 500u64, 1500u64, 3500u64, 7500u64, 15500u64, 31500u64]
     let mut first = buffer(0)
     for k in 0u64 .. sends {
         let due = t0 + offsets[k] * MS
         let mut out = buffer(512)
-        if k > 0 && wake_of(turn.poll(mut cl, turn.Now(mono_ns: due - 1, unix_s: UNIX), rnd,
-            mut out)?) != due {
+        if k > 0 && wake_of(
+            turn.poll(mut cl, turn.Now(mono_ns: due - 1, unix_s: UNIX), rnd, mut out)?) != due {
             fail("retransmission wake is not exact")
         }
         let Send(n) = turn.poll(mut cl, turn.Now(mono_ns: due, unix_s: UNIX), rnd, mut out)? else {
@@ -802,7 +802,7 @@ fn client_settings_before_transaction(tasks: Tasks) -> Result[(), turn.TurnError
     let doc_limits = std.data.Limits(input_bytes: 1024, depth: 16, nodes: 128, collection: 16,
         decoded_bytes: 1024, comparison_bytes: 1024, diagnostics: 1, validation_steps: 0,
         validation_bytes: 0)
-    for input in[b"turn.ClientSettings(transport: Some(UnknownTransport))",
+    for input in [b"turn.ClientSettings(transport: Some(UnknownTransport))",
         b"turn.ClientSettings(family: Some(UnknownFamily))"] {
         if let Error(std.data.Report(outcome: Invalid, ..)) = turn.read_client_settings(input,
             doc_limits) {} else {
@@ -916,7 +916,7 @@ fn lifetimes_exact() -> Result[(), turn.TurnError] {
         next = drive(mut cl, mut rl, turn.Now(mono_ns: t, unix_s: UNIX), rnd)?
     }
     rl.refuse = 0
-    let want =[(8u16, 242u64), (8u16, 243u64), (8u16, 482u64), (8u16, 483u64), (4u16, 541u64), (
+    let want = [(8u16, 242u64), (8u16, 243u64), (8u16, 482u64), (8u16, 483u64), (4u16, 541u64), (
         9u16, 543u64)]
     if list.len(rl.sent) - start != 6 {
         fail("refreshes other than the six RFC 8656 times")
@@ -1003,8 +1003,8 @@ fn terminal_peer_refusals() -> Result[(), turn.TurnError] {
     let rnd = provide.random(95)
     let mut failures = string.from("peer job refusals mishandled (method/code)")
     let mut passed = true
-    for method in[stun_ice.CREATE_PERMISSION, stun_ice.CHANNEL_BIND] {
-        for code in[401u16, 437u16, 441u16] {
+    for method in [stun_ice.CREATE_PERMISSION, stun_ice.CHANNEL_BIND] {
+        for code in [401u16, 437u16, 441u16] {
             if !terminal_peer_refusal(rnd, code, method)? {
                 passed = false
                 string.push(mut failures, " ")
@@ -1123,8 +1123,8 @@ fn sweep_settle(mut cl: turn.Client, mut rl: Relay, now: turn.Now, rnd: Random,
     mut k: SweepCalls) -> Result[(), turn.TurnError] {
     let mut t = now.mono_ns
     for _ in 0u64 .. 16 {
-        let w = wake_of(sweep_drive(mut cl, mut rl, turn.Now(mono_ns: t, unix_s: now.unix_s), rnd,
-            mut k)?)
+        let w = wake_of(
+            sweep_drive(mut cl, mut rl, turn.Now(mono_ns: t, unix_s: now.unix_s), rnd, mut k)?)
         if w >= now.mono_ns + 30 * S {
             return Ok(())
         }
@@ -1214,8 +1214,8 @@ fn swept_client(c: SweepCase, index: u64, budget: Option[std.refuse.Budget]) -> 
     SweepEnd] {
     let mut k = SweepCalls(budget: budget, calls: 0, next: None, sent: 0, waits: 0)
     let rnd = provide.random(c.seed + index)
-    let mut cl = result.unwrap(turn.client(turn.client_defaults(), SERVER, username(),
-        user_password()))
+    let mut cl = result.unwrap(
+        turn.client(turn.client_defaults(), SERVER, username(), user_password()))
     let end = match swept_flow(mut cl, rnd, c.extra, mut k) {
         Ok(take e) => take e,
         Error(_) => SweepEnd(state: 3, channel: 0, expires_s: 0, sent: k.sent, waits: k.waits),

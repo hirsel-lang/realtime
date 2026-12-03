@@ -198,7 +198,7 @@ fn keyframe_request_coalesces_across_subscribers() -> Result[(), router.RouterEr
     let w1 = s1.who
     let w2 = s2.who
     let w3 = s3.who
-    for (at, w) in[(30u64, w1), (35u64, w2), (40u64, w3)] {
+    for (at, w) in [(30u64, w1), (35u64, w2), (40u64, w3)] {
         now = at * MS
         result.unwrap(router.set_target(mut r, room, w, pa, high, now, mut out))
         let a = asked(mut p1, out, E0 + 2)
@@ -307,8 +307,8 @@ fn keyframe_interval_profile() -> Result[(), router.RouterError] {
     let mut inputs: List[Bytes] = list.new()
     list.push(mut inputs, b"signal.TimingSettings()")
     list.push(mut inputs, b"signal.TimingSettings(keyframe_min_ns: Some(300000000))")
-    let early: Inline[u64, 2] =[1, 0]
-    let late: Inline[u64, 2] =[1, 1]
+    let early: Inline[u64, 2] = [1, 0]
+    let late: Inline[u64, 2] = [1, 1]
     for k in 0u64 .. 2 {
         let timing = result.unwrap(signal.read_timing(inputs[k], std.data.Limits(input_bytes: 1024,
             depth: 8, nodes: 32, collection: 16, decoded_bytes: 2048, comparison_bytes: 2048,
@@ -429,15 +429,15 @@ fn router_maps_vp9_layers() -> Result[(), router.RouterError] {
     let pv = result.unwrap(router.publish(mut r, room, p.who, 0))
     // One packet per millisecond, so each has left the legs' pacers before the next (RTP-10).
     let mut now = 10 * MS
-    result.unwrap(router.subscribe(mut r, room, both.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, base.who, pv, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, both.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, base.who, pv, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
     peer.clear_outbox(mut out)
     let mut seen_both: List[Got] = list.new()
     let mut seen_base: List[Got] = list.new()
     let mut seq = 500u16
-    for (picture, ts) in[(5u8, 3000u32), (6u8, 6000u32)] {
+    for (picture, ts) in [(5u8, 3000u32), (6u8, 6000u32)] {
         for spatial in 0u8 .. 2u8 {
             svc_send(mut r, now, mut p, seq, ts, svc_packet(picture == 6, spatial, picture),
                 spatial == 1, mut out)
@@ -481,7 +481,7 @@ fn router_maps_vp9_layers() -> Result[(), router.RouterError] {
     let before = router.counts(r)
     let mut late_both: List[Got] = list.new()
     let mut late_base: List[Got] = list.new()
-    for (picture, ts, spatial) in[(7u8, 9000u32, 0u8), (7u8, 9000u32, 1u8), (7u8, 9000u32, 4u8), (
+    for (picture, ts, spatial) in [(7u8, 9000u32, 0u8), (7u8, 9000u32, 1u8), (7u8, 9000u32, 4u8), (
         8u8, 12000u32, 0u8), (8u8, 12000u32, 1u8)] {
         let frame = if spatial == 4 {
             svc_high(picture)
@@ -684,14 +684,14 @@ fn router_maps_av1_targets() -> Result[(), router.RouterError] {
     let mut d = admit(mut r, 129, av1_offer(b"y", b"a=recvonly"), 5)
     let pv = result.unwrap(router.publish(mut r, room, p.who, 0))
     let mut now = 10 * MS
-    result.unwrap(router.subscribe(mut r, room, a.who, pv, 0, Layer(encoding: 0, spatial: 0,
-        temporal: 0), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, b.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 1), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, c.who, pv, 0, Layer(encoding: 0, spatial: 2,
-        temporal: 2), now, mut out))
-    result.unwrap(router.subscribe(mut r, room, d.who, pv, 0, Layer(encoding: 0, spatial: 1,
-        temporal: 255), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, a.who, pv, 0,
+        Layer(encoding: 0, spatial: 0, temporal: 0), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, b.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 1), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, c.who, pv, 0,
+        Layer(encoding: 0, spatial: 2, temporal: 2), now, mut out))
+    result.unwrap(router.subscribe(mut r, room, d.who, pv, 0,
+        Layer(encoding: 0, spatial: 1, temporal: 255), now, mut out))
     peer.clear_outbox(mut out)
     let mut seen_a: List[Got] = list.new()
     let mut seen_b: List[Got] = list.new()

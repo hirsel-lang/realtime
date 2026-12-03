@@ -629,7 +629,7 @@ fn spread(mut r: Router, now: u64, pi: u64, m: peer.MediaIn, carried: Option[u64
                 settle(mut r, d)
             }
             refresh_track_masks(mut r, d, si)
-            for other in[Some(current), previous] {
+            for other in [Some(current), previous] {
                 if let Some(p) = other {
                     if p != id {
                         if let Some(at) = publication_at(r, room, p) {
@@ -810,8 +810,9 @@ pub fn accept(mut r: Router, now: u64, take msg: Carried, mut out: peer.Outbox) 
                 return Ok(())
             }
             let to = r.roster[si].home
-            post(mut r, to, Reply(room: room, publication: publication, src: src, dst: dst,
-                ask: ask), shared.new(take plain))
+            post(mut r, to,
+                Reply(room: room, publication: publication, src: src, dst: dst, ask: ask),
+                shared.new(take plain))
             Ok(())
         },
         Reply(room: room, publication: publication, src: src, dst: dst, ask: ask) => {
@@ -868,8 +869,8 @@ pub fn accept(mut r: Router, now: u64, take msg: Carried, mut out: peer.Outbox) 
             if r.publications[pi].home == r.unit {
                 if let Remote(via: _) = r.publications[pi].origin {
                     if let Some(enc) = source_encoding(publication, origin) {
-                        return inject_remote_sr(mut r, now, room, publication, owner, int.narrow(
-                            enc), info)
+                        return inject_remote_sr(mut r, now, room, publication, owner,
+                            int.narrow(enc), info)
                     }
                 }
             }
@@ -925,7 +926,7 @@ fn control(mut r: Router, now: u64, mi: u64, take c: peer.ControlIn, mut out: pe
         // by `RepairAsk` (RTC-5), and that unit's ring answers or misses.
         let mut held: Option[u64] = None
         let mut asked = false
-        for p in[Some(r.downs[d].publication), r.downs[d].previous] {
+        for p in [Some(r.downs[d].publication), r.downs[d].previous] {
             if let Some(id) = p {
                 if let Some(pi) = publication_at(r, who.room, id) {
                     if r.publications[pi].home != r.unit {

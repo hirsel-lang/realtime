@@ -160,7 +160,7 @@ fn roc_rollover() -> Result[(), srtp.SrtpError] {
         assert_bytes(plain, wire_row(packets, index - 65534, 25), "wrong RTP ROC in CM tag")
     }
     let mut receive = receiver(Aes128CmHmacSha1_80, LIMITS)
-    let offsets: Inline[u64, 4] =[1, 3, 0, 2]
+    let offsets: Inline[u64, 4] = [1, 3, 0, 2]
     for offset in offsets {
         assert_open(mut receive, wire_row(packets, offset, 25), 65534 + offset, 1)?
     }
@@ -336,8 +336,8 @@ fn dtls_schedules() -> (schedule.Schedule, schedule.Schedule) {
         client_random, server_random, None))
     let mut server = result.unwrap(schedule.dtls12(Aes128GcmSha256, Server, 1, take remote, cp,
         client_random, server_random, None))
-    (result.unwrap(schedule.srtp(mut client, Aes128CmHmacSha1_80)), result.unwrap(schedule.srtp(
-        mut server, Aes128CmHmacSha1_80)))
+    (result.unwrap(schedule.srtp(mut client, Aes128CmHmacSha1_80)), result.unwrap(
+        schedule.srtp(mut server, Aes128CmHmacSha1_80)))
 }
 
 /// bug: reuse the local send key for receive or accept a single-direction or wrong-profile schedule.
@@ -351,8 +351,8 @@ fn directions_independent() -> Result[(), srtp.SrtpError] {
     let plain = unhex("800f1234decafbadcafebabeabababababababababababababababab")
     let mut packet = copy_packet(plain, 10)
     let _ = srtp.protect_rtp(mut client, mut packet)?
-    assert_bytes(packet, unhex(
-        "800f1234decafbadcafebabea96910a3d7e66d0f6c03290697acbb07443b55797ea969d2e520"),
+    assert_bytes(packet,
+        unhex("800f1234decafbadcafebabea96910a3d7e66d0f6c03290697acbb07443b55797ea969d2e520"),
         "wrong DTLS-SRTP direction")
     let mut self_open = copy_packet(packet, 0)
     assert_discard(srtp.unprotect_rtp(mut client, mut self_open), Tampered)
@@ -658,8 +658,8 @@ fn show_count(n: u64, mut out: String) {
 fn capacity_sweep_session() -> Result[(), ()] {
     let cm: schedule.SrtpProfile = Aes128CmHmacSha1_80
     let gcm: schedule.SrtpProfile = AeadAes128Gcm
-    for p in[cm, gcm] {
-        for rtcp_first in[false, true] {
+    for p in [cm, gcm] {
+        for rtcp_first in [false, true] {
             if let Error(take text) = std.refuse.sweep(SweepCase(profile: p,
                 rtcp_first: rtcp_first), swept_session, show_count) {
                 fail(take text)

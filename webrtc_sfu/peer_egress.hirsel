@@ -122,8 +122,8 @@ pub fn add_track(mut p: PeerSession, section: u8, first_seq: u16, first_ts: u32)
     }
     let live = live_tracks(p)
     if live >= int.widen(p.limits.down_tracks) {
-        return Error(Capacity(Capacity(requested: live + 1, available: int.widen(
-            p.limits.down_tracks))))
+        return Error(
+            Capacity(Capacity(requested: live + 1, available: int.widen(p.limits.down_tracks))))
     }
     let video = p.sections[si].agreed.media == Video
     let clock = section_clock(p, section)
@@ -316,8 +316,8 @@ fn closes(r: rtp.rewrite.Rewrite, leg: Leg) -> bool {
 fn put_payload(mut buf: Bytes, at: u64, payload: Bytes, from: u64, len: u64, picture: Option[u16],
     tl0: Option[u8]) -> Result[(), PeerError] {
     if list.capacity(buf) - list.len(buf) < len {
-        return Error(Capacity(Capacity(requested: len, available: list.capacity(buf) - list.len(
-            buf))))
+        return Error(
+            Capacity(Capacity(requested: len, available: list.capacity(buf) - list.len(buf))))
     }
     list.append(mut buf, list.slice(payload, from, from + len))
     if picture == None && tl0 == None {
@@ -757,8 +757,8 @@ pub fn live_tracks(p: PeerSession) -> u64 {
 pub fn unpace(mut p: PeerSession, track: u16) {
     list.clear(mut p.unpaced)
     // Both the queue and the reserved output have pacer_packets slots.
-    drop(result.unwrap(rtp.pacer.remove(mut p.pacer, mut p.unpaced, int.widen(track),
-        p.limits.pacer_packets)))
+    drop(result.unwrap(
+        rtp.pacer.remove(mut p.pacer, mut p.unpaced, int.widen(track), p.limits.pacer_packets)))
     for i in 0u64 .. list.len(p.unpaced) {
         let slot = p.unpaced[i].slot
         list.push(mut p.free, slot)

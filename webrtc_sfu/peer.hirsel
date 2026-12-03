@@ -742,8 +742,8 @@ fn draw(mut p: PeerSession) -> u32 {
 fn queue(mut out: Outbox, to: Addr, packet: Bytes, tag: Tag) -> Result[(), PeerError] {
     let at = list.len(out.data)
     if list.capacity(out.data) - at < list.len(packet) {
-        return Error(Capacity(Capacity(requested: list.len(packet), available: list.capacity(
-            out.data) - at)))
+        return Error(Capacity(
+            Capacity(requested: list.len(packet), available: list.capacity(out.data) - at)))
     }
     list.try_reserve(mut out.pkts, 1) ?=> |c| Capacity(c)
     list.try_reserve(mut out.tags, 1) ?=> |c| Capacity(c)
@@ -781,8 +781,8 @@ pub fn connected(p: PeerSession) -> bool {
 pub fn bindings(p: PeerSession) -> List[Binding] {
     let mut out: List[Binding] = list.new()
     for i in p.inbound {
-        list.push(mut out, Binding(ssrc: i.ssrc, section: i.section, encoding: i.encoding,
-            repair: i.repair))
+        list.push(mut out,
+            Binding(ssrc: i.ssrc, section: i.section, encoding: i.encoding, repair: i.repair))
     }
     out
 }

@@ -593,8 +593,8 @@ fn rejoin_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     let g: peer.Gen = Gen(id: id, epoch: epoch)
     drop_pubs(mut a, g, mut out)
     list.push(mut a.fencing, (g, number))
-    list.push(mut a.jobs, Job(change: Revoke(room: a.room, id: id, epoch: epoch), after: Fence(
-        number, g)))
+    list.push(mut a.jobs,
+        Job(change: Revoke(room: a.room, id: id, epoch: epoch), after: Fence(number, g)))
     a.epoch += 1
     a.seats[i].epoch = a.epoch
     a.seats[i].stage = Waiting
@@ -660,8 +660,8 @@ pub fn built[S, M](mut a: Adapter[M], who: peer.Participant, take result: Result
                 list.push(mut a.jobs, Job(change: Admit(who: who, home: gone_home), after: Discard))
             }
             list.push(mut a.fencing, (g, 0))
-            list.push(mut a.jobs, Job(change: Revoke(room: a.room, id: gid, epoch: gepoch),
-                after: Fence(0, g)))
+            list.push(mut a.jobs,
+                Job(change: Revoke(room: a.room, id: gid, epoch: gepoch), after: Fence(0, g)))
         }
         return
     }
@@ -673,8 +673,8 @@ pub fn built[S, M](mut a: Adapter[M], who: peer.Participant, take result: Result
             a.seats[i].stage = Admitting
             let home = a.seats[i].home
             let version = a.seats[i].version
-            list.push(mut a.jobs, Job(change: Admit(who: who, home: home), after: Admitted(g,
-                version, take answer, take recvs)))
+            list.push(mut a.jobs, Job(change: Admit(who: who, home: home),
+                after: Admitted(g, version, take answer, take recvs)))
         },
         Error(e) => {
             a.seats[i].stage = Waiting
@@ -860,8 +860,8 @@ fn answered[S, M](mut a: Adapter[M], mut l: Ledger[S, M], take after: After, tak
                     if a.seats[i].rights.publish {
                         for k in recvs {
                             list.push(mut a.jobs, Job(change: Publish(room: a.room, who: g,
-                                section: k, id: PublicationId(0), shape: None), after: Announced(g,
-                                k)))
+                                section: k, id: PublicationId(0), shape: None),
+                                after: Announced(g, k)))
                         }
                     }
                 },
@@ -885,8 +885,8 @@ fn answered[S, M](mut a: Adapter[M], mut l: Ledger[S, M], take after: After, tak
                     } else {
                         Video
                     }
-                    list.push(mut a.pubs, Pub(id: id, owner: g, peer: p, media: media,
-                        encodings: shape.encodings))
+                    list.push(mut a.pubs,
+                        Pub(id: id, owner: g, peer: p, media: media, encodings: shape.encodings))
                     to_room(a, Published(int.widen(p), id, kind_of(media), shape.encodings),
                         mut out)
                     bridge_subscribe(mut a, id)

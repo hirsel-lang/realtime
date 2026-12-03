@@ -40,7 +40,7 @@ fn ranged_lengths() -> Result[(), ()] {
         kept_steps: 0)
     let mut b = sender_at(Ranged(Bare), 2, 0, base_of(2), wide)
     let mut rb = receiver_for(Ranged(Bare), 2, base_of(2), 0, small)
-    for f in[124u64, 125u64] {
+    for f in [124u64, 125u64] {
         let mut plain: Bytes = list.new()
         list.fill(mut plain, f, 0x55u8)
         let mut sealed = room(f + 64)
@@ -67,7 +67,7 @@ fn ranged_lengths() -> Result[(), ()] {
     let mut sealed = room(128)
     let _ = result.unwrap(sframe.seal_ranged(mut b, ranges.none(), b"", plain, mut sealed))
     let n = list.len(sealed)
-    for tail in[0u64, 1u64, n - 17, 0xffffu64] {
+    for tail in [0u64, 1u64, n - 17, 0xffffu64] {
         let mut bad = copy_of(sealed)
         bad[n - 2] = int.truncate(tail >> 8)
         bad[n - 1] = int.truncate(tail)
@@ -221,22 +221,22 @@ fn codec_ranges() -> Result[(), ()] {
     let sps = unescape_codec(fake_sps_optimal())
     // SPS 14 + PPS 4 + SEI 6 + IDR 7, each after a 4-byte start code. The IDR's ue(v)s are
     // 1 + 7 + 17 = 25 bits, so its header and 4 bytes are clear.
-    let au = annexb(nals4(copy_of(sps), unhex("68ce3c80"), unhex("060502aabb80"), unhex(
-        "65880096c0aabb")))
+    let au = annexb(
+        nals4(copy_of(sps), unhex("68ce3c80"), unhex("060502aabb80"), unhex("65880096c0aabb")))
     match ranges.h264(au, l) {
         Ok(got) => check(same_layout(got, layout4(0, 31, 36, 9)),
             "H.264 ranges differ from the hand count"),
         Error(_) => fail("an H.264 access unit is refused"),
     }
     // VPS, SPS, PPS whole; IDR_W_RADL with 2 flag bits and pps 0 (3 bits); TRAIL_R with 1 flag bit and pps 70 (13 bits).
-    let hevc = annexb(nals5(unhex("40010c01ff"), unhex("42010101"), unhex("4401c172"), unhex(
-        "2601a01122"), unhex("0201811c5566")))
+    let hevc = annexb(nals5(unhex("40010c01ff"), unhex("42010101"), unhex("4401c172"),
+        unhex("2601a01122"), unhex("0201811c5566")))
     match ranges.h265(hevc, l) {
         Ok(got) => check(same_layout(got, layout4(0, 32, 34, 8)),
             "H.265 ranges differ from the hand count"),
         Error(_) => fail("an H.265 access unit is refused"),
     }
-    for mode in[fake_sps_novui(), fake_sps_norestriction(), fake_sps_suboptimal()] {
+    for mode in [fake_sps_novui(), fake_sps_norestriction(), fake_sps_suboptimal()] {
         let frame = annexb(nals1(unescape_codec(mode)))
         match ranges.h264(frame, l) {
             Error(Unstable) => {},
@@ -357,7 +357,7 @@ fn annexb_escaping() -> Result[(), ()] {
     check(wire_of(unhex("4100")) == unhex("410003"), "a body ending in one 00 is not 41 00 03")
     check(wire_of(unhex("410003")) == unhex("41000303"), "a body ending 00 03 is not 41 00 03 03")
     // H.264 §7.4.1.1 codec_escape appends 03 after a final 00 00 (two trailing zeros), not one.
-    for (raw_hex, want_hex) in[("4100", "4100"), ("410000", "41000003"), ("0000", "000003"), (
+    for (raw_hex, want_hex) in [("4100", "4100"), ("410000", "41000003"), ("0000", "000003"), (
         "41000000", "4100000300"), ("4100000000", "41000003000003")] {
         let raw = unhex(raw_hex)
         let mut out: Bytes = list.with_capacity(2 * list.len(raw) + 2)

@@ -24,10 +24,10 @@ fn pooled_accept(mut p: Peer, id: moq.RequestId) {
 
 fn pooled_publish_and_fence(mut p: Peer, tr: codec.TrackName) {
     if let Some(mut bs) = p.pooled {
-        result.unwrap(moq.publish(mut bs, mut p.io, 43, make_obj(clone(tr), 2, 0, 0, Datagram, 10,
-            b"live-datagram")))
-        result.unwrap(moq.publish_at(mut bs, mut p.io, 43, 43, make_obj(clone(tr), 3, 0, 0,
-            Subgroup, 10, b"completed"), true))
+        result.unwrap(moq.publish(mut bs, mut p.io, 43,
+            make_obj(clone(tr), 2, 0, 0, Datagram, 10, b"live-datagram")))
+        result.unwrap(moq.publish_at(mut bs, mut p.io, 43, 43,
+            make_obj(clone(tr), 3, 0, 0, Subgroup, 10, b"completed"), true))
     }
     if let Some(mut a_session) = p.sess {
         if moq.fence_track_counts(mut a_session, mut p.io, tr, moq.RESET_CANCELLED) != (1u64,
@@ -87,8 +87,8 @@ fn rig_add_wt_publisher(mut rig: RelayRig, scope: moq.Scope, index: u64, now: u6
     } else {
         rig.peers[index].sess = Some(take remote)
     }
-    peer_wt_answer(mut rig.peers[index], server, Accept(protocol: Some(moq.ALPN),
-        headers: list.new()))
+    peer_wt_answer(mut rig.peers[index], server,
+        Accept(protocol: Some(moq.ALPN), headers: list.new()))
     rig_settle(mut rig, now + 2, true)
     let mut normalized: List[moq.AddressedEvent] = list.new()
     let mut events: List[moq.Event] = list.new()

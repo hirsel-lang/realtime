@@ -61,8 +61,8 @@ fn sender_report(mut r: router.Router, now: u64, mut p: Client, ssrc: u32, ntp: 
     mut out: peer.Outbox) {
     let mut b: Bytes = list.with_capacity(1500)
     let empty: List[rtp.rtcp.Block] = list.new()
-    let _ = result.unwrap(rtp.rtcp.write_sr(mut b, rtp.rtcp.SenderInfo(ssrc: ssrc, ntp: ntp,
-        rtp: at, packets: 1, octets: 1), view empty))
+    let _ = result.unwrap(rtp.rtcp.write_sr(mut b,
+        rtp.rtcp.SenderInfo(ssrc: ssrc, ntp: ntp, rtp: at, packets: 1, octets: 1), view empty))
     let _ = result.unwrap(rtp.rtcp.write_cname(mut b, ssrc, b"browser"))
     feed(mut r, now, p.who, p.at, sealed_rtcp(mut p.cs, take b), mut out)
 }
@@ -226,8 +226,8 @@ fn rebind_run(cross: bool, seed: u64) {
             "A's numbering and timing carry over unchanged")
         peer.clear_outbox(mut out)
         if k == 1 {
-            result.unwrap(router.set_target(mut r, room, s.who, pa, Layer(encoding: 0, spatial: 0,
-                temporal: 2), 11 * MS, mut out))
+            result.unwrap(router.set_target(mut r, room, s.who, pa,
+                Layer(encoding: 0, spatial: 0, temporal: 2), 11 * MS, mut out))
         }
     }
     // Off: two frames go nowhere and use no outgoing number.
@@ -235,8 +235,8 @@ fn rebind_run(cross: bool, seed: u64) {
     send(mut r, 14 * MS, mut pubs[0], RA, b"a", 1004, TA + 12000, true, vp8_key(), mut out)
     send(mut r, 15 * MS, mut pubs[0], RA, b"a", 1005, TA + 15000, true, vp8_key(), mut out)
     nothing(mut s, out, "a leg at Off sent a frame")
-    result.unwrap(router.set_target(mut r, room, s.who, pa, Layer(encoding: 0, spatial: 0,
-        temporal: 1), 15 * MS, mut out))
+    result.unwrap(router.set_target(mut r, room, s.who, pa,
+        Layer(encoding: 0, spatial: 0, temporal: 1), 15 * MS, mut out))
     peer.clear_outbox(mut out)
     // Layer(1) from Off at 16 ms takes the arrival rule (Off forgets every SR): the last
     // output t + 9000 at 13 ms plus 3 ms at 90 kHz.

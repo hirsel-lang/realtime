@@ -139,8 +139,8 @@ pub fn open_ranged(mut r: Receiver, metadata: Bytes, frame: Bytes, mut out: Byte
     if is_rfc(r.framing) {
         return Error(Discarded(Malformed))
     }
-    if list.len(frame) > ranges.wire_bound(r.framing, r.limits.frame_bytes + ranges.trailer_bound(
-        r.limits)) {
+    if list.len(frame) > ranges.wire_bound(r.framing,
+        r.limits.frame_bytes + ranges.trailer_bound(r.limits)) {
         return Error(Discarded(Malformed))
     }
     if is_annexb(r.framing) {

@@ -141,8 +141,8 @@ fn send_setup[D](mut s: Session, mut io: LinkIo[D], mut out: List[Event]) {
             return
         },
     }
-    tx_priority(s.link, mut io, id, quic.Priority(urgency: URGENCY_CONTROL, then_high: 0, order: 0,
-        then: 0))
+    tx_priority(s.link, mut io, id,
+        quic.Priority(urgency: URGENCY_CONTROL, then_high: 0, order: 0, then: 0))
     s.local_control = Some(id)
     let mut opts: List[codec.KeyValue] = list.new()
     let in_setup = s.address_mode == InSetup
@@ -163,8 +163,8 @@ fn send_setup[D](mut s: Session, mut io: LinkIo[D], mut out: List[Event]) {
         list.push(mut opts, Data(kind: OPT_AUTHORITY, value: clone(s.setup_authority)))
     }
     if s.limits.filter_ranges > 0 {
-        list.push(mut opts, Number(kind: OPT_MAX_FILTER_RANGES, value: int.widen(
-            s.limits.filter_ranges)))
+        list.push(mut opts,
+            Number(kind: OPT_MAX_FILTER_RANGES, value: int.widen(s.limits.filter_ranges)))
     }
     list.push(mut opts, Data(kind: OPT_MOQT_IMPLEMENTATION, value: b"hirsel-moq/23"))
     list.push(mut opts, Number(kind: OPT_MAX_REQUEST_UPDATES, value: DEFAULT_MAX_REQUEST_UPDATES))
@@ -305,12 +305,12 @@ fn on_live_event[D](mut s: Session, mut io: LinkIo[D], ev: LinkEvent, mut out: L
 fn on_stream_opened[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, bidi: bool,
     mut out: List[Event]) {
     if bidi {
-        list.push(mut s.peer_bidi_heads, UniHead(stream: stream, buf: list.with_capacity(128),
-            fin: false))
+        list.push(mut s.peer_bidi_heads,
+            UniHead(stream: stream, buf: list.with_capacity(128), fin: false))
         bidi_head_readable(mut s, mut io, list.len(s.peer_bidi_heads) - 1, mut out)
     } else {
-        list.push(mut s.uni_heads, UniHead(stream: stream, buf: list.with_capacity(128),
-            fin: false))
+        list.push(mut s.uni_heads,
+            UniHead(stream: stream, buf: list.with_capacity(128), fin: false))
         uni_head_readable(mut s, mut io, list.len(s.uni_heads) - 1, mut out)
     }
 }

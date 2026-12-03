@@ -131,8 +131,8 @@ fn to_relay(mut rl: turn.Relay, mut l: Leg, now: turn.Now, rnd: Random, raw: Byt
             Reply(_, n) => {
                 let _ = to_browser(mut l, now, rnd, list.slice(out, 0, n))
             },
-            ToPeer(relayed, to, r) => list.push(mut sent, (relayed, to, copy_of(list.slice(packet,
-                r.lo, r.hi)))),
+            ToPeer(relayed, to, r) => list.push(mut sent,
+                (relayed, to, copy_of(list.slice(packet, r.lo, r.hi)))),
             _ => (),
         }
     }
@@ -163,13 +163,14 @@ fn relayed_of(l: Leg) -> Addr {
 @test
 fn relay_plan_binds_the_seventeenth_allocation(network: Net) -> Result[(), turn.TurnError] waits {
     let sockets_plan = option.unwrap(signal.relay_socket_plan(17, 1500, 2500))
-    let (take sockets, take addresses) = signal.bind_relay_pool(network, signal.Endpoint(
-        bind: LOOPBACK, advertise: Some(RELAY_LISTEN.ip)), sockets_plan) ?=> |_| Config
+    let (take sockets, take addresses) = signal.bind_relay_pool(network,
+        signal.Endpoint(bind: LOOPBACK, advertise: Some(RELAY_LISTEN.ip)),
+        sockets_plan) ?=> |_| Config
     let terms = signal.relay_config(plan())?
     let rnd = provide.random(6017)
     let mut rl = turn.relay(take terms, rnd, master("kdf"), master("mac"), clone(addresses))?
     let mut allocated: List[Addr] = list.with_capacity(17)
-    let inc: Inline[u8, 16] =[0u8; 16]
+    let inc: Inline[u8, 16] = [0u8; 16]
     let now = tnow(1000)
     for i in 1u64 .. 18u64 {
         let subject = signal.admission_subject(inc, i)
@@ -214,8 +215,8 @@ fn browser_send(mut rl: turn.Relay, mut l: Leg, now: turn.Now, rnd: Random, peer
     list.fill(mut slot, turn.HEADROOM, 0)
     list.append(mut slot, payload)
     list.fill(mut slot, turn.HEADROOM + n + 3, 0)
-    let range = result.unwrap(turn.send_to(mut l.cl, peer_at, mut slot, turn.HEADROOM,
-        turn.HEADROOM + n))
+    let range = result.unwrap(
+        turn.send_to(mut l.cl, peer_at, mut slot, turn.HEADROOM, turn.HEADROOM + n))
     to_relay(mut rl, mut l, now, rnd, list.slice(slot, range.lo, range.hi))
 }
 
@@ -227,8 +228,8 @@ fn peer_send(mut rl: turn.Relay, mut l: Leg, now: turn.Now, rnd: Random, relayed
     list.fill(mut slot, turn.HEADROOM, 0)
     list.append(mut slot, payload)
     list.fill(mut slot, turn.HEADROOM + n + 3, 0)
-    match result.unwrap(turn.from_peer(mut rl, now, relayed, peer_at, mut slot, turn.HEADROOM,
-        turn.HEADROOM + n)) {
+    match result.unwrap(
+        turn.from_peer(mut rl, now, relayed, peer_at, mut slot, turn.HEADROOM, turn.HEADROOM + n)) {
         ToClient(_, r) => to_browser(mut l, now, rnd, list.slice(slot, r.lo, r.hi)),
         _ => list.new(),
     }
@@ -243,8 +244,8 @@ fn sfu_out(mut rl: turn.Relay, mut l: Leg, now: turn.Now, rnd: Random, relayed: 
         if to != relayed {
             fail("the SFU answered other than the relayed address")
         }
-        for (from, payload) in peer_send(mut rl, mut l, now, rnd, relayed, SFU_MEDIA, list.slice(
-            out.data, at, at + len)) {
+        for (from, payload) in peer_send(mut rl, mut l, now, rnd, relayed, SFU_MEDIA,
+            list.slice(out.data, at, at + len)) {
             list.push(mut got, (from, copy_of(payload)))
         }
     }
@@ -280,7 +281,7 @@ fn relay_only_session() -> Result[(), turn.TurnError] {
 
 fn relay_only_over(stream: bool, seed: u64) {
     let rnd = provide.random(seed)
-    let mut inc: Inline[u8, 16] =[0u8; 16]
+    let mut inc: Inline[u8, 16] = [0u8; 16]
     inc[0] = 0xa5
     inc[15] = 0x01
     let subject = signal.admission_subject(inc, 3)
@@ -288,8 +289,8 @@ fn relay_only_over(stream: bool, seed: u64) {
         fail("the subject is not hex(incarnation) - peer")
     }
     // Signaling holds the master with mac, the relay place the same master with kdf.
-    let creds = result.unwrap(signal.mint_session(master("mac"), provide.random(seed + 10), subject,
-        MINT_UNIX, plan()))
+    let creds = result.unwrap(
+        signal.mint_session(master("mac"), provide.random(seed + 10), subject, MINT_UNIX, plan()))
     let c = result.unwrap(signal.relay_config(plan()))
     let mut pool: List[Addr] = list.new()
     list.push(mut pool, RELAY_POOL_1)
@@ -381,10 +382,11 @@ fn relay_only_over(stream: bool, seed: u64) {
     }
     let profile = option.unwrap(dtls.srtp_profile(dc))
     let keys = result.unwrap(dtls.take_srtp(mut dc))
-    let mut cs = result.unwrap(srtp.session(take keys, profile, srtp.Limits(send_streams: 8,
-        receive_streams: 8, ended_streams: 8)))
-    let mut m = at_sfu(browser_send(mut rl, mut l, now, rnd, SFU_MEDIA, media(mut cs, MEDIA_SSRC, 1,
-        b"a", 96)), relayed, "media did not reach the SFU")
+    let mut cs = result.unwrap(srtp.session(take keys, profile,
+        srtp.Limits(send_streams: 8, receive_streams: 8, ended_streams: 8)))
+    let mut m = at_sfu(
+        browser_send(mut rl, mut l, now, rnd, SFU_MEDIA, media(mut cs, MEDIA_SSRC, 1, b"a", 96)),
+        relayed, "media did not reach the SFU")
     let Ok(Media(_)) = peer.receive(mut p, MS, relayed, mut m, mut out) else {
         fail("the relayed media was not taken")
     }
@@ -473,12 +475,12 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
                 } else {
                     Addr(ip: listen.ip, port: int.narrow(50000u64 + binds))
                 }
-                result.unwrap(provide.reply(mut served, take request, provide.net_reply(UdpSockets(
-                    first: 1 + binds, count: 1, addr))))
+                result.unwrap(provide.reply(mut served, take request,
+                    provide.net_reply(UdpSockets(first: 1 + binds, count: 1, addr))))
                 binds += 1
             },
-            Listen(addr: address, backlog: _) => result.unwrap(provide.reply(mut served,
-                take request, provide.net_reply(Listener(100, address)))),
+            Listen(addr: address, backlog: _) => result.unwrap(
+                provide.reply(mut served, take request, provide.net_reply(Listener(100, address)))),
             UdpRecv(socket: 1, ..) => list.push(mut pending, take request),
             Accept(listener: 100) => list.push(mut pending, take request),
             _ => fail("idle relay touched an allocation socket"),
@@ -525,13 +527,13 @@ fn relay_net_drain(mut net: RelayNet) waits {
                     _ => fail("the virtual relay bound an extra socket"),
                 }
                 net.binds += 1
-                result.unwrap(provide.reply(mut net.port, take op, provide.net_reply(UdpSockets(
-                    first: net.binds, count: 1, addr))))
+                result.unwrap(provide.reply(mut net.port, take op,
+                    provide.net_reply(UdpSockets(first: net.binds, count: 1, addr))))
                 continue
             },
             Listen(addr: addr, backlog: _) => {
-                result.unwrap(provide.reply(mut net.port, take op, provide.net_reply(Listener(4,
-                    addr))))
+                result.unwrap(
+                    provide.reply(mut net.port, take op, provide.net_reply(Listener(4, addr))))
                 continue
             },
             Accept(listener: listener) => listener,

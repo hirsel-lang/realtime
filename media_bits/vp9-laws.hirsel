@@ -21,8 +21,8 @@ fn vp9_descriptor_wire() -> Result[(), ()] {
     let structure = option.unwrap(key.scalability)
     if !key.first || !key.last || key.predicted || key.payload_start != 11 || structure.layers !=
         1 || option.unwrap(structure.resolutions_start) != 4 || structure.picture_group_count !=
-        1 || !result.unwrap(vp9.is_keyframe(list.slice(captured, key.payload_start, list.len(
-        captured)))) {
+        1 || !result.unwrap(
+        vp9.is_keyframe(list.slice(captured, key.payload_start, list.len(captured)))) {
         fail("captured keyframe descriptor")
     }
     result.unwrap(vp9.rewrite_picture_id(mut captured, 257))

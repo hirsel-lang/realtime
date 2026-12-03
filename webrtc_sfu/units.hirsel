@@ -199,8 +199,8 @@ pub fn fixed_bytes(index: u16, units: u16, plane: Plane, q: MediaQueues, pool: r
         return 0xffffffffffffffff
     }
     let boxes = virtual_inbox_bytes(index, units, plane, q)
-    let packet_bytes = int.saturating_add(priced(bytes[UdpTx], q.egress_packets), priced(
-        bytes[peer.Tag], q.egress_packets))
+    let packet_bytes = int.saturating_add(priced(bytes[UdpTx], q.egress_packets),
+        priced(bytes[peer.Tag], q.egress_packets))
     let out = int.saturating_add(priced(1, q.egress_bytes), packet_bytes)
     let width: u64 = int.widen(q.datagram_bytes)
     let buffers = priced(1, RECEIVE_BATCH * width) + priced(bytes[UdpPacket], RECEIVE_BATCH) +
@@ -302,8 +302,8 @@ pub fn unit_with(r: Random, clock: Clock, index: u16, doors: List[Doors], take c
     list.try_reserve(mut slot, width) ?=> |c| Capacity(c)
     let mut all: List[Doors] = list.new()
     for d in doors {
-        list.push(mut all, Doors(control: conn.client(d.control), media: conn.client(d.media),
-            addr: d.addr))
+        list.push(mut all,
+            Doors(control: conn.client(d.control), media: conn.client(d.media), addr: d.addr))
     }
     Ok(Unit(r: router.on_unit(r, clock, index), index: index, allocations: None, virtual_mask: 0,
         virtual: None, cascade: None, bridge_replies: list.new(), doors: take all,
@@ -563,8 +563,8 @@ pub fn finished(mut u: Unit, room: peer.RoomId) -> Option[Result[router.Answer,
     let Done(change: take change, answer: take a) = list.remove(mut u.calls[i].answers, 0)
     if let Ok(_) = a {
         if let Revoke(room: _, id: id, epoch: epoch) = change {
-            list.push(mut u.events, Fenced(peer.Participant(gen: Gen(id: id, epoch: epoch),
-                room: room)))
+            list.push(mut u.events,
+                Fenced(peer.Participant(gen: Gen(id: id, epoch: epoch), room: room)))
         }
     }
     // A room no longer open with nothing pending, in flight or unanswered keeps no
@@ -588,8 +588,8 @@ fn order(mut u: Unit, i: u64, to: u16) {
     let bit: u64 = 1 << k
     let room = u.calls[i].room
     let seq = u.calls[i].seq
-    match conn.try_send(u.doors[k].control, ControlMessage(step: Order(room: room, seq: seq,
-        change: take c), opus_fmtp: clone(u.calls[i].fmtp))) {
+    match conn.try_send(u.doors[k].control, ControlMessage(
+        step: Order(room: room, seq: seq, change: take c), opus_fmtp: clone(u.calls[i].fmtp))) {
         Ok(()) => {
             u.calls[i].unposted = u.calls[i].unposted & ~bit
             u.rung = u.rung | bit
@@ -757,8 +757,8 @@ pub fn take_control(mut u: Unit, now: u64) {
                 answer: take a), opus_fmtp: _)) => {
                 if u.index == 0 && u.virtual == virtual_unit(from) && u.virtual != None &&
                     router.room_open(u.r, room) {
-                    list.push(mut u.bridge_replies, BridgeReply(room: room, serial: serial,
-                        answer: take a))
+                    list.push(mut u.bridge_replies,
+                        BridgeReply(room: room, serial: serial, answer: take a))
                 }
             },
             Ok(ControlMessage(step: CascadePropose(change: take change), opus_fmtp: _)) => {
@@ -799,8 +799,8 @@ fn applied_opus_fmtp(u: Unit, c: router.Change, answer: Result[router.Answer,
 fn ack(mut u: Unit, room: peer.RoomId, seq: u64, take a: Result[router.Answer, router.RouterError],
     take fmtp: Option[Shared[Bytes]]) {
     let index = u.index
-    list.push(mut u.acks, ControlMessage(step: Ack(room: room, seq: seq, unit: index,
-        answer: take a), opus_fmtp: take fmtp))
+    list.push(mut u.acks, ControlMessage(
+        step: Ack(room: room, seq: seq, unit: index, answer: take a), opus_fmtp: take fmtp))
     retry_acks(mut u)
 }
 
@@ -968,12 +968,12 @@ fn deal(mut u: Unit) {
     // The control unit's RTC-6 notices become events.
     for take n in router.take_notices(mut u.r) {
         match take n {
-            Layers(room: room, publication: p, mask: mask) => list.push(mut u.events, Layers(
-                room: room, publication: p, mask: mask)),
-            Speakers(room: room, top: top, count: count) => list.push(mut u.events, Speakers(
-                room: room, top: top, count: count)),
-            Offer(who: who, version: version, text: take text) => list.push(mut u.events, Offer(
-                who: who, version: version, text: take text)),
+            Layers(room: room, publication: p, mask: mask) => list.push(mut u.events,
+                Layers(room: room, publication: p, mask: mask)),
+            Speakers(room: room, top: top, count: count) => list.push(mut u.events,
+                Speakers(room: room, top: top, count: count)),
+            Offer(who: who, version: version, text: take text) => list.push(mut u.events,
+                Offer(who: who, version: version, text: take text)),
             Shut(who: who) => list.push(mut u.events, Shut(who: who)),
             // A worker's fault goes to the control unit with its acknowledgements,
             // which are retried, never dropped, when its inbox is full.
@@ -982,8 +982,8 @@ fn deal(mut u: Unit) {
                     list.push(mut u.events, Fault(room: room, error: take e))
                 } else {
                     let index = u.index
-                    list.push(mut u.acks, ControlMessage(step: Fault(room: room, unit: index,
-                        error: take e), opus_fmtp: None))
+                    list.push(mut u.acks, ControlMessage(
+                        step: Fault(room: room, unit: index, error: take e), opus_fmtp: None))
                     retry_acks(mut u)
                 }
             },
@@ -1045,8 +1045,8 @@ fn advance(mut u: Unit, k: u64, sent: bool) {
     if sent && u.tapping {
         for i in 0u64 .. k {
             let UdpTx(to, at, len, ecn: _, ..) = u.out.pkts[i]
-            list.push(mut u.tap, Sent(to: to, tag: u.out.tags[i], data: copy_out(u.out.data, at,
-                len)))
+            list.push(mut u.tap,
+                Sent(to: to, tag: u.out.tags[i], data: copy_out(u.out.data, at, len)))
         }
     }
     let n = list.len(u.out.pkts)

@@ -67,9 +67,9 @@ pub fn cascade_room_cost(limits: router.RoomLimits, link_limits: LinkLimits) -> 
     let histories_list = seq_cost(bytes[rtp.history.History[quic.PayloadSlice]], layers)
     let histories_data = int.saturating_mul(layers, one_history)
     let asked_rings = int.saturating_mul(layers, seq_cost(bytes[u16], ASKED_RING_CAP))
-    let adapter_meta = int.saturating_add(int.saturating_add(seq_cost(bytes[RoomBinding], 4),
-        seq_cost(bytes[EdgeAttachment], 4)), int.saturating_add(seq_cost(bytes[LeaseLedgerEntry],
-        4), seq_cost(bytes[RoomLease], 4)))
+    let adapter_meta = int.saturating_add(
+        int.saturating_add(seq_cost(bytes[RoomBinding], 4), seq_cost(bytes[EdgeAttachment], 4)),
+        int.saturating_add(seq_cost(bytes[LeaseLedgerEntry], 4), seq_cost(bytes[RoomLease], 4)))
     let adapter_tables = int.saturating_add(int.saturating_add(seq_cost(bytes[LayerHistory],
         layers), seq_cost(bytes[RemoteLink], layers)), int.saturating_add(int.saturating_add(
         seq_cost(bytes[OutboundLayer], layers), seq_cost(bytes[WantedEntry], layers)),

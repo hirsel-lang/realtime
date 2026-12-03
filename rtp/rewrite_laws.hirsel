@@ -88,11 +88,11 @@ fn rewrite_pad() -> Result[(), ()] {
         "301 ends the frame")
     pads_as(rewrite.pad(mut r), Some((4002, 0)), "the first padding after the frame")
     pads_as(rewrite.pad(mut r), Some((4003, 0)), "the second padding")
-    expect(rewrite.on_packet(mut r, 1, 302, 53000, 20 * MS, false, ends(true, false)), Forward(4004,
-        3000), "302 after two paddings")
+    expect(rewrite.on_packet(mut r, 1, 302, 53000, 20 * MS, false, ends(true, false)),
+        Forward(4004, 3000), "302 after two paddings")
     pads_as(rewrite.pad(mut r), Some((4005, 3000)), "padding after 302")
-    expect(rewrite.on_packet(mut r, 1, 304, 59000, 60 * MS, false, ends(true, false)), Forward(4007,
-        9000), "304 after a lost 303")
+    expect(rewrite.on_packet(mut r, 1, 304, 59000, 60 * MS, false, ends(true, false)),
+        Forward(4007, 9000), "304 after a lost 303")
     Ok(())
 }
 
@@ -127,8 +127,8 @@ fn simulcast(with_sr: bool) {
     }
     expect(rewrite.on_packet(mut r, 2, 31000, 4997900, 3 * MS, false, starts(EVERY)), Drop,
         "B before its keyframe")
-    expect(rewrite.on_packet(mut r, 1, 7001, 90000, 4 * MS, false, inside(EVERY)), Forward(501,
-        9000), "A's second fragment")
+    expect(rewrite.on_packet(mut r, 1, 7001, 90000, 4 * MS, false, inside(EVERY)),
+        Forward(501, 9000), "A's second fragment")
     expect(rewrite.on_packet(mut r, 2, 31001, 4997900, 5 * MS, false, inside(EVERY)), Drop,
         "B before its keyframe")
     let t0 = 10 * MS
@@ -140,8 +140,8 @@ fn simulcast(with_sr: bool) {
     } else {
         t0 + 10 * MS
     }
-    expect(rewrite.on_packet(mut r, 2, 31002, 5000900, switch_at, false, key_unit()), Forward(503,
-        9900), "B's keyframe")
+    expect(rewrite.on_packet(mut r, 2, 31002, 5000900, switch_at, false, key_unit()),
+        Forward(503, 9900), "B's keyframe")
     if rewrite.switch_index(r) != Some(503) || rewrite.pending(r) != None {
         fail("the switch record")
     }
@@ -150,11 +150,11 @@ fn simulcast(with_sr: bool) {
     expect(rewrite.on_packet(mut r, 2, 31003, 5000900, switch_at + MS, false, inside(EVERY)),
         Forward(504, 9900), "B's keyframe, second packet")
     let tb = switch_at + 33 * MS
-    expect(rewrite.on_packet(mut r, 2, 31004, 5003900, tb, false, starts(EVERY)), Forward(505,
-        12900), "B's next frame")
+    expect(rewrite.on_packet(mut r, 2, 31004, 5003900, tb, false, starts(EVERY)),
+        Forward(505, 12900), "B's next frame")
     result.unwrap(rewrite.target(mut r, Layer(source: 3, target: 0)))
-    expect(rewrite.on_packet(mut r, 3, 9000, 4294967000, tb + 20 * MS, false, key_unit()), Forward(
-        506, 14700), "C's keyframe")
+    expect(rewrite.on_packet(mut r, 3, 9000, 4294967000, tb + 20 * MS, false, key_unit()),
+        Forward(506, 14700), "C's keyframe")
     expect(rewrite.on_packet(mut r, 3, 9001, 4294967592, tb + 27 * MS, false, starts(EVERY)),
         Forward(507, 15292), "C across the wrap")
     if rewrite.sr_timestamp(mut r, tb + 32 * MS) != Some(15742) {
@@ -186,8 +186,8 @@ fn svc_masks() -> Result[(), ()] {
     result.unwrap(rewrite.target(mut r, Layer(source: 1, target: 0)))
     expect(rewrite.on_packet(mut r, 1, 10, 0, 0, false, unit(true, false, EVERY, 1, 0)), Wait,
         "no keyframe from Off")
-    expect(rewrite.on_packet(mut r, 1, 11, 1, 0, false, unit(true, true, EVERY, 1, 0)), Forward(0,
-        0), "the first eligible packet from Off")
+    expect(rewrite.on_packet(mut r, 1, 11, 1, 0, false, unit(true, true, EVERY, 1, 0)),
+        Forward(0, 0), "the first eligible packet from Off")
     result.unwrap(rewrite.target(mut r, Layer(source: 1, target: 2)))
     if rewrite.pending(r) != None {
         fail("a target within the source needs no keyframe")
@@ -316,8 +316,8 @@ fn close_leaves_nothing() -> Result[(), ()] {
     let Missing = history.get(mut h1, 1000, 20 * MS, 0) else {
         fail("a cleared history")
     }
-    expect(rewrite.on_packet(mut r2, 2, 21, 3000, 20 * MS, false, starts(EVERY)), Forward(5001,
-        3000), "stream 2 after the close")
+    expect(rewrite.on_packet(mut r2, 2, 21, 3000, 20 * MS, false, starts(EVERY)),
+        Forward(5001, 3000), "stream 2 after the close")
     let Found(5000) = history.get(mut h2, 5000, 20 * MS, 0) else {
         fail("stream 2 after the close")
     }

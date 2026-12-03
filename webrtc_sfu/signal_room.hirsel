@@ -33,8 +33,8 @@ fn lose[M](mut a: Adapter[M]) {
             _ => true,
         }
     })
-    list.insert(mut a.jobs, 0, Job(change: Suspend(room: a.room, cause: Signaling, on: true),
-        after: Quiet))
+    list.insert(mut a.jobs, 0,
+        Job(change: Suspend(room: a.room, cause: Signaling, on: true), after: Quiet))
 }
 
 // The scratch roster is complete at the `PartEnd` of a Part with `snapshot` set: compare
@@ -62,8 +62,8 @@ fn settle[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
     for take (p, take caller) in present {
         admit_new(mut a, p, take caller, mut out)
     }
-    list.push(mut a.jobs, Job(change: Suspend(room: a.room, cause: Signaling, on: false),
-        after: Quiet))
+    list.push(mut a.jobs,
+        Job(change: Suspend(room: a.room, cause: Signaling, on: false), after: Quiet))
 }
 
 /// Take one entry of the room (RTC-8), in the order the room client appended them.

@@ -22,8 +22,8 @@ fn formats_heap(formats: List[Format]) -> u64 {
 fn rids_heap(rids: List[Rid]) -> u64 {
     let mut sum = held(bytes[Rid], list.len(rids))
     for r in rids {
-        sum += held(1, list.len(r.pts)) + held(1, list.len(r.depend)) + held(bytes[Id], list.len(
-            r.unresolved)) + text_heap(r.restrictions)
+        sum += held(1, list.len(r.pts)) + held(1, list.len(r.depend)) + held(bytes[Id],
+            list.len(r.unresolved)) + text_heap(r.restrictions)
     }
     sum
 }
@@ -40,8 +40,8 @@ fn section_heap(s: Section) -> u64 {
     text_heap(s.protocol) + text_heap(s.fallback) + text_heap(s.connection) + formats_heap(
         s.formats) + held(bytes[Extmap], list.len(s.extmaps)) + rids_heap(s.rids) + streams_heap(
         s.simulcast.send) + streams_heap(s.simulcast.recv) + held(bytes[u32], list.len(s.ssrcs)) +
-        held(bytes[(u32, u32)], list.len(s.rtx_pairs)) + held(bytes[(u32, u32)], list.len(
-        s.fec_pairs)) + text_heap(s.msid)
+        held(bytes[(u32, u32)], list.len(s.rtx_pairs)) + held(bytes[(u32, u32)],
+        list.len(s.fec_pairs)) + text_heap(s.msid)
 }
 
 /// The heap bytes a copy of one agreed section charges beyond its value.

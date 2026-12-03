@@ -20,8 +20,9 @@ fn check_aggregation() {
     let key = option.unwrap(result.unwrap(av1.rtp_next(packet, mut at, 1)))
     let key_header = result.unwrap(av1.parse_obu(list.slice(packet, key.start, key.end), 0))
     if key.start != 13 || key.end != 17 || !key.continues_next || key.continues_previous ||
-        key_header.kind != 6 || reduced || !result.unwrap(av1.is_keyframe(list.slice(packet,
-        key.start + key_header.payload_start, key.end), reduced)) {
+        key_header.kind != 6 || reduced || !result.unwrap(
+        av1.is_keyframe(list.slice(packet, key.start + key_header.payload_start, key.end),
+        reduced)) {
         fail("captured keyframe classification")
     }
     let resume = result.unwrap(av1.parse_rtp(b"\x90\xfe\xc6\x2c"))
@@ -71,9 +72,9 @@ fn check_dependency() {
         frame.spatial != 2 || frame.temporal != 0 || frame.active_targets != 3 ||
         resolution.width != 65536 || resolution.height != 65536 || option.unwrap(
         dependency.protecting_chain(view structure, 1)) != 1 || option.unwrap(
-        dependency.chain_difference(frame, 0)) != 5 || option.unwrap(dependency.chain_difference(
-        frame, 1)) != 5 || option.unwrap(result.unwrap(dependency.next_reference(wire,
-        view structure, mut refs))) != 4 {
+        dependency.chain_difference(frame, 0)) != 5 || option.unwrap(
+        dependency.chain_difference(frame, 1)) != 5 || option.unwrap(
+        result.unwrap(dependency.next_reference(wire, view structure, mut refs))) != 4 {
         fail("dependency template layers, references, chains or resolutions")
     }
     if let Some(_) = result.unwrap(dependency.next_reference(wire, view structure, mut refs)) {
@@ -104,17 +105,17 @@ fn check_dependency() {
     if let Some(Required) = dependency.decode_target(changed, 1) {} else {
         fail("custom target one indication")
     }
-    let expected: Inline[u64, 6] =[1, 16, 17, 256, 257, 4096]
+    let expected: Inline[u64, 6] = [1, 16, 17, 256, 257, 4096]
     let mut differences = changed.references
     for diff in expected {
-        let found = result.unwrap(dependency.next_reference(custom, view structure,
-            mut differences))
+        let found = result.unwrap(
+            dependency.next_reference(custom, view structure, mut differences))
         if option.unwrap(found) != diff {
             fail("custom frame differences")
         }
     }
-    if let Some(_) = result.unwrap(dependency.next_reference(custom, view structure,
-        mut differences)) {
+    if let Some(_) = result.unwrap(
+        dependency.next_reference(custom, view structure, mut differences)) {
         fail("extra custom frame difference")
     }
     let implicit = result.unwrap(dependency.parse(b"\xc0\x00\x12", mut structure))
@@ -184,8 +185,8 @@ fn check_l3t3() {
         let spatial: u8 = int.narrow(target / 3)
         let temporal: u8 = int.narrow(target % 3)
         let (s, t) = option.unwrap(dependency.target_layers(view structure, target))
-        if s != spatial || t != temporal || option.unwrap(dependency.protecting_chain(
-            view structure, target)) != spatial {
+        if s != spatial || t != temporal || option.unwrap(
+            dependency.protecting_chain(view structure, target)) != spatial {
             fail("captured L3T3 decode target layers or chains")
         }
     }
@@ -198,8 +199,8 @@ fn check_l3t3() {
     let mut refs = s1.references
     if !s1.first || s1.last || s1.number != 371 || s1.spatial != 1 || s1.temporal != 0 ||
         s1.active_targets != 63 || indications(s1) != letters(b"---SSSSSS") || option.unwrap(
-        dependency.chain_difference(s1, 1)) != 1 || option.unwrap(result.unwrap(
-        dependency.next_reference(upper, view structure, mut refs))) != 1 {
+        dependency.chain_difference(s1, 1)) != 1 || option.unwrap(
+        result.unwrap(dependency.next_reference(upper, view structure, mut refs))) != 1 {
         fail("captured S1T0 descriptor")
     }
     if let Some(_) = result.unwrap(dependency.next_reference(upper, view structure, mut refs)) {
@@ -213,10 +214,10 @@ fn check_l3t3() {
     let both = b"\x88\x01\x76\x40\xfc"
     let s1t2 = result.unwrap(dependency.parse(both, mut structure))
     let mut two = s1t2.references
-    let first = option.unwrap(result.unwrap(dependency.next_reference(both, view structure,
-        mut two)))
-    let second = option.unwrap(result.unwrap(dependency.next_reference(both, view structure,
-        mut two)))
+    let first = option.unwrap(
+        result.unwrap(dependency.next_reference(both, view structure, mut two)))
+    let second = option.unwrap(
+        result.unwrap(dependency.next_reference(both, view structure, mut two)))
     if s1t2.number != 374 || s1t2.spatial != 1 || s1t2.temporal != 2 || indications(s1t2) !=
         letters(b"-----D--R") || first != 3 || second != 1 {
         fail("captured S1T2 descriptor")

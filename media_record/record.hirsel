@@ -103,9 +103,9 @@ pub fn recorder(clock: Clock, config: Config, take observer: webrtc_sfu.router.O
     Recorder {
     let empty: Bytes = list.new()
     let mut rec = Recorder(clock: clock, r: take observer, config: config, tracks: list.new(),
-        posts: list.new(), output: list.new(), next_file: 1, origin: None, counts: Counts(stale: 0,
-        unwanted: 0, dropped: 0, early: 0, overflow: 0, keys: 0), events: list.new(),
-        buffer: list.new(), empty: shared.new(take empty))
+        posts: list.new(), output: list.new(), next_file: 1, origin: None,
+        counts: Counts(stale: 0, unwanted: 0, dropped: 0, early: 0, overflow: 0, keys: 0),
+        events: list.new(), buffer: list.new(), empty: shared.new(take empty))
     let rooms = webrtc_sfu.router.observer_rooms(rec.r)
     for room in rooms {
         settle(mut rec, room)
@@ -329,14 +329,14 @@ fn want(mut rec: Recorder, i: u64) {
     rec.tracks[i].mask = mask
     let t = rec.tracks[i].seat
     let unit = webrtc_sfu.router.observer_unit(rec.r)
-    post_bare(mut rec, t.home, Wanted(room: t.room, publication: t.publication, src: t.owner,
-        unit: unit, mask: mask))
+    post_bare(mut rec, t.home,
+        Wanted(room: t.room, publication: t.publication, src: t.owner, unit: unit, mask: mask))
 }
 
 fn post_bare(mut rec: Recorder, to: u16, take carry: webrtc_sfu.router.Carry) {
     let packet = shared.share(rec.empty)
-    list.push(mut rec.posts, webrtc_sfu.router.Post(to: to, carried: webrtc_sfu.router.Carried(
-        carry: take carry, packet: packet)))
+    list.push(mut rec.posts, webrtc_sfu.router.Post(to: to,
+        carried: webrtc_sfu.router.Carried(carry: take carry, packet: packet)))
 }
 
 fn ask_key(mut rec: Recorder, i: u64) {
@@ -345,8 +345,8 @@ fn ask_key(mut rec: Recorder, i: u64) {
     }
     let t = rec.tracks[i].seat
     rec.counts.keys += 1
-    post_bare(mut rec, t.home, Key(room: t.room, publication: t.publication, encoding: e,
-        why: Loss))
+    post_bare(mut rec, t.home,
+        Key(room: t.room, publication: t.publication, encoding: e, why: Loss))
 }
 
 // ---- Media ----
@@ -354,8 +354,8 @@ fn media(mut rec: Recorder, now: u64, room: webrtc_sfu.peer.RoomId,
     p: webrtc_sfu.router.PublicationId, src: webrtc_sfu.peer.Gen, m: webrtc_sfu.peer.MediaIn,
     packet: Bytes) {
     if webrtc_sfu.router.observer_fenced(rec.r, room, src) ||
-        !webrtc_sfu.router.observer_routing_allowed(rec.r, room, webrtc_sfu.router.boot_time(
-        rec.clock)) {
+        !webrtc_sfu.router.observer_routing_allowed(rec.r, room,
+        webrtc_sfu.router.boot_time(rec.clock)) {
         rec.counts.stale += 1
         return
     }
@@ -397,8 +397,8 @@ fn media(mut rec: Recorder, now: u64, room: webrtc_sfu.peer.RoomId,
 fn sender(mut rec: Recorder, room: webrtc_sfu.peer.RoomId, p: webrtc_sfu.router.PublicationId,
     owner: webrtc_sfu.peer.Gen, source: u32, info: rtp.rtcp.SenderInfo) {
     if webrtc_sfu.router.observer_fenced(rec.r, room, owner) ||
-        !webrtc_sfu.router.observer_routing_allowed(rec.r, room, webrtc_sfu.router.boot_time(
-        rec.clock)) {
+        !webrtc_sfu.router.observer_routing_allowed(rec.r, room,
+        webrtc_sfu.router.boot_time(rec.clock)) {
         rec.counts.stale += 1
         return
     }

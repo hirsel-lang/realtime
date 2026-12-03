@@ -89,8 +89,8 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                 return Error(string.from("write_subgroup_header refused a decoded header"))
             }
             if list.len(re) == at && re != list.slice(wire, 0, at) {
-                return Error(string.from(
-                    "subgroup header did not re-encode to the consumed prefix"))
+                return Error(
+                    string.from("subgroup header did not re-encode to the consumed prefix"))
             }
             let mut prev: Option[u64] = None
             for _ in 0u64 .. 8 {
@@ -100,16 +100,16 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                     break
                 }
                 if at > end || o.length > max_object {
-                    return Error(string.from(
-                        "subgroup object read past the input or above max_object"))
+                    return Error(
+                        string.from("subgroup object read past the input or above max_object"))
                 }
                 let mut ro: Bytes = list.new()
                 if let Error(_) = codec.write_subgroup_object(o, sh, prev, mut ro) {
                     return Error(string.from("write_subgroup_object refused a decoded object"))
                 }
                 if list.len(ro) == at - start && ro != list.slice(wire, start, at) {
-                    return Error(string.from(
-                        "subgroup object did not re-encode to the consumed bytes"))
+                    return Error(
+                        string.from("subgroup object did not re-encode to the consumed bytes"))
                 }
                 prev = Some(o.id)
                 if o.length > end - at {
@@ -142,8 +142,8 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                         return Error(string.from("re-encoded fetch entry did not decode"))
                     }
                     if back != e || rc != list.len(re) {
-                        return Error(string.from(
-                            "fetch entry did not round-trip through write_fetch_entry"))
+                        return Error(
+                            string.from("fetch entry did not round-trip through write_fetch_entry"))
                     }
                     if let FetchedObject(o) = e {
                         if o.length > end - c {
@@ -169,8 +169,8 @@ fn moq_receiver_total_law(wire: Bytes) -> Result[(), String] {
     let tr = track(ns1(b"tot"), b"t")
     let freq = if let Some(mut cs) = c.sess {
         let _ = result.unwrap(moq.subscribe(mut cs, mut c.io, 10, clone(tr), NoFilter, 10, None))
-        result.unwrap(moq.fetch(mut cs, mut c.io, 10, clone(tr), loc(0, 0), loc(0xffffffffffffffff,
-            0xffffffffffffffff), 10, Descending, None))
+        result.unwrap(moq.fetch(mut cs, mut c.io, 10, clone(tr), loc(0, 0),
+            loc(0xffffffffffffffff, 0xffffffffffffffff), 10, Descending, None))
     } else {
         fail("missing client session")
     }

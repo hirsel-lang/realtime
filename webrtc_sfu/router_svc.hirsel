@@ -237,8 +237,8 @@ fn svc_step(p: Publication, e: u64, s: u8, t: u8, from: Target, ceiling: i64, hi
             (top + div - 1) / div
         }
         if price <= ceiling {
-            best = Some(Step(target: Layer(encoding: enc, spatial: sid, temporal: temporal),
-                rate: price))
+            best = Some(
+                Step(target: Layer(encoding: enc, spatial: sid, temporal: temporal), rate: price))
             if !highest {
                 return best
             }

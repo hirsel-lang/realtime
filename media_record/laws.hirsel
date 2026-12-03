@@ -18,7 +18,7 @@ fn video_fixture(codec: webrtc_sfu.sdp.Codec) -> List[Fixture] {
 /// recording's zero is that instant.
 @test
 fn recording_keeps_every_frame_on_the_sender_clock() -> Result[(), ()] {
-    let codecs: Inline[webrtc_sfu.sdp.Codec, 4] =[Vp8, Vp9, Av1, H264]
+    let codecs: Inline[webrtc_sfu.sdp.Codec, 4] = [Vp8, Vp9, Av1, H264]
     for codec in codecs {
         let audio = stream(AUDIO, Opus, opus_frames(), 0xfffff000, 65530, 0)
         let video = stream(VIDEO, codec, video_fixture(codec), 0xffff0000, 65000, 0)
@@ -236,17 +236,17 @@ fn suspend_drops_buffered_media() -> Result[(), ()] {
 @test
 fn late_recorder_discards_frames_from_the_previous_target() -> Result[(), ()] {
     let mut obs = webrtc_sfu.router.new_observer(1)
-    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 1, Open(room: ROOM,
-        limits: limits())))
-    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 2, Admit(
-        who: webrtc_sfu.peer.Participant(gen: PUBLISHER, room: ROOM), home: 0)))
-    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 3, Admit(
-        who: webrtc_sfu.peer.Participant(gen: SEAT, room: ROOM), home: 1)))
-    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 4, Publish(room: ROOM,
-        who: PUBLISHER, section: 0, id: AUDIO, shape: shape(Opus))))
+    result.unwrap(
+        webrtc_sfu.router.observer_apply(mut obs, ROOM, 1, Open(room: ROOM, limits: limits())))
+    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 2,
+        Admit(who: webrtc_sfu.peer.Participant(gen: PUBLISHER, room: ROOM), home: 0)))
+    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 3,
+        Admit(who: webrtc_sfu.peer.Participant(gen: SEAT, room: ROOM), home: 1)))
+    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 4,
+        Publish(room: ROOM, who: PUBLISHER, section: 0, id: AUDIO, shape: shape(Opus))))
     let play: webrtc_sfu.router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 5, Subscribe(room: ROOM,
-        who: SEAT, p: AUDIO, section: 0, target: play)))
+    result.unwrap(webrtc_sfu.router.observer_apply(mut obs, ROOM, 5,
+        Subscribe(room: ROOM, who: SEAT, p: AUDIO, section: 0, target: play)))
     let cfg = record.Config(window: 512, max_wait_us: 400000, pending: 64)
     let (clock, _) = provide.clock(0, 0)
     let mut r = Rig(rec: record.recorder(clock, cfg, take obs), seq: 5, now: 1000000000,

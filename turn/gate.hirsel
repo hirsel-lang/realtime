@@ -115,14 +115,14 @@ pub fn gate(take c: GateConfig, rnd: Random, take master: Secret, take nonce_key
     let mut slots: List[Slot] = list.new()
     list.try_reserve(mut slots, count) ?=> Capacity
     for _ in 0u64 .. count {
-        list.push(mut slots, Slot(second: 0, challenges: 0, udp_derivations: 0,
-            stream_derivations: 0))
+        list.push(mut slots,
+            Slot(second: 0, challenges: 0, udp_derivations: 0, stream_derivations: 0))
     }
     let k0 = draw_u64(rnd)
     let k1 = draw_u64(rnd)
     Ok(Gate(c: take c, master: take master, nonce_key: take nonce_key, k0: k0, k1: k1,
-        slots: take slots, revoked: list.new(), counts: GateCounts(malformed: 0, challenged: 0,
-        throttled: 0, derivations: 0), last_ns: 0))
+        slots: take slots, revoked: list.new(),
+        counts: GateCounts(malformed: 0, challenged: 0, throttled: 0, derivations: 0), last_ns: 0))
 }
 
 pub fn gate_counts(g: Gate) -> GateCounts noalloc {

@@ -179,8 +179,9 @@ pub fn reservation(c: Config, p: profile.Profile) -> Result[Reservation, OpenErr
         return Error(Size)
     }
     let slots: u64 = order.max(4, int.widen(c.arrival_slots))
-    let fixed = option.unwrap(charge.seq(bytes[Point], WINDOW + 1)) + option.unwrap(charge.seq(
-        bytes[Arrived], slots)) + option.unwrap(charge.seq(bytes[Observation], OBSERVATION_SLOTS))
+    let fixed = option.unwrap(charge.seq(bytes[Point], WINDOW + 1)) + option.unwrap(
+        charge.seq(bytes[Arrived], slots)) + option.unwrap(
+        charge.seq(bytes[Observation], OBSERVATION_SLOTS))
     let Some(heap) = int.checked_add(fixed, probes) else {
         return Error(Size)
     }
@@ -301,8 +302,8 @@ fn group(mut b: Bwe, sent_ns: u64, at: i64) {
     }
     let send: i64 = int.narrow(((sent_ns - origin) / 1000 + 500) / 1000)
     let Some(g) = b.current else {
-        b.current = Some(Group(first_send: send, first_arrival: at, last_send: send,
-            last_arrival: at))
+        b.current = Some(
+            Group(first_send: send, first_arrival: at, last_send: send, last_arrival: at))
         return
     }
     if send < g.first_send {
@@ -691,8 +692,8 @@ pub fn probe_sent(mut b: Bwe, id: u32, index: u64) {
     if n == p.reserve {
         return
     }
-    list.push(mut b.members, Member(index: index, reported: false, sent_ns: 0, size: 0,
-        arrived: None))
+    list.push(mut b.members,
+        Member(index: index, reported: false, sent_ns: 0, size: 0, arrived: None))
 }
 
 // Record feedback for an outstanding cluster's member: members are sorted by

@@ -39,12 +39,12 @@ fn add_remote_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, secti
     let mut encodings: List[Encoding] = list.new()
     list.try_reserve(mut encodings, ENCODINGS_MAX) ?=> |c| Capacity(c)
     for _ in 0u8 .. shape.encodings {
-        list.push(mut encodings, Encoding(ssrc: 0, keyframes: rtp.loss.keyframes(shape.fir,
-            r.keyframe_min_ns), interval: r.keyframe_min_ns, vp9: media_bits.unit.vp9_layers(),
-            svc: no_svc(), rate: 0, counted: 0, planned: 0, idle: false, empty: 0, wanting: 0,
-            demand: 0, on: false, since: None, remote_seq: None, remote_ts: 0,
-            structure: media_bits.dependency.empty(), structure_frame: None, last: None, last_ts: 0,
-            last_marker: false))
+        list.push(mut encodings, Encoding(ssrc: 0,
+            keyframes: rtp.loss.keyframes(shape.fir, r.keyframe_min_ns),
+            interval: r.keyframe_min_ns, vp9: media_bits.unit.vp9_layers(), svc: no_svc(), rate: 0,
+            counted: 0, planned: 0, idle: false, empty: 0, wanting: 0, demand: 0, on: false,
+            since: None, remote_seq: None, remote_ts: 0, structure: media_bits.dependency.empty(),
+            structure_frame: None, last: None, last_ts: 0, last_marker: false))
     }
     let depth = if shape.codec == Opus {
         rtp.red.MAX_DISTANCE
@@ -55,10 +55,10 @@ fn add_remote_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, secti
     let empty_fmtp = shared.share(r.empty)
     append_publication(mut r, ri, Publication(id: id, owner: who, origin: Remote(via: via), home: 0,
         room: room, section: section, codec: shape.codec, opus_fmtp: take empty_fmtp,
-        pli: shape.pli, fir: shape.fir, encodings: take encodings, ring: Ring(slots: list.new(),
-        handles: list.new()), red: take red, local: 0, clock: remote_clock(shape.codec),
-        window: None, voice: quiet(), dropped: 0, orientation: None, routes: None, room_next: None,
-        active: [0u64; 4], resume: [0u64; 4]))?
+        pli: shape.pli, fir: shape.fir, encodings: take encodings,
+        ring: Ring(slots: list.new(), handles: list.new()), red: take red, local: 0,
+        clock: remote_clock(shape.codec), window: None, voice: quiet(), dropped: 0,
+        orientation: None, routes: None, room_next: None, active: [0u64; 4], resume: [0u64; 4]))?
     r.roster[si].publications += 1
     Ok(shape)
 }
@@ -296,8 +296,8 @@ pub fn inject_remote_sr(mut r: Router, now: u64, room: peer.RoomId, publication:
     remote = remote & ~(1u64 << int.widen(r.unit))
     for u in 0u64 .. 64 {
         if (remote >> u) & 1 == 1 {
-            post_bare(mut r, int.narrow(u), Sender(room: room, publication: publication,
-                owner: owner, source: src, info: info))
+            post_bare(mut r, int.narrow(u),
+                Sender(room: room, publication: publication, owner: owner, source: src, info: info))
         }
     }
     Ok(())
@@ -347,8 +347,8 @@ fn keyframe(mut r: Router, now: u64, pi: u64, encoding: u8, why: rtp.loss.Why,
             if v != r.unit {
                 let room = r.publications[pi].room
                 let id = r.publications[pi].id
-                post_bare(mut r, v, Key(room: room, publication: id, encoding: encoding,
-                    why: out_why))
+                post_bare(mut r, v,
+                    Key(room: room, publication: id, encoding: encoding, why: out_why))
             }
         }
         return Ok(())

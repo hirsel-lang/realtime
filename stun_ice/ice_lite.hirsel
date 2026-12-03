@@ -83,8 +83,8 @@ pub fn lite(take local: Credentials, take bases: List[Local]) -> Result[Lite, Ic
 /// The heap bytes a responder of `bases` bases keeps beyond its `Lite` value and its
 /// credentials (RTC-10 `room_cost`), when its bases come in a list of that capacity.
 pub fn lite_heap(bases: u64) -> u64 {
-    option.unwrap(charge.seq(bytes[Local], bases)) + option.unwrap(charge.seq(bytes[Selection],
-        bases))
+    option.unwrap(charge.seq(bytes[Local], bases)) + option.unwrap(
+        charge.seq(bytes[Selection], bases))
 }
 
 fn selection_index(paths: List[Selection], component: u16) -> Option[u64] {
@@ -160,8 +160,8 @@ pub fn lite_receive(mut agent: Lite, base: Addr, peer: Addr, packet: Bytes, mut 
     let n = reply_success(msg.transaction, peer, agent.credentials.password, mut out, mut scratch)?
     if msg.nominate {
         if let Some(i) = selection_index(agent.paths, component) {
-            agent.paths[i] = Selection(component: component, path: Some(Path(component: component,
-                base: base, peer: peer)))
+            agent.paths[i] = Selection(component: component,
+                path: Some(Path(component: component, base: base, peer: peer)))
         }
     }
     Ok(n)

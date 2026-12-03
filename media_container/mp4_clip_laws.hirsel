@@ -22,8 +22,9 @@ fn clip_vod_uses_preceding_idr() -> Result[(), ()] waits {
     list.append(mut source, payload)
     list.append(mut source, headers.suffix)
     let size = list.len(source)
-    let vod = result.unwrap(mp4.video_probe(size, mp4.VodLimits(metadata_bytes: 65536, top_boxes: 3,
-        tracks: 1), scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+    let vod = result.unwrap(mp4.video_probe(size,
+        mp4.VodLimits(metadata_bytes: 65536, top_boxes: 3, tracks: 1), scoped fn(at: u64, n: u64) ->
+        Result[Bytes, mp4.VodError] {
         let mut raw: Bytes = list.with_capacity(n)
         list.append(mut raw, list.slice(source, at, at + n))
         Ok(take raw)

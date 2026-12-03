@@ -126,8 +126,9 @@ fn stream_relay(take end: StreamRelay) -> Relayed waits {
                     let p = copy_of(list.slice(packet, data.lo, data.hi))
                     let mut slot = slot_of(p)
                     let lo = turn.HEADROOM
-                    let ToClient(back, framed) = result.unwrap(turn.from_peer(mut rl, now, relayed,
-                        peer, mut slot, lo, lo + list.len(p))) else {
+                    let ToClient(back, framed) = result.unwrap(
+                        turn.from_peer(mut rl, now, relayed, peer, mut slot, lo, lo + list.len(
+                        p))) else {
                         fail("an echo from a permitted peer was not relayed")
                     }
                     if back != o {
@@ -205,11 +206,11 @@ fn stream_seed(tasks: Tasks, seed: u64) waits {
     let plan = std.sim.world.detach(mut world)
     let timer = task.spawn(tasks, bytes 65536, take world, sim_clock)
     let (network, port) = provide.net(bytes 4096)
-    let link = task.spawn(tasks, bytes 4194304, SimLink(port: take port, clock: clock,
-        plan: take plan, tasks, network), sim_link)
+    let link = task.spawn(tasks, bytes 4194304,
+        SimLink(port: take port, clock: clock, plan: take plan, tasks, network), sim_link)
     let (listener, address) = result.unwrap(host.listen(network, Addr(ip: LOOPBACK, port: 0), 1))
-    let relay_task = task.spawn(tasks, bytes 8388608, StreamRelay(listener: take listener,
-        local: address, seed: seed), stream_relay)
+    let relay_task = task.spawn(tasks, bytes 8388608,
+        StreamRelay(listener: take listener, local: address, seed: seed), stream_relay)
     let rnd = provide.random(seed + 1)
     let mut c = turn.client_defaults()
     c.transport = Stream
@@ -295,8 +296,8 @@ fn sim_clock(take input: std.sim.world.World) waits {
 fn sim_link(take input: SimLink) waits {
     let SimLink(port: take port, clock: clock, plan: take initial, tasks, network) = take input
     let mut plan = take initial
-    let link = std.sim.net.new(std.sim.net.Config(queue_bytes: 64, fragment_bytes: 16,
-        latency_ns: 0))
+    let link = std.sim.net.new(
+        std.sim.net.Config(queue_bytes: 64, fragment_bytes: 16, latency_ns: 0))
     let _ = std.sim.net.serve(tasks, network, link, mut plan, clock, take port)
 }
 
@@ -420,8 +421,8 @@ fn loss_relay(take end: LossRelay) -> RelayLog waits {
         if now >= END_NS {
             break
         }
-        match host.udp_recv(mut server, mut data, mut packets, At(clock, order.min(now + MS,
-            END_NS))) {
+        match host.udp_recv(mut server, mut data, mut packets,
+            At(clock, order.min(now + MS, END_NS))) {
             Ok(_) => {
                 for d in packets {
                     let UdpPacket(peer: source, at: start, len: size, ..) = d
@@ -438,11 +439,11 @@ fn loss_relay(take end: LossRelay) -> RelayLog waits {
                     let mut packet = copy_of(list.slice(data, start, start + size))
                     let mut out = buffer(0)
                     let o = turn.Origin(ingress: Udp(SERVER), client: source)
-                    match result.unwrap(turn.from_client(mut rl, at_clock(clock), rnd, o,
-                        mut packet, mut out)) {
+                    match result.unwrap(
+                        turn.from_client(mut rl, at_clock(clock), rnd, o, mut packet, mut out)) {
                         Reply(to, n) => transmit(mut server, to.client, list.slice(out, 0, n)),
-                        ToPeer(_, to, range) => transmit(mut pool, to, list.slice(packet, range.lo,
-                            range.hi)),
+                        ToPeer(_, to, range) => transmit(mut pool, to,
+                            list.slice(packet, range.lo, range.hi)),
                         _ => (),
                     }
                 }
@@ -452,8 +453,8 @@ fn loss_relay(take end: LossRelay) -> RelayLog waits {
         }
         list.clear(mut data)
         list.clear(mut packets)
-        match host.udp_recv(mut pool, mut data, mut packets, At(clock, order.min(host.mono_ns(
-            clock) + MS, END_NS))) {
+        match host.udp_recv(mut pool, mut data, mut packets,
+            At(clock, order.min(host.mono_ns(clock) + MS, END_NS))) {
             Ok(_) => {
                 for d in packets {
                     let UdpPacket(peer: source, at: start, len: size, ..) = d
@@ -524,14 +525,15 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
     let (take server_socket, _) = result.unwrap(host.udp_bind(network, SERVER, LOSS_SOCKET))
     let (take pool_socket, _) = result.unwrap(host.udp_bind(network, POOL_1, LOSS_SOCKET))
     let (take peer_socket, _) = result.unwrap(host.udp_bind(network, PEER_1, LOSS_SOCKET))
-    let relaying = task.spawn(tasks, bytes 8388608, LossRelay(server: take server_socket,
-        pool: take pool_socket, clock, seed: seed), loss_relay)
+    let relaying = task.spawn(tasks, bytes 8388608,
+        LossRelay(server: take server_socket, pool: take pool_socket, clock, seed: seed),
+        loss_relay)
     let echoing = task.spawn(tasks, bytes 1048576, EchoPeer(socket: take peer_socket, clock),
         echo_peer)
     let mut socket = result.unwrap(host.udp_open(network, false, LOSS_SOCKET))
     let rnd = provide.random(seed + 1)
-    let mut cl = result.unwrap(turn.client(turn.client_defaults(), SERVER, username(),
-        user_password()))
+    let mut cl = result.unwrap(
+        turn.client(turn.client_defaults(), SERVER, username(), user_password()))
     let mut allocated = false
     let mut binding_sent = false
     let mut send_until = 0u64
@@ -684,10 +686,10 @@ fn many_streams_and_channels_scale_without_linear_scans() -> Result[(), turn.Tur
     let last_src = Addr(ip: HOST_C.ip, port: 11024)
     let o_last = turn.Origin(ingress: Stream(1024), client: last_src)
     let n = nonce_for(mut rl, at(1000), rnd, o_last)
-    let alloc = exchange(mut rl, at(1000), rnd, o_last, alice(stun_ice.ALLOCATE, 1, copy_of(n),
-        list_of1(udp_transport())))
-    let relayed_last = stun_ice.xor_addr(alloc, option.unwrap(find(alloc,
-        stun_ice.XOR_RELAYED_ADDRESS))) ?=> |_| Config
+    let alloc = exchange(mut rl, at(1000), rnd, o_last,
+        alice(stun_ice.ALLOCATE, 1, copy_of(n), list_of1(udp_transport())))
+    let relayed_last = stun_ice.xor_addr(alloc,
+        option.unwrap(find(alloc, stun_ice.XOR_RELAYED_ADDRESS))) ?=> |_| Config
     for k in 0u64 .. 64u64 {
         let peer = Addr(ip: V4(198, 51, 100, int.narrow(10 + k)), port: 9000)
         if bind_code(mut rl, at(2000), rnd, o_last, n, 10 + k, int.narrow(0x4000 + k), peer) != 0 {
@@ -698,8 +700,8 @@ fn many_streams_and_channels_scale_without_linear_scans() -> Result[(), turn.Tur
     // Disconnect stream 1 (first slot) and verify stream 1024 (last slot) and stream 2 survive.
     let s0 = turn.relay_lookup_steps(rl)
     turn.disconnected(mut rl, 1)
-    let Some((relayed, peer, payload)) = relayed_to(mut rl, at(3000), rnd, o_last, channel_data(
-        0x403f, b"fast")) else {
+    let Some((relayed, peer, payload)) = relayed_to(mut rl, at(3000), rnd, o_last,
+        channel_data(0x403f, b"fast")) else {
         fail("ChannelData on stream 1024 dropped after disconnecting stream 1")
     }
     if relayed != relayed_last || peer != last_peer || list.compare_bytes(payload, b"fast") !=

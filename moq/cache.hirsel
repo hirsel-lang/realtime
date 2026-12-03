@@ -75,8 +75,8 @@ fn group_end_charge() -> u64 {
 
 fn track_storage(t: codec.TrackName) -> u64 {
     let codec.Namespace(parts) = view t.ns
-    let mut n = rounded_bytes(list.capacity(parts) * bytes[Bytes]) + rounded_bytes(list.capacity(
-        t.name))
+    let mut n = rounded_bytes(list.capacity(parts) * bytes[Bytes]) + rounded_bytes(
+        list.capacity(t.name))
     for p in parts {
         n += rounded_bytes(list.capacity(p))
     }
@@ -350,8 +350,8 @@ fn cache_fetch_entries(c: Cache, scope: Scope, tr: codec.TrackName, from: codec.
         }
         if g > cursor_g {
             // Groups [cursor_g .. g - 1] are not in cache -> End of Unknown Range.
-            list.push(mut entries, ReplyUnknown(end: codec.Location(group: g - 1,
-                object: 0xffffffffffffffff)))
+            list.push(mut entries,
+                ReplyUnknown(end: codec.Location(group: g - 1, object: 0xffffffffffffffff)))
             cursor_g = g
             cursor_o = 0
         }

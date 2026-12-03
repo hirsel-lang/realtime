@@ -154,8 +154,9 @@ fn rid_encoding(p: PeerSession, section: u8, pkt: Bytes, e: rtp.ext.Element) -> 
 
 fn new_inbound(ssrc: u32, section: u8, encoding: u8, repair: bool, index: u64, ts: u32, now: u64,
     clock: u32, nack: bool) -> Result[Inbound, PeerError] {
-    let losses = rtp.loss.losses(rtp.loss.NackConfig(window: 512, retry_ns: 20000000, tries: 5,
-        max_age_ns: 1000000000), index, now) ?=> |c| Capacity(c)
+    let losses = rtp.loss.losses(
+        rtp.loss.NackConfig(window: 512, retry_ns: 20000000, tries: 5, max_age_ns: 1000000000),
+        index, now) ?=> |c| Capacity(c)
     let mut received: List[u64] = list.new()
     list.try_reserve(mut received, RECEIVED) ?=> |c| Capacity(c)
     list.fill(mut received, RECEIVED, EMPTY)

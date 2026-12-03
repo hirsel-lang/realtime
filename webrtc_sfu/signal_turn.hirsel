@@ -36,8 +36,8 @@ pub fn relay_socket_plan(allocations: u16, media_datagram: u16, packets_per_seco
     while (int.widen(slots) : u64) < burst {
         slots *= 2
     }
-    let UdpOptions(slots: _, slot_bytes: stride, ..) = units.udp_options(slots, int.narrow(
-        envelope))?
+    let UdpOptions(slots: _, slot_bytes: stride, ..) = units.udp_options(slots,
+        int.narrow(envelope))?
     Some(RelaySocketPlan(allocations: allocations, slots: slots, slot_bytes: stride))
 }
 

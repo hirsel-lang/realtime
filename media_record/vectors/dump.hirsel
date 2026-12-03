@@ -27,7 +27,7 @@ fn times(mut s: String, label: String, st: Stream) {
 /// frames' true times written here from the plan.
 @test
 fn dump(d: Dir) -> Result[(), ()] waits {
-    let codecs: Inline[webrtc_sfu.sdp.Codec, 4] =[Vp8, Vp9, Av1, H264]
+    let codecs: Inline[webrtc_sfu.sdp.Codec, 4] = [Vp8, Vp9, Av1, H264]
     for codec in codecs {
         let fixtures = match codec {
             Vp8 => vp8_frames(),
@@ -53,8 +53,8 @@ fn dump(d: Dir) -> Result[(), ()] waits {
             "-video.webm"
         }
         result.unwrap(std.file.write(d, named(codec, extension), r.files[file_of(r, VIDEO)].data))
-        result.unwrap(std.file.write(d, named(codec, "-audio.ogg"), r.files[file_of(r,
-            AUDIO)].data))
+        result.unwrap(
+            std.file.write(d, named(codec, "-audio.ogg"), r.files[file_of(r, AUDIO)].data))
         let mut s = string.new()
         times(mut s, "audio", streams[0])
         times(mut s, "video", streams[1])

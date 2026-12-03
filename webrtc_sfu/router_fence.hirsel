@@ -340,8 +340,8 @@ fn change(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
             add_down(mut r, room, who, p, section, target, now, mut out)?
             if let Some(mi) = member_at(r, room, who) {
                 let di = option.unwrap(down_at(r, room, who, p))
-                let source = option.unwrap(peer.binding_source(r.members[mi].session,
-                    r.downs[di].track))
+                let source = option.unwrap(
+                    peer.binding_source(r.members[mi].session, r.downs[di].track))
                 return Ok(Bound(source))
             }
             Ok(Done)

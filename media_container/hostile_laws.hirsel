@@ -31,7 +31,7 @@ fn hostile_input_sweep(input: Bytes) waits {
         hostile_probe_bytes(list.slice(input, 0, end))
     }
     // Bit 0, the top bit (an EBML vint's width marker) and every bit.
-    for mask in[1u8, 0x80u8, 0xffu8] {
+    for mask in [1u8, 0x80u8, 0xffu8] {
         for i in 0u64 .. list.len(input) {
             let mut corrupt: Bytes = clone(input)
             let old: u8 = corrupt[i]

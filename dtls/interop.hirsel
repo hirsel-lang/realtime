@@ -64,8 +64,8 @@ fn identity(r: Random) -> dtls.Identity {
     let start = option.unwrap(std.time.from_unix(1704067200, 0))
     let end = option.unwrap(std.time.from_unix(2524608000, 0))
     let mut der: Bytes = list.new()
-    result.unwrap(std.x509_build.self_signed_p256(mut der, key, r, point, 1, "hirsel.interop",
-        start, end))
+    result.unwrap(
+        std.x509_build.self_signed_p256(mut der, key, r, point, 1, "hirsel.interop", start, end))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, take der)
     result.unwrap(dtls.identity(take key, take chain, r))
@@ -149,8 +149,8 @@ pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(),
         host.random(r, mut key_bytes)
         let key = std.sha256.hash(key_bytes)
         let cookie = if cookie_mode {
-            let listener = result.unwrap(dtls.cookie_listener(key, dtls.HostSettings(
-                cookie_age: None)))
+            let listener = result.unwrap(
+                dtls.cookie_listener(key, dtls.HostSettings(cookie_age: None)))
             Some(result.unwrap(dtls.bind_cookie(listener, c.handshake_ns)))
         } else {
             None

@@ -38,8 +38,8 @@ fn svc_closed(l: Taken) {
     for dd in l.dds {
         let frame = result.unwrap(media_bits.dependency.parse(dd, mut structure))
         let mut refs = frame.references
-        while let Some(delta) = result.unwrap(media_bits.dependency.next_reference(dd,
-            view structure, mut refs)) {
+        while let Some(delta) = result.unwrap(
+            media_bits.dependency.next_reference(dd, view structure, mut refs)) {
             let want = int.wrapping_sub(frame.number, int.narrow(delta))
             let mut found = false
             for earlier in seen {
@@ -102,7 +102,7 @@ fn svc_budget_forwards_decodable_targets() -> Result[(), router.RouterError] {
     let pv = router.publish(mut r, room, p.who, 0)?
     let mut now = 10 * MS
     let top: router.Target = Layer(encoding: 0, spatial: 2, temporal: 2)
-    for who in[mid.c.who, full.c.who, tiny.c.who] {
+    for who in [mid.c.who, full.c.who, tiny.c.who] {
         router.subscribe(mut r, room, who, pv, 0, top, now, mut out)?
     }
     let packets = vectors.av1_l3t3()

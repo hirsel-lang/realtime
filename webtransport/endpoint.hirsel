@@ -238,6 +238,9 @@ type Conn {
     peer_streams: h3.control.PeerStreams,
     local: List[quic.StreamId],
     control: h3.control.Reader,
+    decode: h3.qpack.Decoder,
+    encode: h3.qpack.Encoder,
+    encoder_buf: Bytes,
     decoder_buf: Bytes,
     heads: List[Head],
     parked: List[Parked],
@@ -268,6 +271,9 @@ pub opaque type Endpoint {
 
 /// The largest SETTINGS payload read; a larger one is H3_EXCESSIVE_LOAD.
 const SETTINGS_MAX: u64 = 4096
+
+// A QPACK instruction for a zero-capacity table fits within this buffer.
+const QPACK_STREAM_BYTES: u64 = 16
 
 pub fn endpoint(take admission: Admission, take limits: Limits, settings: Settings,
     grant: TransportGrant) -> Result[Endpoint, SettingsError] {
@@ -353,7 +359,7 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
     // QUIC retains a tight payload copy. 65,536 covers its rounded maximum allocation.
     let park_bytes = buffered * bytes[Parked] + datagrams * (65536 + 8 + bytes[ParkedDatagram])
     let per_connection = shape.receive_bytes + shape.window + pending_slots * request_bytes +
-        park_bytes + bytes[Conn] + SETTINGS_MAX + 32
+        park_bytes + bytes[Conn] + SETTINGS_MAX + 16 + 2 * QPACK_STREAM_BYTES
     let connection_bytes = int.checked_mul(connections, per_connection)?
     let stream_slots = limits.streams_bidi + limits.streams_uni
     let stream_bytes = int.checked_mul(stream_slots, bytes[Owned])?
@@ -417,12 +423,16 @@ fn remove_stream(mut conn: Conn, k: u64, j: u64) {
 }
 
 fn new_conn(handle: quic.ConnectionHandle, client: bool) -> Conn {
+    let decode = result.unwrap(h3.qpack.decoder(0, 0))
+    let encode = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
     Conn(handle: handle, client: client, up: false, settings: false, draft: None,
         peer_credit: credit(0, 0, 0), destination: None, goaway: None,
-        peer_streams: h3.control.peer_streams(), local: list.new(), control: h3.control.reader(
-        client, int.truncate(SETTINGS_MAX), 256), decoder_buf: list.with_capacity(16),
-        heads: list.new(), parked: list.new(), parked_datagrams: list.new(), peer_bidi_next: 0,
-        sessions: list.new(), session_slots: map.new(), stream_owners: map.new(), out: list.new())
+        peer_streams: h3.control.peer_streams(), local: list.new(),
+        control: h3.control.reader(client, int.truncate(SETTINGS_MAX), 256), decode: take decode,
+        encode: take encode, encoder_buf: list.with_capacity(QPACK_STREAM_BYTES),
+        decoder_buf: list.with_capacity(QPACK_STREAM_BYTES), heads: list.new(), parked: list.new(),
+        parked_datagrams: list.new(), peer_bidi_next: 0, sessions: list.new(),
+        session_slots: map.new(), stream_owners: map.new(), out: list.new())
 }
 
 /// The largest capsule read whole: WT_CLOSE_SESSION's code and 1,024-byte reason (draft-17
@@ -636,12 +646,12 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                     start(mut w, mut e, i, mut out)
                 }
             },
-            Opened(c, id) => {
+            Opened(c: c, s: id, early_data: false) => {
                 if let Some(i) = conn_index_counted(mut w, c) {
                     opened(mut w, mut e, i, id, mut out)
                 }
             },
-            Readable(c, id) => {
+            Readable(c: c, s: id, early_data: false) => {
                 if let Some(i) = conn_index_counted(mut w, c) {
                     readable(mut w, mut e, i, id, mut out)
                 }
@@ -651,17 +661,17 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                     writable(mut w, mut e, i, id, mut out)
                 }
             },
-            Reset(c: c, s: id, code: code, final_size: final_size) => {
+            Reset(c: c, s: id, code: code, final_size: final_size, early_data: false) => {
                 if let Some(i) = conn_index_counted(mut w, c) {
                     stream_gone(mut w, mut e, i, id, code, final_size, mut out)
                 }
             },
-            Stopped(c, id, code) => {
+            Stopped(c: c, s: id, code: code, early_data: false) => {
                 if let Some(i) = conn_index_counted(mut w, c) {
                     stopped(mut w, mut e, i, id, code, mut out)
                 }
             },
-            Datagram(c, data) => {
+            Datagram(c: c, data: data, early_data: false) => {
                 if let Some(i) = conn_index_counted(mut w, c) {
                     on_datagram(mut w, mut e, i, data, mut out)
                 }
@@ -684,6 +694,7 @@ pub fn receive(mut w: Endpoint, mut e: quic.Endpoint, now: u64, events: List[qui
                     drop_conn(mut w, i, pin_refused, mut out)
                 }
             },
+            _ => (),
         }
     }
 }
@@ -724,8 +735,8 @@ fn opened(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mut 
     if bidi && !w.conns[i].client && n + 4 > w.conns[i].peer_bidi_next {
         w.conns[i].peer_bidi_next = n + 4
     }
-    list.push(mut w.conns[i].heads, Head(id: id, bidi: bidi, buf: list.with_capacity(8), kind: None,
-        kind_len: 0, reset: None))
+    list.push(mut w.conns[i].heads,
+        Head(id: id, bidi: bidi, buf: list.with_capacity(8), kind: None, kind_len: 0, reset: None))
     head_readable(mut w, mut e, i, list.len(w.conns[i].heads) - 1, mut out)
 }
 
@@ -801,8 +812,8 @@ fn stopped(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, cod
         return
     }
     if let Some(k) = owner(w.conns[i], id) {
-        list.push(mut out, Stopped(s: handle_of(w, i, k), stream: id,
-            code: wt_wire.application_code_of(code)))
+        list.push(mut out,
+            Stopped(s: handle_of(w, i, k), stream: id, code: wt_wire.application_code_of(code)))
         refund_reset(mut w, e, i, k, id, mut out)
         settle_stream(mut w, mut e, i, k, id, false, true)
     }

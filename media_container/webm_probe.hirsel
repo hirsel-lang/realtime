@@ -143,8 +143,8 @@ fn read_probe_tracks(input: Bytes, tracks: Element, limit: u64) -> Result[List[P
                 return Error(ProbeFraming(InvalidTrack))
             }
             map.insert(mut ids, info.number, true)
-            list.push(mut found, ProbeTrack(track: info, codec: take codec,
-                private_data: take config))
+            list.push(mut found,
+                ProbeTrack(track: info, codec: take codec, private_data: take config))
         }
         at = e.next
     }
@@ -271,8 +271,8 @@ pub fn video_probe(file_size: u64, limits: ProbeLimits, read: scoped fn(u64, u64
     }
     let mut remaining = limits.metadata_bytes
     let header = segment_metadata(ebml, mut remaining, read)?
-    webm_error(doctype(header, Element(id: ebml.id, body: 0, next: list.len(header),
-        known_size: true)))?
+    webm_error(
+        doctype(header, Element(id: ebml.id, body: 0, next: list.len(header), known_size: true)))?
     let segment = sparse_element(ebml.next, file_size, read)?
     if segment.id != SEGMENT {
         return Error(ProbeFraming(InvalidElement))
@@ -331,8 +331,9 @@ pub fn video_probe(file_size: u64, limits: ProbeLimits, read: scoped fn(u64, u64
         Some(take raw) => read_cues(raw, segment.body, clusters)?,
         None => list.new(),
     }
-    Ok(WebmProbe(info: WebmInfo(file_size: file_size, timestamp_scale: scale,
-        duration_ticks: duration), tracks: take found, cues: take cues))
+    Ok(WebmProbe(
+        info: WebmInfo(file_size: file_size, timestamp_scale: scale, duration_ticks: duration),
+        tracks: take found, cues: take cues))
 }
 
 pub fn probe_info(probe: WebmProbe) -> WebmInfo {

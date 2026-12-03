@@ -62,23 +62,23 @@ fn relay_never_sees_plaintext() -> Result[(), ()] {
     let mut c3_r = e2ee_receiver(c3_base, 0x123)
     let tr_c3 = track(ns1(b"m10"), b"c3")
     let c3_obj = moq.Object(track: clone(tr_c3), group: 0, subgroup: 0, id: 0, mode: Subgroup,
-        publisher_priority: 10, status: Normal, properties: b"", payload: framed_payload(b"lead",
-        c3_plain, b"tail", 64))
+        publisher_priority: 10, status: Normal, properties: b"",
+        payload: framed_payload(b"lead", c3_plain, b"tail", 64))
     let (take c3_sealed_obj, c3_sealed) = result.unwrap(moq.seal_object(mut c3_s, c3_obj, c3_meta))
     if c3_sealed.ctr != 0x4567 || c3_sealed.len != list.len(c3_want) || !bytes_eq_shared(
         quic.payload_bytes(c3_sealed_obj.payload), c3_want) {
         fail("M10: seal_object differs from RFC 9605 Appendix C.3")
     }
     let alternate = moq.Object(track: clone(tr_c3), group: 0, subgroup: 0, id: 0, mode: Subgroup,
-        publisher_priority: 10, status: Normal, properties: b"", payload: framed_payload(
-        b"other-prefix", c3_plain, b"x", 96))
+        publisher_priority: 10, status: Normal, properties: b"",
+        payload: framed_payload(b"other-prefix", c3_plain, b"x", 96))
     let (take alt, _) = result.unwrap(moq.seal_object(mut c3_s, alternate, c3_meta))
     let ciphertext = moq.Object(track: clone(tr_c3), group: 0, subgroup: 0, id: 0, mode: Subgroup,
-        publisher_priority: 10, status: Normal, properties: b"", payload: framed_payload(
-        b"packet header", c3_want, b"suffix", 128))
+        publisher_priority: 10, status: Normal, properties: b"",
+        payload: framed_payload(b"packet header", c3_want, b"suffix", 128))
     let (take c3_back, c3_opened) = result.unwrap(moq.open_object(mut c3_r, ciphertext, c3_meta))
-    if c3_opened.kid != 0x123 || c3_opened.ctr != 0x4567 || !bytes_eq_shared(quic.payload_bytes(
-        c3_back.payload), c3_plain) {
+    if c3_opened.kid != 0x123 || c3_opened.ctr != 0x4567 || !bytes_eq_shared(
+        quic.payload_bytes(c3_back.payload), c3_plain) {
         fail("M10: open_object failed to recover RFC 9605 Appendix C.3 plaintext")
     }
     let (take alt_plain, alt_opened) = result.unwrap(moq.open_object(mut c3_r, alt, c3_meta))
@@ -155,8 +155,8 @@ fn relay_never_sees_plaintext() -> Result[(), ()] {
                 // Tampering with routing metadata (group id) must fail AAD verification.
                 let bad_meta = moq.Object(track: clone(o.track), group: o.group + 99,
                     subgroup: o.subgroup, id: o.id, mode: o.mode,
-                    publisher_priority: o.publisher_priority, status: o.status, properties: clone(
-                    o.properties), payload: clone(o.payload))
+                    publisher_priority: o.publisher_priority, status: o.status,
+                    properties: clone(o.properties), payload: clone(o.payload))
                 match moq.open_object_bound(mut recv_live, bad_meta) {
                     Error(Discarded(Tampered)) => {
                         tampered_checked = true

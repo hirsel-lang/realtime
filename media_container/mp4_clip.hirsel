@@ -118,11 +118,11 @@ fn tracks_plan(vod: Vod, index: u64, mut input: List[VodSample], selection: Opti
                 return Error(InvalidWindow)
             }
             if s.delay != 0 {
-                list.push(mut edits, Edit(duration: s.delay, media_time: -1, rate_integer: 1,
-                    rate_fraction: 0))
+                list.push(mut edits,
+                    Edit(duration: s.delay, media_time: -1, rate_integer: 1, rate_fraction: 0))
             }
-            list.push(mut edits, Edit(duration: s.duration, media_time: time, rate_integer: 1,
-                rate_fraction: 0))
+            list.push(mut edits,
+                Edit(duration: s.duration, media_time: time, rate_integer: 1, rate_fraction: 0))
             (s.first, s.end, s.delay + s.duration)
         },
         None => {

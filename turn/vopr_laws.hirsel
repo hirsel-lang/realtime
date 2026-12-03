@@ -108,8 +108,8 @@ fn vopr_allocations_keep_their_tuple(seed_grant: Env) -> Result[(), turn.TurnErr
         let n = copy_of(nonces[k])
         match vt_draw(seed, mut draws, 5) {
             0 => {
-                let (code, reply) = vt_code(mut rl, now, rnd, o, alice(stun_ice.ALLOCATE, low, n,
-                    list_of1(udp_transport())))
+                let (code, reply) = vt_code(mut rl, now, rnd, o,
+                    alice(stun_ice.ALLOCATE, low, n, list_of1(udp_transport())))
                 if let Some(_) = model[k].relayed {
                     if code != 437 {
                         fail("a second Allocate on a 5-tuple was not 437")
@@ -200,8 +200,8 @@ fn vopr_allocations_keep_their_tuple(seed_grant: Env) -> Result[(), turn.TurnErr
                 }
             },
             _ => {
-                let (code, _) = vt_code(mut rl, now, rnd, o, alice(stun_ice.REFRESH, low, n,
-                    list_of1(lifetime_attr(0))))
+                let (code, _) = vt_code(mut rl, now, rnd, o,
+                    alice(stun_ice.REFRESH, low, n, list_of1(lifetime_attr(0))))
                 if let Some(_) = model[k].relayed {
                     if code != 0 {
                         fail("Refresh 0 on an allocation refused")

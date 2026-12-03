@@ -113,8 +113,8 @@ fn binding_vectors() -> Result[(), stun_ice.Error] {
         fail("RFC 5769 request role missing")
     }
     if req.transaction != TX || !req.fingerprint || req.nominate || role.role != Controlled ||
-        role.tie != 0x932ff9b151263b36 || list.compare_bytes(list.slice(request(), username.lo,
-        username.hi), b"evtj:h6vY") != Equal {
+        role.tie != 0x932ff9b151263b36 || list.compare_bytes(
+        list.slice(request(), username.lo, username.hi), b"evtj:h6vY") != Equal {
         fail("RFC 5769 request attributes")
     }
     if let Some(0x6e0001ff) = req.priority {} else {
@@ -430,10 +430,10 @@ fn selected(agent: stun_ice.Agent, now: u64) -> bool {
 fn full_connectivity() -> Result[(), stun_ice.IceError] {
     let mut agent = new_full()?
     configure_peer(mut agent)?
-    stun_ice.full_add_remote(mut agent, stun_ice.Candidate(component: 1, address: PEER_A,
-        foundation: 2, priority: 0x6e0001ff))?
-    stun_ice.full_add_remote(mut agent, stun_ice.Candidate(component: 1, address: PEER_B,
-        foundation: 2, priority: 0x6e0000ff))?
+    stun_ice.full_add_remote(mut agent,
+        stun_ice.Candidate(component: 1, address: PEER_A, foundation: 2, priority: 0x6e0001ff))?
+    stun_ice.full_add_remote(mut agent,
+        stun_ice.Candidate(component: 1, address: PEER_B, foundation: 2, priority: 0x6e0000ff))?
     let mut scratch: Bytes = list.with_capacity(160)
     list.fill(mut scratch, 160, 0)
     let mut output: Bytes = list.with_capacity(128)
@@ -471,29 +471,29 @@ fn full_connectivity() -> Result[(), stun_ice.IceError] {
     let nomination = stun_ice.full_poll(mut agent, 650000000, entropy(104), mut output,
         mut scratch)?
     expect_send(nomination, output, 46100, backup_nomination())
-    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, nomination_success(), 651000000, entropy(
-        99), mut output, mut scratch)?
+    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, nomination_success(), 651000000,
+        entropy(99), mut output, mut scratch)?
     if !selected(agent, 651000000) || selected(agent, 30651000000) {
         fail("nominated route did not have a 30-second consent window")
     }
     let first_probe = stun_ice.full_poll(mut agent, 4651000000, entropy(105), mut output,
         mut scratch)?
     expect_send(first_probe, output, 46100, consent_probe())
-    let _ = stun_ice.full_receive(mut agent, BASE, PEER_A, consent_success(), 4652000000, entropy(
-        99), mut output, mut scratch)?
+    let _ = stun_ice.full_receive(mut agent, BASE, PEER_A, consent_success(), 4652000000,
+        entropy(99), mut output, mut scratch)?
     if selected(agent, 30651000000) {
         fail("wrong source address extended consent")
     }
-    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, consent_success(), 4653000000, entropy(
-        99), mut output, mut scratch)?
+    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, consent_success(), 4653000000,
+        entropy(99), mut output, mut scratch)?
     if !selected(agent, 30651000000) || selected(agent, 34653000000) {
         fail("consent renewal did not use the authenticated response time")
     }
     let second_probe = stun_ice.full_poll(mut agent, 8651000000, entropy(106), mut output,
         mut scratch)?
     expect_send(second_probe, output, 46100, consent_second())
-    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, consent_revoked(), 8652000000, entropy(
-        99), mut output, mut scratch)?
+    let _ = stun_ice.full_receive(mut agent, BASE, PEER_B, consent_revoked(), 8652000000,
+        entropy(99), mut output, mut scratch)?
     if selected(agent, 8652000000) {
         fail("authenticated 403 did not revoke consent")
     }
@@ -591,8 +591,8 @@ fn minted_credentials() -> Result[(), stun_ice.Error] {
     let mut raw: Bytes = list.with_capacity(20)
     list.fill(mut raw, 20, 0x0b)
     let master = result.unwrap(secret.seal(take raw, "kdf"))
-    let password = result.unwrap(secret.derive_hmac_sha256(master, b"", b"1700000000:alice",
-        "digest"))
+    let password = result.unwrap(
+        secret.derive_hmac_sha256(master, b"", b"1700000000:alice", "digest"))
     let prefix = b"1700000000:alice:example.org:"
     let md5 = result.unwrap(secret.derive_digest(password, Md5, prefix, Base64, b"", "mac"))
     let sha256 = result.unwrap(secret.derive_digest(password, Sha256, prefix, Base64, b"", "mac"))

@@ -92,8 +92,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                         for i in 0u64 .. int.widen(rc) {
                             let b = match rtcp.block(pkt, p, int.narrow(i)) {
                                 Ok(b) => b,
-                                Error(_) => return Error(string.from(
-                                    "rtcp.block failed on valid SR")),
+                                Error(_) => return Error(
+                                    string.from("rtcp.block failed on valid SR")),
                             }
                             list.push(mut blocks, b)
                         }
@@ -114,8 +114,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                         for i in 0u64 .. int.widen(rc) {
                             let b = match rtcp.block(pkt, p, int.narrow(i)) {
                                 Ok(b) => b,
-                                Error(_) => return Error(string.from(
-                                    "rtcp.block failed on valid RR")),
+                                Error(_) => return Error(
+                                    string.from("rtcp.block failed on valid RR")),
                             }
                             list.push(mut blocks, b)
                         }
@@ -141,8 +141,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                                 return Error(string.from("write_bye failed on decoded BYE"))
                             }
                             if re != consumed {
-                                return Error(string.from(
-                                    "write_bye did not re-encode consumed BYE"))
+                                return Error(
+                                    string.from("write_bye did not re-encode consumed BYE"))
                             }
                         }
                     },
@@ -153,8 +153,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                             match rtcp.nack_next(pkt, p, mut cur) {
                                 Ok(None) => break,
                                 Ok(Some(pair)) => list.push(mut pairs, pair),
-                                Error(_) => return Error(string.from(
-                                    "nack_next failed on valid NACK")),
+                                Error(_) => return Error(
+                                    string.from("nack_next failed on valid NACK")),
                             }
                         }
                         if unpadded && list.len(pairs) > 0 && p.end - p.body == 8 + 4 * list.len(
@@ -163,8 +163,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                                 return Error(string.from("write_nack failed on decoded NACK"))
                             }
                             if re != consumed {
-                                return Error(string.from(
-                                    "write_nack did not re-encode consumed NACK"))
+                                return Error(
+                                    string.from("write_nack did not re-encode consumed NACK"))
                             }
                         }
                     },
@@ -174,8 +174,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                                 return Error(string.from("write_pli failed on decoded PLI"))
                             }
                             if re != consumed {
-                                return Error(string.from(
-                                    "write_pli did not re-encode consumed PLI"))
+                                return Error(
+                                    string.from("write_pli did not re-encode consumed PLI"))
                             }
                         }
                     },
@@ -186,8 +186,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                             match rtcp.fir_next(pkt, p, mut cur) {
                                 Ok(None) => break,
                                 Ok(Some(e)) => list.push(mut entries, e),
-                                Error(_) => return Error(string.from(
-                                    "fir_next failed on valid FIR")),
+                                Error(_) => return Error(
+                                    string.from("fir_next failed on valid FIR")),
                             }
                         }
                         if unpadded && list.len(entries) == 1 && p.end - p.body == 16 {
@@ -199,8 +199,8 @@ fn rtcp_total_law(pkt: Bytes) -> Result[(), String] {
                                     return Error(string.from("write_fir failed on decoded FIR"))
                                 }
                                 if re != consumed {
-                                    return Error(string.from(
-                                        "write_fir did not re-encode consumed FIR"))
+                                    return Error(
+                                        string.from("write_fir did not re-encode consumed FIR"))
                                 }
                             }
                         }

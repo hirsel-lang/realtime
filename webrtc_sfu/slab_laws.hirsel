@@ -41,7 +41,7 @@ fn audio_claims_a_full_video_slab() -> Result[(), peer.PeerError] {
     list.fill(mut video, 738, 0x55)
     let mut large: Bytes = list.with_capacity(peer.SLOT + 1)
     list.fill(mut large, peer.SLOT + 1, 0xaa)
-    for slots in[1u32, 2u32] {
+    for slots in [1u32, 2u32] {
         let Rig(p: take session, c: _, cs: take cs, out: take box_) = established_with(150, offer,
             who, client_addr(), slots)
         let mut p = take session

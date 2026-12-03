@@ -202,8 +202,8 @@ pub fn pub_key_of(owner: peer.Gen, id: router.PublicationId) -> PubKey {
 }
 
 fn post_carried(mut a: CascadeAdapter, to: u16, take c: router.Carry) {
-    list.push(mut a.posts, router.Post(to: to, carried: router.Carried(carry: take c,
-        packet: shared.share(a.empty))))
+    list.push(mut a.posts,
+        router.Post(to: to, carried: router.Carried(carry: take c, packet: shared.share(a.empty))))
 }
 
 fn find_room(a: CascadeAdapter, room_name: Bytes) -> Option[u64] {
@@ -323,8 +323,8 @@ pub fn attach_edge_room(mut a: CascadeAdapter, mut hub: LinkHub, room: peer.Room
     }
     let rn = alloc_room_num(mut hub, home_handle)?
     attach_room_stream(mut hub, home_handle, rn, term, true)?
-    send_control(mut hub, home_handle, Attach(room_num: rn, term: term, seq: 1, room_name: clone(
-        room_name)))?
+    send_control(mut hub, home_handle,
+        Attach(room_num: rn, term: term, seq: 1, room_name: clone(room_name)))?
     list.push(mut a.rooms, RoomBinding(room: room, room_name: clone(room_name), role: Edge,
         term: term, limits: limits, home_handle: Some(home_handle), edge_room_num: rn,
         edge_attached: false, term_awaiting_grant: false, pending_term_orders: 0, next_admit_id: 1,
@@ -404,8 +404,8 @@ pub fn request_edge_admit(mut a: CascadeAdapter, mut hub: LinkHub, room_name: By
     let term = a.rooms[ri].term
     let seq = a.rooms[ri].next_room_seq
     a.rooms[ri].next_room_seq += 1
-    send_room_msg(mut hub, h, rn, AdmitReq(room_num: rn, term: term, seq: seq, req_id: req_id,
-        participant_hint: hint))
+    send_room_msg(mut hub, h, rn,
+        AdmitReq(room_num: rn, term: term, seq: seq, req_id: req_id, participant_hint: hint))
 }
 
 fn trim_room_name(raw: Inline[u8, 32]) -> Bytes {
@@ -580,8 +580,8 @@ fn ensure_remote_publications(mut a: CascadeAdapter, ri: u64) {
             }
             if !queued {
                 list.push(mut pending_admits, who)
-                list.push(mut a.changes, Admit(who: peer.Participant(gen: who, room: room),
-                    home: a.unit))
+                list.push(mut a.changes,
+                    Admit(who: peer.Participant(gen: who, room: room), home: a.unit))
             }
         }
         let shape = router.Shape(codec: a.rooms[ri].remote_links[pi].kind, pli: true, fir: true,
@@ -633,8 +633,8 @@ fn set_local_upstream_layer(mut room: RoomBinding, pub_id: router.PublicationId,
             return
         }
     }
-    list.push(mut room.local_layers, LocalLayerMap(pub_id: pub_id, encoding: enc,
-        upstream_layer: Some(ln)))
+    list.push(mut room.local_layers,
+        LocalLayerMap(pub_id: pub_id, encoding: enc, upstream_layer: Some(ln)))
 }
 
 fn local_wanted_mask_for(room: RoomBinding, key: PubKey) -> u8 {
@@ -700,8 +700,8 @@ fn announce_pub_to_edge(mut a: CascadeAdapter, mut hub: LinkHub, ri: u64, ei: u6
         let rid = encode_pub_rid(key.pub_slot, enc, total_encodings, default_rid(enc))
         if let Ok(ln) = announce_layer(mut hub, h, rn, term, seq, key.participant, key.epoch, kind,
             rid) {
-            list.push(mut a.rooms[ri].edges[ei].outbound_layers, OutboundLayer(key: key,
-                encoding: enc, layer_num: ln))
+            list.push(mut a.rooms[ri].edges[ei].outbound_layers,
+                OutboundLayer(key: key, encoding: enc, layer_num: ln))
         }
     }
 }
@@ -840,8 +840,8 @@ fn clear_local_demand(mut a: CascadeAdapter, ri: u64) {
     let room = a.rooms[ri].room
     let my_unit = a.unit
     for (pub_id, info) in router.observer_publications(a.obs, room) {
-        post_carried(mut a, info.home, Demand(room: room, publication: pub_id, src: info.owner,
-            unit: my_unit, mask: 0))
+        post_carried(mut a, info.home,
+            Demand(room: room, publication: pub_id, src: info.owner, unit: my_unit, mask: 0))
     }
 }
 

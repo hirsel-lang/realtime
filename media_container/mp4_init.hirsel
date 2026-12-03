@@ -58,8 +58,9 @@ fn read_trex(input: Bytes, mvex: BoxHeader, id: u32) -> Result[Defaults, Error] 
                 if description != 1 {
                     return Error(Unsupported)
                 }
-                return Ok(Defaults(duration: list.word_be(input, b.body + 12), size: list.word_be(
-                    input, b.body + 16), flags: list.word_be(input, b.body + 20)))
+                return Ok(Defaults(duration: list.word_be(input, b.body + 12),
+                    size: list.word_be(input, b.body + 16), flags: list.word_be(input, b.body +
+                    20)))
             }
         }
         at = b.next
@@ -96,8 +97,8 @@ fn read_track(input: Bytes, trak: BoxHeader, mvex: BoxHeader, receive: scoped fn
     }
     let entry = track_sample_entry(input, mdia)?
     let defaults = read_trex(input, mvex, id)?
-    receive(Track(id: id, timescale: timescale, media: media), defaults, list.slice(input,
-        entry.body, entry.next))
+    receive(Track(id: id, timescale: timescale, media: media), defaults,
+        list.slice(input, entry.body, entry.next))
     Ok(())
 }
 

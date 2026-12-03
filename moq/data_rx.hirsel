@@ -111,8 +111,8 @@ fn attach_or_park_subgroup[D](mut s: Session, mut io: LinkIo[D], stream: LinkStr
         tx_stop(s.link, mut io, stream, RESET_CANCELLED)
         return
     }
-    list.push(mut s.early_streams, EarlyStream(stream: stream, header: SubgroupStream(sh),
-        buf: take buf, fin: fin, at: at))
+    list.push(mut s.early_streams,
+        EarlyStream(stream: stream, header: SubgroupStream(sh), buf: take buf, fin: fin, at: at))
 }
 
 fn attach_or_park_fetch[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, req_id: u64,
@@ -309,8 +309,8 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                 let props_kvs = pending.properties
                 let obj = Object(track: tr, group: group, subgroup: sg, id: pending.id,
                     mode: Subgroup, publisher_priority: prio, status: pending.status,
-                    properties: encode_props_bytes(props_kvs), payload: quic.payload_whole(
-                    shared.new(take payload)))
+                    properties: encode_props_bytes(props_kvs),
+                    payload: quic.payload_whole(shared.new(take payload)))
                 deliver_object(mut s, mut io, take obj, props_kvs, false, header_at, mut out)
                 if s.phase == Ended {
                     return
@@ -480,11 +480,12 @@ fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: Li
                         EndOfRange(kind: kind, end: end) => {
                             let from = if s.rx_fetches[i].has_last {
                                 if s.rx_fetches[i].last_group == end.group {
-                                    codec.Location(group: end.group, object: int.saturating_add(
-                                        s.rx_fetches[i].last_object, 1))
+                                    codec.Location(group: end.group,
+                                        object: int.saturating_add(s.rx_fetches[i].last_object, 1))
                                 } else {
-                                    codec.Location(group: int.saturating_add(
-                                        s.rx_fetches[i].last_group, 1), object: 0)
+                                    codec.Location(
+                                        group: int.saturating_add(s.rx_fetches[i].last_group, 1),
+                                        object: 0)
                                 }
                             } else {
                                 codec.Location(group: 0, object: 0)

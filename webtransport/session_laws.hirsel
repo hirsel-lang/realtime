@@ -42,8 +42,8 @@ fn endpoint_config() -> quic.EndpointConfig {
     let token = result.unwrap(secret.seal(b"WT token key", "kdf"))
     quic.EndpointConfig(member: 0, members: 1, cid: quic.cid_defaults(), max_mtu: 1200,
         retry: quic.retry_defaults(Never), ack: quic.ack_defaults(), path: quic.path_defaults(),
-        reset_key: take reset, token_key: take token, limits: quic.EndpointLimits(connections: 4,
-        unvalidated: 4, datagram_bytes: 65536))
+        reset_key: take reset, token_key: take token,
+        limits: quic.EndpointLimits(connections: 4, unvalidated: 4, datagram_bytes: 65536))
 }
 
 fn identity() -> quic.handshake.Identity {
@@ -53,8 +53,8 @@ fn identity() -> quic.handshake.Identity {
     }
     list.push(mut scalar, 3)
     let mut point: Bytes = list.with_capacity(65)
-    let generated = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar),
-        "tls_serve sign(p256)", mut point))
+    let generated = result.unwrap(
+        secret.sign_key(P256, provide.random_tape(take scalar), "tls_serve sign(p256)", mut point))
     let key = result.unwrap(secret.narrow(generated, "tls_serve"))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, cert_old())
@@ -199,7 +199,7 @@ fn raw_streams(mut side: Side, c: quic.ConnectionHandle, control: Bytes, fin: bo
     quic.StreamId {
     let id = result.unwrap(quic.open(mut side.q, c, false))
     write_all(mut side, c, id, control, fin)
-    for kind in[b"\x02", b"\x03"] {
+    for kind in [b"\x02", b"\x03"] {
         let s = result.unwrap(quic.open(mut side.q, c, false))
         write_all(mut side, c, s, kind, false)
     }
@@ -339,12 +339,12 @@ fn explicit_endpoint_settings(control: Bytes) {
     list.push(mut origins, "https://good.example")
     let origin = result.unwrap(std.http_origin.origin_policy(take origins, true))
     let mut resource_fields: List[String] = list.new()
-    for setting_field in["sessions: 1", "sessions_per_connection: 1", "pending_connects: 1",
+    for setting_field in ["sessions: 1", "sessions_per_connection: 1", "pending_connects: 1",
         "streams_bidi: 4", "streams_uni: 4", "data: 4096", "buffered: 1", "buffered_datagrams: 1",
         "header_bytes: 1024"] {
         list.push(mut resource_fields, clone(setting_field))
     }
-    for trust in[true, false] {
+    for trust in [true, false] {
         let fields: List[String] = if trust {
             clone(admission_fields)
         } else {
@@ -359,8 +359,8 @@ fn explicit_endpoint_settings(control: Bytes) {
                     fail("missing endpoint admission setting must refuse")
                 }
             } else {
-                if let Error(Missing(take name)) = webtransport.read_limits(input, envelope, clone(
-                    origin)) {
+                if let Error(Missing(take name)) = webtransport.read_limits(input, envelope,
+                    clone(origin)) {
                     take name
                 } else {
                     fail("missing endpoint limit must refuse")
@@ -374,8 +374,8 @@ fn explicit_endpoint_settings(control: Bytes) {
             }
         }
     }
-    let admission = result.unwrap(webtransport.read_admission(settings_document(true,
-        admission_fields, None), envelope))
+    let admission = result.unwrap(
+        webtransport.read_admission(settings_document(true, admission_fields, None), envelope))
     let profile_limits: webtransport.Limits = result.unwrap(webtransport.read_limits(
         settings_document(false, resource_fields, None), envelope, clone(origin)))
     list.push(mut resource_fields, "origins: [\"anything\"]")
@@ -409,7 +409,7 @@ fn explicit_endpoint_settings(control: Bytes) {
         grant) {} else {
         fail("the derived window must fit QUIC's u32 page index")
     }
-    for datagrams in[true, false] {
+    for datagrams in [true, false] {
         let mut over_budget: webtransport.Limits = clone(profile_limits)
         if datagrams {
             // Sixteen full datagrams consume 1 MiB before any other storage.
@@ -427,16 +427,17 @@ fn explicit_endpoint_settings(control: Bytes) {
             fail("the endpoint opened with unfunded sessions or parked datagrams")
         }
     }
-    let wt = result.unwrap(webtransport.endpoint(take admission, take profile_limits, settings,
-        grant))
+    let wt = result.unwrap(
+        webtransport.endpoint(take admission, take profile_limits, settings, grant))
     let transport = webtransport.transport(wt)
     let mut server = server_with_transport(take wt, true, take transport)
     let mut client = client_side(limits(1024, 4, false), false)
     let c = raw_client(mut client, mut server)
     let _ = raw_streams(mut client, c, control, false)
     let mut section: Bytes = list.new()
-    h3.qpack.encode_section(connect_fields(b"webtransport-h3", Some(b"server"), Some(
-        b"https://good.example")), mut section)
+    h3.qpack.encode_section(
+        connect_fields(b"webtransport-h3", Some(b"server"), Some(b"https://good.example")),
+        mut section)
     let mut prefix: Bytes = list.new()
     h3.wire.write_head(h3.wire.FRAME_HEADERS, list.len(section), mut prefix)
     let first = result.unwrap(quic.open(mut client.q, c, true))
@@ -562,21 +563,21 @@ fn refusals() -> Result[(), ()] {
             }
         }
         let handle = option.unwrap(asked)
-        let invalid = webtransport.answer(mut server.wt, mut server.q, handle, Accept(
-            protocol: Some("outside"), headers: list.new()))
+        let invalid = webtransport.answer(mut server.wt, mut server.q, handle,
+            Accept(protocol: Some("outside"), headers: list.new()))
         if let Error(State) = invalid {} else {
             fail("the server must refuse a choice outside the offer")
         }
         let mut injected: List[(String, String)] = list.new()
         list.push(mut injected, ("wt-protocol", "\"outside\""))
-        let overridden = webtransport.answer(mut server.wt, mut server.q, handle, Accept(
-            protocol: None, headers: take injected))
+        let overridden = webtransport.answer(mut server.wt, mut server.q, handle,
+            Accept(protocol: None, headers: take injected))
         if let Error(State) = overridden {} else {
             fail("additional headers must not bypass protocol selection")
         }
         let mut accept: List[(String, String)] = list.new()
-        result.unwrap(webtransport.answer(mut server.wt, mut server.q, option.unwrap(asked), Accept(
-            protocol: Some(clone(choice)), headers: take accept)))
+        result.unwrap(webtransport.answer(mut server.wt, mut server.q, option.unwrap(asked),
+            Accept(protocol: Some(clone(choice)), headers: take accept)))
         settle(mut client, mut server, 2)
         let mut ready = false
         for event in client.app {
@@ -590,7 +591,7 @@ fn refusals() -> Result[(), ()] {
     }
     // The raw offer uses two field lines and an escaped quote, backslash and comma.
     let valid_tail: Bytes = b"\"last\";x=?1"
-    let tails: Inline[Bytes, 3] =[clone(valid_tail), b"not-a-string", b"\xff"]
+    let tails: Inline[Bytes, 3] = [clone(valid_tail), b"not-a-string", b"\xff"]
     for last in tails {
         let l = limits(1024, 4, false)
         let mut server = server_side(clone(l), true)
@@ -598,8 +599,8 @@ fn refusals() -> Result[(), ()] {
         let c = raw_client(mut client, mut server)
         let _ = raw_streams(mut client, c, control, false)
         let mut fields = connect_good()
-        list.push(mut fields, field(b"wt-available-protocols",
-            b"\"a,b\";hint=\"x,y\", \"a\\\"b\\\\c\""))
+        list.push(mut fields,
+            field(b"wt-available-protocols", b"\"a,b\";hint=\"x,y\", \"a\\\"b\\\\c\""))
         list.push(mut fields, field(b"wt-available-protocols", last))
         let _ = send_request(mut client, c, fields)
         settle(mut client, mut server, 2)
@@ -623,7 +624,7 @@ fn refusals() -> Result[(), ()] {
         }
     }
     // RFC 9651 Item parsing and draft-17 §3.3's client membership check.
-    for selected in[b"\"outside\"", b"\"chat\";hint=\"x,y\""] {
+    for selected in [b"\"outside\"", b"\"chat\";hint=\"x,y\""] {
         let l = limits(1024, 4, false)
         let mut server = server_side(clone(l), false)
         let mut client = client_side(clone(l), true)
@@ -671,22 +672,23 @@ fn refusals() -> Result[(), ()] {
     refused_row(limits(1024, 4, false), control, connect_fields(b"websocket", Some(b"server"),
         None), 501, 0, "another :protocol")
     // The 4-byte legacy setting and the 8-byte draft-07 setting are the only older offers.
-    for legacy_control in["00 04 07 33 01 ab603742 01", "00 04 0b 33 01 c0000000c671706a 10"] {
+    for legacy_control in ["00 04 07 33 01 ab603742 01", "00 04 0b 33 01 c0000000c671706a 10"] {
         let (status, rest) = raw_row(limits(1024, 4, true), hex_text(legacy_control),
             connect_fields(b"webtransport", Some(b"server"), good))
         expect(status, 0, "the legacy CONNECT awaits an application verdict")
         expect(rest, 0x100000000, "the legacy CONNECT is Requested")
     }
-    refused_row(limits(1024, 4, false), control, connect_fields(b"webtransport", Some(b"server"),
-        good), 501, 0, "the legacy token with draft-17 SETTINGS")
-    refused_row(limits(1024, 4, false), hex_text("00 04 07 33 01 ac7cf000 01"), connect_fields(
-        b"webtransport-h3", Some(b"server"), good), 0, 0x10e,
+    refused_row(limits(1024, 4, false), control,
+        connect_fields(b"webtransport", Some(b"server"), good), 501, 0,
+        "the legacy token with draft-17 SETTINGS")
+    refused_row(limits(1024, 4, false), hex_text("00 04 07 33 01 ac7cf000 01"),
+        connect_fields(b"webtransport-h3", Some(b"server"), good), 0, 0x10e,
         "an unsupported WebTransport codepoint")
-    refused_row(limits(1024, 4, true), hex_text("00 04 05 ab603742 01"), connect_fields(
-        b"webtransport", Some(b"elsewhere"), None), 0, 0x10e,
+    refused_row(limits(1024, 4, true), hex_text("00 04 05 ab603742 01"),
+        connect_fields(b"webtransport", Some(b"elsewhere"), None), 0, 0x10e,
         "a browser WebTransport request without H3_DATAGRAM")
-    refused_row(limits(1024, 4, true), hex_text(CLIENT_CONTROL_NO_DATAGRAM), connect_fields(
-        b"webtransport-h3", Some(b"server"), None), 0, 0x10e,
+    refused_row(limits(1024, 4, true), hex_text(CLIENT_CONTROL_NO_DATAGRAM),
+        connect_fields(b"webtransport-h3", Some(b"server"), None), 0, 0x10e,
         "a draft-17 request without H3_DATAGRAM or Origin")
     // RFC 9114 §4.3.1: no :authority is malformed, H3_MESSAGE_ERROR.
     refused_row(limits(1024, 4, false), control, connect_fields(b"webtransport-h3", None, None), 0,
@@ -698,14 +700,17 @@ fn refusals() -> Result[(), ()] {
             "a WebTransport request with an http scheme")
     }
     // WT-3 step 3: an :authority outside Admission.authorities is 404.
-    refused_row(limits(1024, 4, false), control, connect_fields(b"webtransport-h3", Some(
-        b"elsewhere"), None), 404, 0, "an unknown :authority")
+    refused_row(limits(1024, 4, false), control,
+        connect_fields(b"webtransport-h3", Some(b"elsewhere"), None), 404, 0,
+        "an unknown :authority")
     // Draft-17 §3.2: an Origin outside the policy is 403 and no session.
-    refused_row(limits(1024, 4, false), control, connect_fields(b"webtransport-h3", Some(b"server"),
-        Some(b"https://evil.example")), 403, 0, "an unknown Origin")
+    refused_row(limits(1024, 4, false), control,
+        connect_fields(b"webtransport-h3", Some(b"server"), Some(b"https://evil.example")), 403, 0,
+        "an unknown Origin")
     // WT-3 step 3: require_origin refuses a request without Origin.
-    refused_row(limits(1024, 4, true), control, connect_fields(b"webtransport-h3", Some(b"server"),
-        None), 403, 0, "no Origin with require_origin")
+    refused_row(limits(1024, 4, true), control,
+        connect_fields(b"webtransport-h3", Some(b"server"), None), 403, 0,
+        "no Origin with require_origin")
     // WT-6, RFC 9114 §4.2.2: a field section past header_bytes is H3_MESSAGE_ERROR.
     {
         let mut f = connect_fields(b"webtransport-h3", Some(b"server"), good)
@@ -718,8 +723,9 @@ fn refusals() -> Result[(), ()] {
             "a field section past header_bytes")
     }
     // draft-17 §3.1: a client without SETTINGS_H3_DATAGRAM sends only malformed sessions.
-    refused_row(limits(1024, 4, false), hex_text(CLIENT_CONTROL_NO_DATAGRAM), connect_fields(
-        b"webtransport-h3", Some(b"server"), good), 0, 0x10e, "a client without H3_DATAGRAM")
+    refused_row(limits(1024, 4, false), hex_text(CLIENT_CONTROL_NO_DATAGRAM),
+        connect_fields(b"webtransport-h3", Some(b"server"), good), 0, 0x10e,
+        "a client without H3_DATAGRAM")
     // RFC 9114 §4.1: a well-formed request that is not WebTransport is answered 404.
     {
         let mut f: List[h3.qpack.Field] = list.new()
@@ -736,12 +742,12 @@ fn refusals() -> Result[(), ()] {
         let mut client = client_side(clone(l), false)
         let c = raw_client(mut client, mut server)
         let _ = raw_streams(mut client, c, control, false)
-        let first = send_request(mut client, c, connect_fields(b"webtransport-h3", Some(b"server"),
-            good))
+        let first = send_request(mut client, c,
+            connect_fields(b"webtransport-h3", Some(b"server"), good))
         settle(mut client, mut server, 2)
         expect(requested(server.app), 1, "the first session is Requested")
-        let second = send_request(mut client, c, connect_fields(b"webtransport-h3", Some(b"server"),
-            good))
+        let second = send_request(mut client, c,
+            connect_fields(b"webtransport-h3", Some(b"server"), good))
         settle(mut client, mut server, 3)
         expect(reset_code(client.raw, second), 0x10b, "a second session without flow control")
         expect(reset_code(client.raw, first), 0, "the first session stands")
@@ -749,7 +755,7 @@ fn refusals() -> Result[(), ()] {
     }
     // WT-5: with both peers offering flow control, a CONNECT over the session
     // cap is processed and refused with 429. Exercise both caps independently.
-    for local_cap in[true, false] {
+    for local_cap in [true, false] {
         let mut l = limits(1024, 4, false)
         if local_cap {
             l.limits.sessions_per_connection = 1
@@ -775,8 +781,8 @@ fn refusals() -> Result[(), ()] {
         let c = raw_client(mut client, mut server)
         let mut ids: List[quic.StreamId] = list.new()
         for _ in 0u64 .. 3 {
-            list.push(mut ids, send_request(mut client, c, connect_fields(b"webtransport-h3", Some(
-                b"server"), good)))
+            list.push(mut ids, send_request(mut client, c,
+                connect_fields(b"webtransport-h3", Some(b"server"), good)))
         }
         settle(mut client, mut server, 2)
         expect(reset_code(client.raw, ids[2]), 0x10b, "a CONNECT past pending_connects")

@@ -88,7 +88,7 @@ fn str_arg(a: Args, idx: u64) -> String {
 fn parse_pin(hex_text: String) -> quic.handshake.Pin {
     let mut digest: Bytes = list.new()
     assert(std.hex.decode(mut digest, string.as_bytes(hex_text)))
-    let mut d: Inline[u8, 32] =[0; 32]
+    let mut d: Inline[u8, 32] = [0; 32]
     for i in 0u64 .. 32 {
         d[i] = digest[i]
     }
@@ -191,10 +191,11 @@ type K10Node {
 fn new_k10_node(clock: Clock, random: Random, nid: webrtc_sfu.cascade.NodeId,
     lim: webrtc_sfu.cascade.LinkLimits, p_start: u64, p_count: u64, total: u64) -> K10Node {
     let empty: Bytes = list.new()
-    K10Node(r: webrtc_sfu.router.on_unit(random, clock, 0), a: webrtc_sfu.cascade.cascade_adapter(
-        clock, 1, nid, lim), obs2: webrtc_sfu.router.new_observer(2), out: result.unwrap(
-        webrtc_sfu.peer.outbox(262144, 256)), empty: shared.new(take empty), seq: 0,
-        p_start: p_start, p_count: p_count, total: total, local_pubs: list.new(),
+    K10Node(r: webrtc_sfu.router.on_unit(random, clock, 0),
+        a: webrtc_sfu.cascade.cascade_adapter(clock, 1, nid, lim),
+        obs2: webrtc_sfu.router.new_observer(2),
+        out: result.unwrap(webrtc_sfu.peer.outbox(262144, 256)), empty: shared.new(take empty),
+        seq: 0, p_start: p_start, p_count: p_count, total: total, local_pubs: list.new(),
         subbed_pubs: list.new())
 }
 
@@ -245,14 +246,14 @@ fn k10_sync_subscriptions(mut n: K10Node, mut hub: webrtc_sfu.cascade.LinkHub, n
             }
             let sub: webrtc_sfu.peer.Gen = Gen(id: sub_id, epoch: 1)
             let target: webrtc_sfu.router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-            let _ = k10_apply(mut n, mut hub, now_ns, Subscribe(room: K10_ROOM, who: sub, p: pub_id,
-                section: 0, target: target))
+            let _ = k10_apply(mut n, mut hub, now_ns,
+                Subscribe(room: K10_ROOM, who: sub, p: pub_id, section: 0, target: target))
             any = true
         }
         if any {
             let carried = webrtc_sfu.router.Carried(carry: Wanted(room: K10_ROOM,
-                publication: pub_id, src: info.owner, unit: 2, mask: 1), packet: shared.share(
-                n.empty))
+                publication: pub_id, src: info.owner, unit: 2, mask: 1),
+                packet: shared.share(n.empty))
             let _ = webrtc_sfu.router.accept(mut n.r, now_ns, take carried, mut n.out)
         }
     }
@@ -286,8 +287,8 @@ fn k10_pump(mut n: K10Node, mut hub: webrtc_sfu.cascade.LinkHub, mut m: NodeMetr
             for take p in take posts_r {
                 let webrtc_sfu.router.Post(to: to, carried: take carried) = take p
                 if to == 1 {
-                    webrtc_sfu.cascade.carried(mut n.a, mut hub, webrtc_sfu.router.MonotonicNs(
-                        ns: now_ns), take carried)
+                    webrtc_sfu.cascade.carried(mut n.a, mut hub,
+                        webrtc_sfu.router.MonotonicNs(ns: now_ns), take carried)
                 } else if to == 2 {
                     let webrtc_sfu.router.Carried(carry: take carry, packet: _) = take carried
                     if let Media(room: _, publication: pub_id, src: src, m: media,
@@ -388,15 +389,15 @@ fn emit_json(out: Stdout, name: String, m: NodeMetrics, sr_rx: u64,
             std.json.field_u64(obj, mut members, mut items, "late_ign", late_ign)
             std.json.field_u64(obj, mut members, mut items, "samples", m.all_hist.count)
             std.json.field_u64(obj, mut members, mut items, "remote_samples", m.remote_hist.count)
-            std.json.field_u64(obj, mut members, mut items, "p50_us", hist_quantile_us(m.all_hist,
-                50, 100))
-            std.json.field_u64(obj, mut members, mut items, "p95_us", hist_quantile_us(m.all_hist,
-                95, 100))
-            std.json.field_u64(obj, mut members, mut items, "p99_us", hist_quantile_us(m.all_hist,
-                99, 100))
+            std.json.field_u64(obj, mut members, mut items, "p50_us",
+                hist_quantile_us(m.all_hist, 50, 100))
+            std.json.field_u64(obj, mut members, mut items, "p95_us",
+                hist_quantile_us(m.all_hist, 95, 100))
+            std.json.field_u64(obj, mut members, mut items, "p99_us",
+                hist_quantile_us(m.all_hist, 99, 100))
             std.json.field_u64(obj, mut members, mut items, "max_us", m.all_hist.max_us)
-            std.json.field_u64(obj, mut members, mut items, "remote_p95_us", hist_quantile_us(
-                m.remote_hist, 95, 100))
+            std.json.field_u64(obj, mut members, mut items, "remote_p95_us",
+                hist_quantile_us(m.remote_hist, 95, 100))
         })
     })
     say(out, s)
@@ -406,17 +407,18 @@ fn register_local_participants(mut n: K10Node, mut hub: webrtc_sfu.cascade.LinkH
     for off in 0u64 .. n.p_count {
         let p = n.p_start + off
         let who: webrtc_sfu.peer.Gen = Gen(id: p, epoch: 1)
-        let _ = k10_apply(mut n, mut hub, now_ns, Admit(who: webrtc_sfu.peer.Participant(gen: who,
-            room: K10_ROOM), home: 2))
+        let _ = k10_apply(mut n, mut hub, now_ns,
+            Admit(who: webrtc_sfu.peer.Participant(gen: who, room: K10_ROOM), home: 2))
         // Deterministic unique PublicationIds across all 3 nodes: audio = 2*p - 1, video = 2*p.
         let pid_a: webrtc_sfu.router.PublicationId = PublicationId(p * 2 - 1)
         let pid_v: webrtc_sfu.router.PublicationId = PublicationId(p * 2)
         let _ = k10_apply(mut n, mut hub, now_ns, PublishRemote(room: K10_ROOM, who: who,
-            section: 0, id: pid_a, shape: webrtc_sfu.router.Shape(codec: Opus, pli: true, fir: true,
-            encodings: 1), via: 3))
+            section: 0, id: pid_a,
+            shape: webrtc_sfu.router.Shape(codec: Opus, pli: true, fir: true, encodings: 1),
+            via: 3))
         let _ = k10_apply(mut n, mut hub, now_ns, PublishRemote(room: K10_ROOM, who: who,
-            section: 1, id: pid_v, shape: webrtc_sfu.router.Shape(codec: Vp8, pli: true, fir: true,
-            encodings: 1), via: 3))
+            section: 1, id: pid_v,
+            shape: webrtc_sfu.router.Shape(codec: Vp8, pli: true, fir: true, encodings: 1), via: 3))
         list.push(mut n.local_pubs, (pid_a, pid_v))
     }
     k10_sync_subscriptions(mut n, mut hub, now_ns)
@@ -485,8 +487,8 @@ fn run_single(a: Args, dir: Dir, clock: Clock, random: Random, out: Stdout) -> R
         2, webrtc_sfu.cascade.hub_bytes(lim, 2)))
     let mut n = new_k10_node(clock, random, nid, lim, 1, p_count, p_count)
     let start_ns = host.mono_ns(clock)
-    let _ = result.unwrap(k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM,
-        limits: k10_room_limits())))
+    let _ = result.unwrap(
+        k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM, limits: k10_room_limits())))
     register_local_participants(mut n, mut hub, start_ns)
     let mut local_srs: List[Option[webrtc_sfu.cascade.SrTiming]] = list.with_capacity(p_count)
     list.fill(mut local_srs, p_count, None)
@@ -555,14 +557,14 @@ fn run_home(a: Args, net: Net, dir: Dir, clock: Clock, random: Random, out: Stdo
     let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, SOCKET_OPTS))
     let mut sock = take sock_in
     let start_ns = host.mono_ns(clock)
-    let _ = result.unwrap(k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM,
-        limits: k10_room_limits())))
+    let _ = result.unwrap(
+        k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM, limits: k10_room_limits())))
     let created_ns = std.clock.boot_ns(clock)
     let mut directory = result.unwrap(webrtc_sfu.cascade.sim_directory(created_ns, lim.drift_ppm))
-    let term = result.unwrap(webrtc_sfu.cascade.claim(mut directory, room_name(), nid, 0,
-        created_ns, created_ns)).term
-    result.unwrap(webrtc_sfu.cascade.open_home_room(mut n.a, K10_ROOM, room_name(), term,
-        k10_room_limits()))
+    let term = result.unwrap(
+        webrtc_sfu.cascade.claim(mut directory, room_name(), nid, 0, created_ns, created_ns)).term
+    result.unwrap(
+        webrtc_sfu.cascade.open_home_room(mut n.a, K10_ROOM, room_name(), term, k10_room_limits()))
     let first_send = webrtc_sfu.router.boot_time(clock)
     let _ = result.unwrap(webrtc_sfu.cascade.home_renew_term(mut n.a, mut directory, room_name(),
         first_send, first_send.ns))
@@ -655,10 +657,10 @@ fn run_edge(a: Args, net: Net, dir: Dir, clock: Clock, random: Random, out: Stdo
     let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, SOCKET_OPTS))
     let mut sock = take sock_in
     let start_ns = host.mono_ns(clock)
-    let _ = result.unwrap(k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM,
-        limits: k10_room_limits())))
-    let h = result.unwrap(webrtc_sfu.cascade.dial_addr(mut hub, hid, home_addr, take hp2, start_ns,
-        take id2))
+    let _ = result.unwrap(
+        k10_apply(mut n, mut hub, start_ns, Open(room: K10_ROOM, limits: k10_room_limits())))
+    let h = result.unwrap(
+        webrtc_sfu.cascade.dial_addr(mut hub, hid, home_addr, take hp2, start_ns, take id2))
     let mut attached = false
     let mut local_srs: List[Option[webrtc_sfu.cascade.SrTiming]] = list.with_capacity(p_count)
     list.fill(mut local_srs, p_count, None)

@@ -81,7 +81,7 @@ pub fn canon_clock(c: sdp.Codec) -> u32 {
 /// Canonical `sdp.Extmap` table (IDs 1..=11).
 pub fn canon_extmaps() -> List[sdp.Extmap] {
     let mut out: List[sdp.Extmap] = list.with_capacity(11)
-    let exts: Inline[sdp.Ext, 11] =[Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime,
+    let exts: Inline[sdp.Ext, 11] = [Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime,
         TransportCc, DependencyDescriptor, VideoLayersAllocation, PlayoutDelay, VideoOrientation,
         AbsCaptureTime]
     for ext in exts {
@@ -98,7 +98,7 @@ pub fn canon_extmaps() -> List[sdp.Extmap] {
 /// Canonical `sdp.Format` table (payload types 96..=104).
 pub fn canon_formats() -> List[sdp.Format] {
     let mut out: List[sdp.Format] = list.with_capacity(9)
-    let codecs: Inline[sdp.Codec, 9] =[Opus, Vp8, Vp9, H264, Av1, Rtx, Red, Ulpfec, Flexfec]
+    let codecs: Inline[sdp.Codec, 9] = [Opus, Vp8, Vp9, H264, Av1, Rtx, Red, Ulpfec, Flexfec]
     for codec in codecs {
         let channels: u8 = match codec {
             Opus => 2,
@@ -147,7 +147,7 @@ pub fn rewrite_to_canon(pkt: Bytes, codec: sdp.Codec, src_map: rtp.ext.ExtMap, m
     let dst_map = canon_ext_map()
     let mut w = rtp.ext.writer()
     if let Ok(found) = rtp.ext.scan(src_map, pkt, h) {
-        let kinds: Inline[rtp.ext.Kind, 7] =[AudioLevel, AbsSendTime, DependencyDescriptor,
+        let kinds: Inline[rtp.ext.Kind, 7] = [AudioLevel, AbsSendTime, DependencyDescriptor,
             VideoLayersAllocation, PlayoutDelay, VideoOrientation, AbsCaptureTime]
         for kind in kinds {
             if let Some(el) = rtp.ext.found(found, kind) {

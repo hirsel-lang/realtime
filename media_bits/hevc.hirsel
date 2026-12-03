@@ -223,9 +223,10 @@ pub fn parse_sps(unit: Bytes) -> Result[SequenceParameterSet, Error] {
     let log2_max_poc_lsb: u8 = int.narrow(ue(unit, mut c, 12)? + 4)
     Ok(SequenceParameterSet(id: id, video_id: video_id, temporal_layers: int.narrow(sub_layers + 1),
         temporal_id_nested: nested, profile: profile, chroma_format: int.narrow(chroma),
-        separate_colour_plane: separate, coded_width: int.narrow(width), coded_height: int.narrow(
-        height), width: int.narrow(width - crop_x), height: int.narrow(height - crop_y),
-        luma_depth: luma, log2_max_poc_lsb: log2_max_poc_lsb, chroma_depth: chroma_depth))
+        separate_colour_plane: separate, coded_width: int.narrow(width),
+        coded_height: int.narrow(height), width: int.narrow(width - crop_x),
+        height: int.narrow(height - crop_y), luma_depth: luma, log2_max_poc_lsb: log2_max_poc_lsb,
+        chroma_depth: chroma_depth))
 }
 
 pub type PictureParameterSet {

@@ -19,8 +19,8 @@ fn funded_signal_pool() -> Result[(), ()] {
     let worker = units.fixed_bytes(1, 2, plane, queues, bounds) + 128 + 64 * bytes[Sibling] + 64 *
         bytes[Build] + 32032
     let entry = units.fixed_bytes(0, 2, plane, queues, bounds) + 128 + 64 * bytes[Result[Hello,
-        ServeError]] + 1024 * bytes[Finished] + 64000 + option.unwrap(charge.channel(
-        bytes[peer.RoomId], 2))
+        ServeError]] + 1024 * bytes[Finished] + 64000 + option.unwrap(
+        charge.channel(bytes[peer.RoomId], 2))
     limits.unit_bytes = worker - 1
     match reserve_unit(1, limits, session, queues) {
         Error(Router(Capacity(c))) if c.requested == worker && c.available == worker - 1 => {},
@@ -81,8 +81,8 @@ fn funded_room_client() -> Result[(), ()] {
     let message: Option[u8] = None
     let client = result.unwrap(client_reservation(f, (None : Option[()]), message))
     let expected = 288 + bytes[runner.RoomHandle] + 4096 + 192 + 2 * bytes[Entry[(), u8]] + 2 *
-        bytes[Outgoing[(), u8]] + bytes[u64] + option.unwrap(charge.seq(
-        bytes[runner.room_client.RoomOut[(), u8]], 2))
+        bytes[Outgoing[(), u8]] + bytes[u64] + option.unwrap(
+        charge.seq(bytes[runner.room_client.RoomOut[(), u8]], 2))
     if client.price != expected {
         fail("wrong room task and channel reservation")
     }

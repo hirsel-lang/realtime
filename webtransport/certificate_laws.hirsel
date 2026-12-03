@@ -56,14 +56,14 @@ fn old_only(both: List[quic.handshake.Pin]) -> List[quic.handshake.Pin] {
 @test
 fn certificate_rotation_accepts_either() -> Result[(), ()] waits {
     let l = limits(1024, 4, false)
-    for age in[0u32, 14u32 * 86400u32] {
-        if let Error(CertRotate) = test_endpoint(clone(l), webtransport.Settings(early_expiry: None,
-            cert_rotate: Some(age))) {} else {
+    for age in [0u32, 14u32 * 86400u32] {
+        if let Error(CertRotate) = test_endpoint(clone(l),
+            webtransport.Settings(early_expiry: None, cert_rotate: Some(age))) {} else {
             fail("an invalid rotation age must refuse at endpoint creation")
         }
     }
-    let mut wt = result.unwrap(test_endpoint(take l, webtransport.Settings(early_expiry: None,
-        cert_rotate: Some(12u32 * 86400u32))))
+    let mut wt = result.unwrap(test_endpoint(take l,
+        webtransport.Settings(early_expiry: None, cert_rotate: Some(12u32 * 86400u32))))
     if let Error(Lifetime) = certificate(wt, 101, 15) {
         ()
     } else {
@@ -88,8 +88,8 @@ fn certificate_rotation_accepts_either() -> Result[(), ()] waits {
     let mut first = take first_client
     let _ = fresh_rotation_client(mut server, old_only(before), 24212, true)
     let successor = result.unwrap(certificate(server.wt, 104, 14))
-    result.unwrap(webtransport.rotate(mut server.wt, mut server.q, provide.random(18), now,
-        take successor))
+    result.unwrap(
+        webtransport.rotate(mut server.wt, mut server.q, provide.random(18), now, take successor))
     let after = webtransport.certificate_hashes(server.wt)
     expect(list.len(after), 2, "both pins are still published after rotation")
     if let (Cert(want), Cert(got)) = (before[1], after[0]) {
@@ -102,8 +102,9 @@ fn certificate_rotation_accepts_either() -> Result[(), ()] waits {
     let _ = fresh_rotation_client(mut server, clone(before), 24213, true)
     let _ = fresh_rotation_client(mut server, old_only(before), 24214, false)
     let id = result.unwrap(webtransport.open(mut first.wt, mut first.q, a, false))
-    expect(result.unwrap(webtransport.write(mut first.wt, mut first.q, a, id, b"old connection",
-        true)), 14, "the original connection still writes")
+    expect(
+        result.unwrap(webtransport.write(mut first.wt, mut first.q, a, id, b"old connection", true)),
+        14, "the original connection still writes")
     settle_address(mut first, mut server, rotation_address(24211), 3)
     let (body, fin) = read_all(mut server, option.unwrap(old_server), id)
     if body != b"old connection" || !fin {
@@ -137,12 +138,12 @@ fn tls_serve_only_leaf_first_handshake() -> Result[(), ()] {
     let mut leaf: Bytes = list.new()
     let mut names: List[std.x509_build.San] = list.with_capacity(1)
     list.push(mut names, Dns("server"))
-    result.unwrap(std.x509_build.leaf_p256(mut leaf, issuer, r, leaf_point, 2, "server", names,
-        start, end))
+    result.unwrap(
+        std.x509_build.leaf_p256(mut leaf, issuer, r, leaf_point, 2, "server", names, start, end))
     let pin: quic.handshake.Pin = Cert(std.sha256.hash(leaf))
-    for leaf_first in[true, false] {
-        let wt = result.unwrap(test_endpoint(limits(1024, 4, false),
-            webtransport.default_settings()))
+    for leaf_first in [true, false] {
+        let wt = result.unwrap(
+            test_endpoint(limits(1024, 4, false), webtransport.default_settings()))
         let transport = webtransport.transport(wt)
         let mut pem: Bytes = list.new()
         if leaf_first {
@@ -153,8 +154,8 @@ fn tls_serve_only_leaf_first_handshake() -> Result[(), ()] {
             result.unwrap(std.pem.write(mut pem, Certificate, leaf, 1024))
         }
         let chain = result.unwrap(webtransport.pem_certificate_chain(take pem))
-        let server_id: quic.handshake.Identity = Identity(chain: take chain, key: secret.share(
-            served_key), alg: P256)
+        let server_id: quic.handshake.Identity = Identity(chain: take chain,
+            key: secret.share(served_key), alg: P256)
         let mut server = server_with_identity(take wt, true, take transport, take server_id)
         let mut leaf_pins: List[quic.handshake.Pin] = list.with_capacity(1)
         list.push(mut leaf_pins, clone(pin))

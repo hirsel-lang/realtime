@@ -402,8 +402,8 @@ fn consent_response(mut agent: Agent, base: Addr, peer: Addr, msg: Message, now:
                             next.expires = int.saturating_add(now, CONSENT_LIFE)
                         }
                     }
-                    agent.seats[i] = Seat(component: active.route.path.component, selected: Some(
-                        next))
+                    agent.seats[i] = Seat(component: active.route.path.component,
+                        selected: Some(next))
                     return true
                 }
             }
@@ -481,7 +481,7 @@ pub fn full_revoke(mut agent: Agent, path: Path, now: u64) {
                 active.route.path.peer) {
                 let mut next = active
                 next.expires = now
-                next.probes =[None; 8]
+                next.probes = [None; 8]
                 agent.seats[i] = Seat(component: path.component, selected: Some(next))
             }
         }

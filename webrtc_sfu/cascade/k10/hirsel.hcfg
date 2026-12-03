@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/cascade_k10",
-    version: "1.0.0",
+    version: "1.0.1",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [("node.hirsel", "main")],
@@ -9,10 +9,10 @@ pkg_v1.Package(
         ("quic", Published(
             package: "hirsel.ai/quic",
             major: 1,
-            root: "sha256:f1b60d02e9a3874f15867df797332a12624b96b4da204a1ce30ee51bddce1939",
+            root: "sha256:867cecb88a269fa23518eccd210e664dd8b4a27ac8ec6731a55644300b85d0b4",
             locator: Git(
                 url: "https://github.com/hirsel-lang/quic",
-                rev: "a5748c22884d8d3458ca756599f0e289aff046d4",
+                rev: "aa80186af7819452587de4dad439f247be3e1602",
                 reference: None,
                 dir: None,
             ),

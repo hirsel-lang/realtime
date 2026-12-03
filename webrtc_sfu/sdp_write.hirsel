@@ -35,7 +35,7 @@ fn append(mut out: Bytes, input: Bytes) {
 }
 
 fn number(mut out: Bytes, value: u64) {
-    let mut buf: Inline[u8, 64] =[0; 64]
+    let mut buf: Inline[u8, 64] = [0; 64]
     let first = int.radix_digits(value, 10, mut buf)
     for i in first .. 64 {
         list.push(mut out, buf[i])
@@ -362,7 +362,7 @@ fn validate_section(s: Section, index: u8) -> Result[(), SdpError] {
     if s.mid_len != 0 && !valid_id(section_id(s), false) {
         return Error(NoMid(index))
     }
-    if s.mid_len == 0 && s.mid !=[0; 16] {
+    if s.mid_len == 0 && s.mid != [0; 16] {
         return Error(NoMid(index))
     }
     if list.len(s.formats) > FORMAT_LIMIT {

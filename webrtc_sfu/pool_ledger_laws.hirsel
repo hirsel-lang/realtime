@@ -45,15 +45,16 @@ fn ledger_run(net: Net, clock: Clock) waits {
     list.push(mut free, 3 * on0 + spare)
     list.push(mut free, 3 * on1 + spare)
     let fixture = hall(net, clock, 34500)
-    let mut t = PoolSig(h: take fixture, p: signal.rooms(4, signal.ledger(take free, 2, session,
-        law_client())), stalled: None, answered: list.new(), pubs: list.new(), offers: list.new(),
-        refused: list.new(), fenced: list.new(), refused_out: 0)
-    let a = option.unwrap(signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"a"), limits,
-        echo_embed()))
-    let _ = option.unwrap(signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"b"), limits,
-        echo_embed()))
-    let _ = option.unwrap(signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"c"), limits,
-        echo_embed()))
+    let mut t = PoolSig(h: take fixture,
+        p: signal.rooms(4, signal.ledger(take free, 2, session, law_client())), stalled: None,
+        answered: list.new(), pubs: list.new(), offers: list.new(), refused: list.new(),
+        fenced: list.new(), refused_out: 0)
+    let a = option.unwrap(
+        signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"a"), limits, echo_embed()))
+    let _ = option.unwrap(
+        signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"b"), limits, echo_embed()))
+    let _ = option.unwrap(
+        signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"c"), limits, echo_embed()))
     if both_free(t) != (spare, spare) {
         fail("three rooms did not reserve their shares on every unit")
     }
@@ -89,7 +90,7 @@ fn ledger_run(net: Net, clock: Clock) waits {
     }
     pool_idle(mut t)
     let mut took = 0u64
-    for p in[2u32, 3u32] {
+    for p in [2u32, 3u32] {
         if answered_in(t, a, p) {
             took += 1
         }

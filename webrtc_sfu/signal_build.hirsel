@@ -50,7 +50,7 @@ fn host_candidate(at: Addr) -> Bytes {
 pub fn build(h: Home, r: Random, b: Build) -> Result[(peer.PeerSession, peer.OfferAnswer),
     router.RouterError] {
     let print = dtls.fingerprint(h.id, Sha256)
-    let mut fingerprint: Inline[u8, 32] =[0u8; 32]
+    let mut fingerprint: Inline[u8, 32] = [0u8; 32]
     for i in 0u64 .. 32 {
         fingerprint[i] = print.digest[i]
     }
@@ -75,7 +75,7 @@ pub fn build(h: Home, r: Random, b: Build) -> Result[(peer.PeerSession, peer.Off
     let mut agreed = sdp.negotiated(local)
     sdp.answer(h.policy, None, offer, local, mut reply, mut agreed) ?=> |take e| Peer(Sdp(e))
     let answer = peer.offer_answer(reply, agreed, 0, b.publish) ?=> |take e| Peer(take e)
-    let session = peer.open(take local, dtls.share_identity(h.id), r, h.at, h.limits, shared.share(
-        h.policy), agreed, b.who) ?=> |take e| Peer(e)
+    let session = peer.open(take local, dtls.share_identity(h.id), r, h.at, h.limits,
+        shared.share(h.policy), agreed, b.who) ?=> |take e| Peer(e)
     Ok((take session, take answer))
 }

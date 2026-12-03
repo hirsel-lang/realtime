@@ -121,7 +121,7 @@ fn fingerprint(b: Bytes) -> Option[Inline[u8, 32]] {
     if list.len(b) != 95 {
         return None
     }
-    let mut fp: Inline[u8, 32] =[0; 32]
+    let mut fp: Inline[u8, 32] = [0; 32]
     for i in 0u64 .. 32 {
         let at = i * 3
         let hi = parse_hex(b[at])?
@@ -199,7 +199,7 @@ fn supported_codec(value: Bytes) -> Option[(Codec, u32, u8)] {
     } else {
         1
     }
-    for codec in[Opus, Vp8, Vp9, H264, Av1, Rtx, Red, Ulpfec, Flexfec] {
+    for codec in [Opus, Vp8, Vp9, H264, Av1, Rtx, Red, Ulpfec, Flexfec] {
         let expected_clock: u64 = if codec == Opus || codec == Red {
             48000
         } else {
@@ -286,7 +286,7 @@ fn parse_extmap(b: Bytes, at: u64, mut out: List[Extmap]) -> Result[(), SdpError
         }
         dir = Some(d)
     }
-    for ext in[Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime, TransportCc,
+    for ext in [Mid, RidExtension, RepairedRid, AudioLevel, AbsSendTime, TransportCc,
         DependencyDescriptor, VideoLayersAllocation, PlayoutDelay, VideoOrientation,
         AbsCaptureTime] {
         if same(fields[1], ext_uri(ext)) {
@@ -827,8 +827,8 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
                 } else {
                     split
                 }
-                section_attr(list.slice(b, 0, split), list.slice(b, lo, list.len(b)), int.narrow(
-                    list.len(out.sections)), at, mut draft)?
+                section_attr(list.slice(b, 0, split), list.slice(b, lo, list.len(b)),
+                    int.narrow(list.len(out.sections)), at, mut draft)?
             }
         } else {
             session_line(kind, b, at, mut session, mut out)?

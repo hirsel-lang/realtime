@@ -72,8 +72,8 @@ fn pool_reopened_room_takes_no_stale_message() -> Result[(), router.RouterError]
     let _ = settle(mut w, 0, Admit(who: peer.Participant(gen: p.who, room: a), home: 0), mut log)
     let _ = settle(mut w, 0, Admit(who: peer.Participant(gen: q.who, room: a), home: 0), mut log)
     let _ = settle(mut w, 0, Admit(who: peer.Participant(gen: s.who, room: a), home: 1), mut log)
-    let pa = published(settle(mut w, 0, Publish(room: a, who: p.who, section: 0, id: PublicationId(
-        0), shape: None), mut log))
+    let pa = published(settle(mut w, 0,
+        Publish(room: a, who: p.who, section: 0, id: PublicationId(0), shape: None), mut log))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let _ = settle(mut w, 0, Subscribe(room: a, who: q.who, p: pa, section: 2, target: base),
         mut log)
@@ -129,10 +129,10 @@ fn pool_reopened_room_takes_no_stale_message() -> Result[(), router.RouterError]
         mut log)
     let _ = settle_holding(mut w, now, Admit(who: peer.Participant(gen: s2.who, room: b), home: 1),
         mut log)
-    let pb = published(settle_holding(mut w, now, Publish(room: b, who: p2.who, section: 0,
-        id: PublicationId(0), shape: None), mut log))
-    let _ = settle_holding(mut w, now, Subscribe(room: b, who: s2.who, p: pb, section: 2,
-        target: base), mut log)
+    let pb = published(settle_holding(mut w, now,
+        Publish(room: b, who: p2.who, section: 0, id: PublicationId(0), shape: None), mut log))
+    let _ = settle_holding(mut w, now,
+        Subscribe(room: b, who: s2.who, p: pb, section: 2, target: base), mut log)
     // Unit 1 now takes the held messages.
     list.clear(mut log)
     let taken = units.counts(w.u1).media
@@ -232,13 +232,13 @@ fn pool_revoke_waits_for_no_other_room() -> Result[(), router.RouterError] {
     // has 100 joins in all.
     let now = 0u64
     for k in 0u64 .. 100 {
-        result.unwrap(units.begin(mut w.u0, now, Admit(who: peer.Participant(gen: gen_of(2 + k % 8),
-            room: b), home: 1)))
+        result.unwrap(units.begin(mut w.u0, now,
+            Admit(who: peer.Participant(gen: gen_of(2 + k % 8), room: b), home: 1)))
     }
-    result.unwrap(units.begin(mut w.u0, now, Admit(who: peer.Participant(gen: gen_of(2), room: c),
-        home: 1)))
-    result.unwrap(units.begin(mut w.u0, now, Admit(who: peer.Participant(gen: gen_of(2), room: d),
-        home: 1)))
+    result.unwrap(
+        units.begin(mut w.u0, now, Admit(who: peer.Participant(gen: gen_of(2), room: c), home: 1)))
+    result.unwrap(
+        units.begin(mut w.u0, now, Admit(who: peer.Participant(gen: gen_of(2), room: d), home: 1)))
     // Room a revokes P with every slot taken: a fence is admitted in the turn it is
     // asked, and unit 0, the first to apply it, has fenced P before any other unit turns.
     result.unwrap(units.begin(mut w.u0, now, Revoke(room: a, id: 1, epoch: 1)))
@@ -342,8 +342,8 @@ fn m12_identity() -> quic.handshake.Identity {
     }
     list.push(mut scalar, 3)
     let mut point: Bytes = list.with_capacity(65)
-    let generated = result.unwrap(secret.sign_key(P256, provide.random_tape(take scalar),
-        "tls_serve sign(p256)", mut point))
+    let generated = result.unwrap(
+        secret.sign_key(P256, provide.random_tape(take scalar), "tls_serve sign(p256)", mut point))
     let key = result.unwrap(secret.narrow(generated, "tls_serve"))
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, m12_cert())
@@ -355,8 +355,8 @@ fn m12_ep_cfg() -> quic.EndpointConfig {
     let token = result.unwrap(secret.seal(b"M12 bridge token", "kdf"))
     quic.EndpointConfig(member: 0, members: 1, cid: quic.cid_defaults(), max_mtu: 1200,
         retry: quic.retry_defaults(Never), ack: quic.ack_defaults(), path: quic.path_defaults(),
-        reset_key: take reset, token_key: take token, limits: quic.EndpointLimits(connections: 8,
-        unvalidated: 8, datagram_bytes: 262144))
+        reset_key: take reset, token_key: take token,
+        limits: quic.EndpointLimits(connections: 8, unvalidated: 8, datagram_bytes: 262144))
 }
 
 fn m12_web_endpoint() -> webtransport.Endpoint {
@@ -367,8 +367,8 @@ fn m12_web_endpoint() -> webtransport.Endpoint {
         sessions_per_connection: 4, pending_connects: 4, streams_bidi: 32, streams_uni: 32,
         data: 262144, buffered: 16, buffered_datagrams: 16, header_bytes: 4096)
     result.unwrap(webtransport.endpoint(take admission, take limits,
-        webtransport.default_settings(), webtransport.TransportGrant(connections: 8,
-        memory_bytes: 33554432)))
+        webtransport.default_settings(),
+        webtransport.TransportGrant(connections: 8, memory_bytes: 33554432)))
 }
 
 fn m12_moq_limits() -> moq.Limits {
@@ -443,8 +443,8 @@ fn m12_step_bridge(mut r: M12Rig, hold_staged: bool) waits {
     while let Ok(take cm) = conn.try_receive(r.b_ctrl) {
         let units.ControlMessage(step: take step, opus_fmtp: _) = take cm
         if let Some(take ack) = bridge.control(mut r.b, now, take step) {
-            let _ = conn.try_send(r.doors[0].control, units.ControlMessage(step: take ack,
-                opus_fmtp: None))
+            let _ = conn.try_send(r.doors[0].control,
+                units.ControlMessage(step: take ack, opus_fmtp: None))
         }
     }
     // 2. Drain media inbox from publisher home units.
@@ -592,12 +592,12 @@ fn m12_carried(mut r: M12Rig, owner: peer.Gen, p: router.PublicationId, index: u
     let now = host.mono_ns(r.clock)
     let room = room_id()
     let m = peer.MediaIn(section: 0, encoding: 0, ssrc: 1, index: index, pt: 0, ts: ts,
-        wide: int.widen(ts), reset: false, marker: marker, payload_at: 0, payload_len: list.len(
-        data), audio_level: None, voice: None, layer: None, dd_at: 0, dd_len: 0, orientation: None,
-        capture: None, plan: None)
+        wide: int.widen(ts), reset: false, marker: marker, payload_at: 0,
+        payload_len: list.len(data), audio_level: None, voice: None, layer: None, dd_at: 0,
+        dd_len: 0, orientation: None, capture: None, plan: None)
     bridge.carried(mut r.b, now, router.Carried(carry: Media(room: room, publication: p, src: owner,
-        m: m, handle: 0, fresh: true, speaking: false, rate: 0, dropped: 0), packet: shared.new(
-        take data)))
+        m: m, handle: 0, fresh: true, speaking: false, rate: 0, dropped: 0),
+        packet: shared.new(take data)))
 }
 
 fn m12_done(events: List[moq.Event], id: moq.RequestId, reason: u64) -> bool {
@@ -672,13 +672,13 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     list.push(mut doors, take d1)
     list.push(mut doors, take d2)
     list.push(mut doors, take d3)
-    let mut u0 = result.unwrap(units.unit(provide.random(8800), clock, 0, doors, take c0, take m0,
-        65536, 64, TEST_PLANE))
+    let mut u0 = result.unwrap(
+        units.unit(provide.random(8800), clock, 0, doors, take c0, take m0, 65536, 64, TEST_PLANE))
     result.unwrap(units.set_virtual(mut u0, option.unwrap(units.virtual_unit(3))))
-    let mut u1 = result.unwrap(units.unit(provide.random(8801), clock, 1, doors, take c1, take m1,
-        65536, 64, TEST_PLANE))
-    let mut u2 = result.unwrap(units.unit(provide.random(8802), clock, 2, doors, take c2, take m2,
-        65536, 64, TEST_PLANE))
+    let mut u1 = result.unwrap(
+        units.unit(provide.random(8801), clock, 1, doors, take c1, take m1, 65536, 64, TEST_PLANE))
+    let mut u2 = result.unwrap(
+        units.unit(provide.random(8802), clock, 2, doors, take c2, take m2, 65536, 64, TEST_PLANE))
     let mlim = m12_moq_limits()
     let b_cfg = bridge.BridgeConfig(unit: 3, window: 128, max_wait_us: 15000, max_frame_bytes: 750,
         mode: StreamsAndDatagrams)
@@ -692,8 +692,8 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     } else {
         (None, None)
     }
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(m12_identity()),
-        transport: moq.transport_config(mlim)))
+    list.push(mut profiles,
+        quic.ListenerProfile(identity: Some(m12_identity()), transport: moq.transport_config(mlim)))
     let b_quic = result.unwrap(quic.endpoint(provide.random(8803), m12_ep_cfg(), take profiles))
     let br = result.unwrap(bridge.bridge(clock, b_cfg, take b_quic, take server_w, 1200, mlim, 4,
         "sfu.bridge", "/room"))
@@ -702,8 +702,8 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let web_session = if let Some(mut endpoint) = sub_io.driver.w {
         let mut protocols: List[String] = list.new()
         list.push(mut protocols, moq.ALPN)
-        Some(result.unwrap(webtransport.connect(mut endpoint, mut sub_io.driver.q, host.mono_ns(
-            clock), b_addr, "https://sfu.bridge/room", m12_pins(), take protocols)))
+        Some(result.unwrap(webtransport.connect(mut endpoint, mut sub_io.driver.q,
+            host.mono_ns(clock), b_addr, "https://sfu.bridge/room", m12_pins(), take protocols)))
     } else {
         None
     }
@@ -714,8 +714,8 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
             "server", m12_pins(), None, moq.transport_config(mlim)))
         option.unwrap(moq.native_link(mut sub_io.driver, conn_id))
     }
-    let sub_sess = result.unwrap(moq.link_session(sub_io, sub_link, Client, Subscriber, mlim,
-        moq.session_bytes(mlim)))
+    let sub_sess = result.unwrap(
+        moq.link_session(sub_io, sub_link, Client, Subscriber, mlim, moq.session_bytes(mlim)))
     // Two WebRTC publishers: X on unit 1, Y on unit 2.
     let room = room_id()
     let x = gen_of(1)
@@ -768,19 +768,19 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let _ = m12_call(mut r, Admit(who: peer.Participant(gen: y, room: room), home: 2), false)
     let _ = m12_call(mut r, Admit(who: peer.Participant(gen: seat_bridge, room: room), home: 3),
         false)
-    let px_pub = published(m12_call(mut r, Publish(room: room, who: x, section: 0,
-        id: PublicationId(0), shape: None), false))
-    let py_pub = published(m12_call(mut r, Publish(room: room, who: y, section: 0,
-        id: PublicationId(0), shape: None), false))
-    let py_audio = published(m12_call(mut r, Publish(room: room, who: y, section: 2,
-        id: PublicationId(0), shape: None), false))
+    let px_pub = published(m12_call(mut r,
+        Publish(room: room, who: x, section: 0, id: PublicationId(0), shape: None), false))
+    let py_pub = published(m12_call(mut r,
+        Publish(room: room, who: y, section: 0, id: PublicationId(0), shape: None), false))
+    let py_audio = published(m12_call(mut r,
+        Publish(room: room, who: y, section: 2, id: PublicationId(0), shape: None), false))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-    let _ = m12_call(mut r, Subscribe(room: room, who: seat_bridge, p: px_pub, section: 0,
-        target: base), false)
-    let _ = m12_call(mut r, Subscribe(room: room, who: seat_bridge, p: py_pub, section: 1,
-        target: base), false)
-    let _ = m12_call(mut r, Subscribe(room: room, who: seat_bridge, p: py_audio, section: 2,
-        target: base), false)
+    let _ = m12_call(mut r,
+        Subscribe(room: room, who: seat_bridge, p: px_pub, section: 0, target: base), false)
+    let _ = m12_call(mut r,
+        Subscribe(room: room, who: seat_bridge, p: py_pub, section: 1, target: base), false)
+    let _ = m12_call(mut r,
+        Subscribe(room: room, who: seat_bridge, p: py_audio, section: 2, target: base), false)
     if !result.unwrap(units.post_bridge(mut r.u0, room, 1, Some(750))) {
         fail("M12: virtual bridge control inbox was full during install")
     }
@@ -804,11 +804,11 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let tr_y = bridge.track_name(room, y, Vp8, 0, 0)
     let sub_x_id = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock),
         clone(tr_x), NoFilter, 10, None))
-    let _ = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock), clone(
-        tr_y), NoFilter, 10, None))
+    let _ = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock),
+        clone(tr_y), NoFilter, 10, None))
     let tr_audio = bridge.track_name(room, y, Opus, 2, 0)
-    let _ = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock), clone(
-        tr_audio), NoFilter, 10, None))
+    let _ = result.unwrap(moq.subscribe(mut r.sub_sess, mut r.sub_io, host.mono_ns(r.clock),
+        clone(tr_audio), NoFilter, 10, None))
     for _ in 0u64 .. 24 {
         m12_tick(mut r, false)
     }
@@ -1048,10 +1048,10 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     r.px.c = Client(who: fresh, at: ax, cs: take fresh_crypto)
     r.px.mark = 0x93
     let _ = m12_call(mut r, Admit(who: peer.Participant(gen: fresh, room: room), home: 1), false)
-    let newest = published(m12_call(mut r, Publish(room: room, who: fresh, section: 0,
-        id: PublicationId(0), shape: None), false))
-    let _ = m12_call(mut r, Subscribe(room: room, who: seat_bridge, p: newest, section: 0,
-        target: base), false)
+    let newest = published(m12_call(mut r,
+        Publish(room: room, who: fresh, section: 0, id: PublicationId(0), shape: None), false))
+    let _ = m12_call(mut r,
+        Subscribe(room: room, who: seat_bridge, p: newest, section: 0, target: base), false)
     if bridge.track_name(room, fresh, Vp8, 0, 0) != tr_x {
         fail("M12: the higher generation did not reuse the track name")
     }

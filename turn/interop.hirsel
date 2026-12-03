@@ -320,8 +320,8 @@ fn run_relay(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
     let nonce_key = result.unwrap(secret.seal(take nonce_bytes, "mac"))
     let mut username: Bytes = list.new()
     let mut password: Bytes = list.new()
-    result.unwrap(turn.mint(master, now_of(clock).unix_s + 3600, b"pion", mut username,
-        mut password))
+    result.unwrap(
+        turn.mint(master, now_of(clock).unix_s + 3600, b"pion", mut username, mut password))
     let mut c = turn.relay_defaults(take realm)
     let mut allow: List[turn.Allow] = list.new()
     list.push(mut allow, turn.Allow(prefix: turn.Prefix(ip: std.net.LOCALHOST_V4, bits: 32),

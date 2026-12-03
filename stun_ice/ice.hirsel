@@ -277,8 +277,8 @@ pub fn full_add_remote(mut agent: Agent, candidate: Candidate) -> Result[(), Ice
             }
             agent.pairs[i] = next
         } else {
-            list.push(mut agent.pairs, new_pair(local, candidate.address, candidate.priority, Some(
-                candidate.foundation)))
+            list.push(mut agent.pairs,
+                new_pair(local, candidate.address, candidate.priority, Some(candidate.foundation)))
         }
     }
     Ok(())
@@ -470,7 +470,7 @@ fn remember_early(mut agent: Agent, path: Path, packet: Bytes, ufrag: Range, pri
     if list.len(agent.pending) == agent.pair_limit {
         return Error(PairLimit)
     }
-    let mut fragment: Inline[u8, 256] =[0; 256]
+    let mut fragment: Inline[u8, 256] = [0; 256]
     for i in 0u64 .. len {
         fragment[i] = supplied[i]
     }

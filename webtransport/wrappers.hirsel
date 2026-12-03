@@ -277,8 +277,8 @@ pub fn send_datagram(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle,
     if !quic.framed_prepend_varint(mut framed, sid / 4) {
         return Error(State)
     }
-    match quic.send_datagram(mut e, w.conns[i].handle, take framed, p, quic.DatagramTag(
-        owner: datagram_owner(sid), tag: tag)) {
+    match quic.send_datagram(mut e, w.conns[i].handle, take framed, p,
+        quic.DatagramTag(owner: datagram_owner(sid), tag: tag)) {
         Ok(()) => Ok(()),
         Error(err) => Error(Quic(err)),
     }
@@ -293,6 +293,6 @@ pub fn drop_datagrams(w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, tag: 
         return 0
     }
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
-    quic.drop_datagrams(mut e, w.conns[i].handle, quic.DatagramTag(owner: datagram_owner(sid),
-        tag: tag))
+    quic.drop_datagrams(mut e, w.conns[i].handle,
+        quic.DatagramTag(owner: datagram_owner(sid), tag: tag))
 }

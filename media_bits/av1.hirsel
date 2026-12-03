@@ -9,24 +9,19 @@ pub type Obu {
     end: u64
 }
 
-fn leb128(data: Bytes, mut at: u64, end: u64) -> Result[u64, Error] {
-    let mut value: u64 = 0
-    for octet in 0u64 .. 8 {
-        if at == end {
-            return Error(Truncated)
-        }
-        let byte = data[at]
-        at += 1
-        let part: u64 = int.widen(byte & 127)
-        value |= part << (7 * octet)
-        if (byte & 128) == 0 {
-            if value > 4294967295 {
-                return Error(InvalidLength)
-            }
-            return Ok(value)
-        }
+fn leb128(data: Bytes, mut at: u64, end: u64) -> Result[u64, Error] noalloc {
+    let mut reader = bitpack.cursor(data, at, end) ?=> |_| Truncated
+    // AV1 permits eight octets. Check its value limit after the terminator.
+    let policy = bitpack.VarintPolicy(max_octets: 8, max_value: 0xffffffffffffff, minimal: false)
+    let value = bitpack.take_uleb128(mut reader, policy) ?=> |e| match e {
+        MissingOctet(_) => Truncated,
+        _ => InvalidLength,
     }
-    Error(InvalidLength)
+    if value > 0xffffffff {
+        return Error(InvalidLength)
+    }
+    at = bitpack.position(reader)
+    Ok(value)
 }
 
 // Parse one OBU beginning at start. The caller supplies exactly one remaining

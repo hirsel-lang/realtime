@@ -152,8 +152,8 @@ fn start(mut w: Writer, key: bool, data: Bytes, mut out: Bytes) -> Result[(), Er
             }
             let (entry, width, height) = avc3_entry(data)?
             list.reserve(mut w.scratch, 1024 + list.len(entry))
-            let track = media_container.mp4.Track(id: 1, timescale: 90000, media: Video(width,
-                height))
+            let track = media_container.mp4.Track(id: 1, timescale: 90000,
+                media: Video(width, height))
             media_container.mp4.write_init(mut w.scratch, track, entry) ?=> |_| Container
             list.append(mut out, w.scratch)
             Ok(())
@@ -187,8 +187,9 @@ fn page(mut w: Writer, body: Bytes, granule: u64, first: bool, last: bool, mut o
         rest -= 255
     }
     list.push(mut laces, int.narrow(rest))
-    let header = media_container.ogg.Header(flags: media_container.ogg.Flags(continued: false,
-        beginning: first, ending: last), granule: granule, serial: SERIAL, sequence: w.sequence)
+    let header = media_container.ogg.Header(
+        flags: media_container.ogg.Flags(continued: false, beginning: first, ending: last),
+        granule: granule, serial: SERIAL, sequence: w.sequence)
     let _ = media_container.ogg.write_page(mut w.scratch, header, laces, body) ?=> |_| Container
     list.append(mut out, w.scratch)
     list.append(mut out, body)
@@ -344,8 +345,8 @@ fn fragment(mut w: Writer, take h: Held, duration: u32, mut out: Bytes) -> Resul
         0x01010000
     }
     let mut samples: List[media_container.mp4.Sample] = list.new()
-    list.push(mut samples, media_container.mp4.Sample(duration: duration, size: int.narrow(list.len(
-        h.data)), flags: flags, composition_offset: 0))
+    list.push(mut samples, media_container.mp4.Sample(duration: duration,
+        size: int.narrow(list.len(h.data)), flags: flags, composition_offset: 0))
     w.sequence += 1
     let decode: u64 = int.narrow(ticks(h.at))
     media_container.mp4.write_fragment(mut w.scratch, 1, w.sequence, decode,

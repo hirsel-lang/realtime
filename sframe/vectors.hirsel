@@ -13,114 +13,114 @@ fn header_cases() -> List[HeaderCase] {
     list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x00000000000000ff, header: "08ff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000000000100, header: "090100"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x000000000000ffff, header: "09ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000000010000,
-        header: "0a010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000000ffffff,
-        header: "0affffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000001000000,
-        header: "0b01000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x00000000ffffffff,
-        header: "0bffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000100000000,
-        header: "0c0100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x000000ffffffffff,
-        header: "0cffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000010000000000,
-        header: "0d010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0000ffffffffffff,
-        header: "0dffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0001000000000000,
-        header: "0e01000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x00ffffffffffffff,
-        header: "0effffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0x0100000000000000,
-        header: "0f0100000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000000, ctr: 0xffffffffffffffff,
-        header: "0fffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000000010000, header: "0a010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000000ffffff, header: "0affffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000001000000, header: "0b01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x00000000ffffffff, header: "0bffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000000100000000, header: "0c0100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x000000ffffffffff, header: "0cffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000010000000000, header: "0d010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0000ffffffffffff, header: "0dffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0001000000000000, header: "0e01000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x00ffffffffffffff, header: "0effffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0x0100000000000000, header: "0f0100000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000000, ctr: 0xffffffffffffffff, header: "0fffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000000000, header: "10"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000000001, header: "11"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x00000000000000ff, header: "18ff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000000100, header: "190100"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x000000000000ffff, header: "19ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000010000,
-        header: "1a010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000ffffff,
-        header: "1affffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000001000000,
-        header: "1b01000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x00000000ffffffff,
-        header: "1bffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000100000000,
-        header: "1c0100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x000000ffffffffff,
-        header: "1cffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000010000000000,
-        header: "1d010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0000ffffffffffff,
-        header: "1dffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0001000000000000,
-        header: "1e01000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x00ffffffffffffff,
-        header: "1effffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0x0100000000000000,
-        header: "1f0100000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000001, ctr: 0xffffffffffffffff,
-        header: "1fffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000010000, header: "1a010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000000ffffff, header: "1affffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000001000000, header: "1b01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x00000000ffffffff, header: "1bffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000000100000000, header: "1c0100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x000000ffffffffff, header: "1cffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000010000000000, header: "1d010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0000ffffffffffff, header: "1dffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0001000000000000, header: "1e01000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x00ffffffffffffff, header: "1effffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0x0100000000000000, header: "1f0100000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000001, ctr: 0xffffffffffffffff, header: "1fffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000000000, header: "80ff"))
     list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000000001, header: "81ff"))
     list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x00000000000000ff, header: "88ffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000000100,
-        header: "89ff0100"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x000000000000ffff,
-        header: "89ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000010000,
-        header: "8aff010000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000ffffff,
-        header: "8affffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000001000000,
-        header: "8bff01000000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x00000000ffffffff,
-        header: "8bffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000100000000,
-        header: "8cff0100000000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x000000ffffffffff,
-        header: "8cffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000010000000000,
-        header: "8dff010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000ffffffffffff,
-        header: "8dffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0001000000000000,
-        header: "8eff01000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x00ffffffffffffff,
-        header: "8effffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000000100, header: "89ff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x000000000000ffff, header: "89ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000010000, header: "8aff010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000000ffffff, header: "8affffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000001000000, header: "8bff01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x00000000ffffffff, header: "8bffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000000100000000, header: "8cff0100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x000000ffffffffff, header: "8cffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000010000000000, header: "8dff010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0000ffffffffffff, header: "8dffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x0001000000000000, header: "8eff01000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000000000ff, ctr: 0x00ffffffffffffff, header: "8effffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0x0100000000000000,
         header: "8fff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x00000000000000ff, ctr: 0xffffffffffffffff,
         header: "8fffffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000000000, header: "900100"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000000001, header: "910100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x00000000000000ff,
-        header: "980100ff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000000100,
-        header: "9901000100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x000000000000ffff,
-        header: "990100ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000010000,
-        header: "9a0100010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000ffffff,
-        header: "9a0100ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000001000000,
-        header: "9b010001000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x00000000ffffffff,
-        header: "9b0100ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000100000000,
-        header: "9c01000100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x000000ffffffffff,
-        header: "9c0100ffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000010000000000,
-        header: "9d0100010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0000ffffffffffff,
-        header: "9d0100ffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x00000000000000ff, header: "980100ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000000100, header: "9901000100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x000000000000ffff, header: "990100ffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000010000, header: "9a0100010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000000ffffff, header: "9a0100ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000001000000, header: "9b010001000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x00000000ffffffff, header: "9b0100ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000000100000000, header: "9c01000100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x000000ffffffffff, header: "9c0100ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000010000000000, header: "9d0100010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000000100, ctr: 0x0000ffffffffffff, header: "9d0100ffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x0001000000000000,
         header: "9e010001000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000000000100, ctr: 0x00ffffffffffffff,
@@ -131,28 +131,28 @@ fn header_cases() -> List[HeaderCase] {
         header: "9f0100ffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000000000, header: "90ffff"))
     list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000000001, header: "91ffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x00000000000000ff,
-        header: "98ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000000100,
-        header: "99ffff0100"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x000000000000ffff,
-        header: "99ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000010000,
-        header: "9affff010000"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000ffffff,
-        header: "9affffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000001000000,
-        header: "9bffff01000000"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x00000000ffffffff,
-        header: "9bffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000100000000,
-        header: "9cffff0100000000"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x000000ffffffffff,
-        header: "9cffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000010000000000,
-        header: "9dffff010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000ffffffffffff,
-        header: "9dffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x00000000000000ff, header: "98ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000000100, header: "99ffff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x000000000000ffff, header: "99ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000010000, header: "9affff010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000000ffffff, header: "9affffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000001000000, header: "9bffff01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x00000000ffffffff, header: "9bffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000000100000000, header: "9cffff0100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x000000ffffffffff, header: "9cffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000010000000000, header: "9dffff010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000000000ffff, ctr: 0x0000ffffffffffff, header: "9dffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x0001000000000000,
         header: "9effff01000000000000"))
     list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0x00ffffffffffffff,
@@ -161,28 +161,28 @@ fn header_cases() -> List[HeaderCase] {
         header: "9fffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x000000000000ffff, ctr: 0xffffffffffffffff,
         header: "9fffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000000,
-        header: "a0010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000001,
-        header: "a1010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x00000000000000ff,
-        header: "a8010000ff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000100,
-        header: "a90100000100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x000000000000ffff,
-        header: "a9010000ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000010000,
-        header: "aa010000010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000ffffff,
-        header: "aa010000ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000001000000,
-        header: "ab01000001000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x00000000ffffffff,
-        header: "ab010000ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000100000000,
-        header: "ac0100000100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x000000ffffffffff,
-        header: "ac010000ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000000, header: "a0010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000001, header: "a1010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x00000000000000ff, header: "a8010000ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000000100, header: "a90100000100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x000000000000ffff, header: "a9010000ffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000010000, header: "aa010000010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000000ffffff, header: "aa010000ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000001000000, header: "ab01000001000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x00000000ffffffff, header: "ab010000ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x0000000100000000, header: "ac0100000100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000010000, ctr: 0x000000ffffffffff, header: "ac010000ffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000010000000000,
         header: "ad010000010000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0x0000ffffffffffff,
@@ -195,28 +195,28 @@ fn header_cases() -> List[HeaderCase] {
         header: "af0100000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000000010000, ctr: 0xffffffffffffffff,
         header: "af010000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000000,
-        header: "a0ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000001,
-        header: "a1ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x00000000000000ff,
-        header: "a8ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000100,
-        header: "a9ffffff0100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x000000000000ffff,
-        header: "a9ffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000010000,
-        header: "aaffffff010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000ffffff,
-        header: "aaffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000001000000,
-        header: "abffffff01000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x00000000ffffffff,
-        header: "abffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000100000000,
-        header: "acffffff0100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x000000ffffffffff,
-        header: "acffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000000, header: "a0ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000001, header: "a1ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x00000000000000ff, header: "a8ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000000100, header: "a9ffffff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x000000000000ffff, header: "a9ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000010000, header: "aaffffff010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000000ffffff, header: "aaffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000001000000, header: "abffffff01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x00000000ffffffff, header: "abffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000000100000000, header: "acffffff0100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000000ffffff, ctr: 0x000000ffffffffff, header: "acffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000010000000000,
         header: "adffffff010000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0x0000ffffffffffff,
@@ -229,24 +229,24 @@ fn header_cases() -> List[HeaderCase] {
         header: "afffffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000000ffffff, ctr: 0xffffffffffffffff,
         header: "afffffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000000,
-        header: "b001000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000001,
-        header: "b101000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x00000000000000ff,
-        header: "b801000000ff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000100,
-        header: "b9010000000100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x000000000000ffff,
-        header: "b901000000ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000010000,
-        header: "ba01000000010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000ffffff,
-        header: "ba01000000ffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000001000000,
-        header: "bb0100000001000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x00000000ffffffff,
-        header: "bb01000000ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000000, header: "b001000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000001, header: "b101000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x00000000000000ff, header: "b801000000ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000000100, header: "b9010000000100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x000000000000ffff, header: "b901000000ffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000010000, header: "ba01000000010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000000ffffff, header: "ba01000000ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000001000000, header: "bb0100000001000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000001000000, ctr: 0x00000000ffffffff, header: "bb01000000ffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x0000000100000000,
         header: "bc010000000100000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0x000000ffffffffff,
@@ -263,24 +263,24 @@ fn header_cases() -> List[HeaderCase] {
         header: "bf010000000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000001000000, ctr: 0xffffffffffffffff,
         header: "bf01000000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000000,
-        header: "b0ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000001,
-        header: "b1ffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x00000000000000ff,
-        header: "b8ffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000100,
-        header: "b9ffffffff0100"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x000000000000ffff,
-        header: "b9ffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000010000,
-        header: "baffffffff010000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000ffffff,
-        header: "baffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000001000000,
-        header: "bbffffffff01000000"))
-    list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x00000000ffffffff,
-        header: "bbffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000000, header: "b0ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000001, header: "b1ffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x00000000000000ff, header: "b8ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000000100, header: "b9ffffffff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x000000000000ffff, header: "b9ffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000010000, header: "baffffffff010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000000ffffff, header: "baffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000001000000, header: "bbffffffff01000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00000000ffffffff, ctr: 0x00000000ffffffff, header: "bbffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x0000000100000000,
         header: "bcffffffff0100000000"))
     list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0x000000ffffffffff,
@@ -297,20 +297,20 @@ fn header_cases() -> List[HeaderCase] {
         header: "bfffffffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x00000000ffffffff, ctr: 0xffffffffffffffff,
         header: "bfffffffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000000,
-        header: "c00100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000001,
-        header: "c10100000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x00000000000000ff,
-        header: "c80100000000ff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000100,
-        header: "c901000000000100"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x000000000000ffff,
-        header: "c90100000000ffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000010000,
-        header: "ca0100000000010000"))
-    list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000ffffff,
-        header: "ca0100000000ffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000000, header: "c00100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000001, header: "c10100000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x00000000000000ff, header: "c80100000000ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000000100, header: "c901000000000100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x000000000000ffff, header: "c90100000000ffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000010000, header: "ca0100000000010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000000ffffff, header: "ca0100000000ffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x0000000001000000,
         header: "cb010000000001000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0x00000000ffffffff,
@@ -331,20 +331,20 @@ fn header_cases() -> List[HeaderCase] {
         header: "cf01000000000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000000100000000, ctr: 0xffffffffffffffff,
         header: "cf0100000000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000000,
-        header: "c0ffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000001,
-        header: "c1ffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x00000000000000ff,
-        header: "c8ffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000100,
-        header: "c9ffffffffff0100"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x000000000000ffff,
-        header: "c9ffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000010000,
-        header: "caffffffffff010000"))
-    list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000ffffff,
-        header: "caffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000000, header: "c0ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000001, header: "c1ffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x00000000000000ff, header: "c8ffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000000100, header: "c9ffffffffff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x000000000000ffff, header: "c9ffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000010000, header: "caffffffffff010000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000000ffffff, header: "caffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x0000000001000000,
         header: "cbffffffffff01000000"))
     list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0x00000000ffffffff,
@@ -365,16 +365,16 @@ fn header_cases() -> List[HeaderCase] {
         header: "cfffffffffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x000000ffffffffff, ctr: 0xffffffffffffffff,
         header: "cfffffffffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000000,
-        header: "d0010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000001,
-        header: "d1010000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x00000000000000ff,
-        header: "d8010000000000ff"))
-    list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000100,
-        header: "d90100000000000100"))
-    list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x000000000000ffff,
-        header: "d9010000000000ffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000000, header: "d0010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000001, header: "d1010000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000010000000000, ctr: 0x00000000000000ff, header: "d8010000000000ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000000100, header: "d90100000000000100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000010000000000, ctr: 0x000000000000ffff, header: "d9010000000000ffff"))
     list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000010000,
         header: "da010000000000010000"))
     list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0x0000000000ffffff,
@@ -399,16 +399,16 @@ fn header_cases() -> List[HeaderCase] {
         header: "df0100000000000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000010000000000, ctr: 0xffffffffffffffff,
         header: "df010000000000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000000,
-        header: "d0ffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000001,
-        header: "d1ffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x00000000000000ff,
-        header: "d8ffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000100,
-        header: "d9ffffffffffff0100"))
-    list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x000000000000ffff,
-        header: "d9ffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000000, header: "d0ffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000001, header: "d1ffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x00000000000000ff, header: "d8ffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000000100, header: "d9ffffffffffff0100"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x000000000000ffff, header: "d9ffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000010000,
         header: "daffffffffffff010000"))
     list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0x0000000000ffffff,
@@ -433,12 +433,12 @@ fn header_cases() -> List[HeaderCase] {
         header: "dfffffffffffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0000ffffffffffff, ctr: 0xffffffffffffffff,
         header: "dfffffffffffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0x0000000000000000,
-        header: "e001000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0x0000000000000001,
-        header: "e101000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0x00000000000000ff,
-        header: "e801000000000000ff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0001000000000000, ctr: 0x0000000000000000, header: "e001000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0001000000000000, ctr: 0x0000000000000001, header: "e101000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0001000000000000, ctr: 0x00000000000000ff, header: "e801000000000000ff"))
     list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0x0000000000000100,
         header: "e9010000000000000100"))
     list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0x000000000000ffff,
@@ -467,12 +467,12 @@ fn header_cases() -> List[HeaderCase] {
         header: "ef010000000000000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0001000000000000, ctr: 0xffffffffffffffff,
         header: "ef01000000000000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x0000000000000000,
-        header: "e0ffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x0000000000000001,
-        header: "e1ffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x00000000000000ff,
-        header: "e8ffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x0000000000000000, header: "e0ffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x0000000000000001, header: "e1ffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x00000000000000ff, header: "e8ffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x0000000000000100,
         header: "e9ffffffffffffff0100"))
     list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0x000000000000ffff,
@@ -501,10 +501,10 @@ fn header_cases() -> List[HeaderCase] {
         header: "efffffffffffffff0100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x00ffffffffffffff, ctr: 0xffffffffffffffff,
         header: "efffffffffffffffffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0x0100000000000000, ctr: 0x0000000000000000,
-        header: "f00100000000000000"))
-    list.push(mut v, HeaderCase(kid: 0x0100000000000000, ctr: 0x0000000000000001,
-        header: "f10100000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0100000000000000, ctr: 0x0000000000000000, header: "f00100000000000000"))
+    list.push(mut v,
+        HeaderCase(kid: 0x0100000000000000, ctr: 0x0000000000000001, header: "f10100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0100000000000000, ctr: 0x00000000000000ff,
         header: "f80100000000000000ff"))
     list.push(mut v, HeaderCase(kid: 0x0100000000000000, ctr: 0x0000000000000100,
@@ -535,10 +535,10 @@ fn header_cases() -> List[HeaderCase] {
         header: "ff01000000000000000100000000000000"))
     list.push(mut v, HeaderCase(kid: 0x0100000000000000, ctr: 0xffffffffffffffff,
         header: "ff0100000000000000ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0xffffffffffffffff, ctr: 0x0000000000000000,
-        header: "f0ffffffffffffffff"))
-    list.push(mut v, HeaderCase(kid: 0xffffffffffffffff, ctr: 0x0000000000000001,
-        header: "f1ffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0xffffffffffffffff, ctr: 0x0000000000000000, header: "f0ffffffffffffffff"))
+    list.push(mut v,
+        HeaderCase(kid: 0xffffffffffffffff, ctr: 0x0000000000000001, header: "f1ffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0xffffffffffffffff, ctr: 0x00000000000000ff,
         header: "f8ffffffffffffffffff"))
     list.push(mut v, HeaderCase(kid: 0xffffffffffffffff, ctr: 0x0000000000000100,

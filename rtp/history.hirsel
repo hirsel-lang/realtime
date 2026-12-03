@@ -41,8 +41,8 @@ pub fn history_heap[P](slots: u32, of: Option[P]) -> u64 noalloc {
 
 pub fn put[P](mut h: History[P], index: u64, at_ns: u64, take p: P) -> Option[P] {
     let i = index % columns.len(h.slots)
-    let Slot(value: take old, ..) = columns.set(mut h.slots, i, Slot(index: index, sent: at_ns,
-        resent: EMPTY, value: Some(p)))
+    let Slot(value: take old, ..) = columns.set(mut h.slots, i,
+        Slot(index: index, sent: at_ns, resent: EMPTY, value: Some(p)))
     old
 }
 

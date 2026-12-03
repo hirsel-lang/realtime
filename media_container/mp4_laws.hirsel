@@ -21,11 +21,11 @@ fn mp4_reference() -> Result[(), ()] {
         defaults = trex
         result.unwrap(mp4.write_init(mut pref, track, configuration))
     }))
-    let hashes: Inline[String, 3] =[string.from(
+    let hashes: Inline[String, 3] = [string.from(
         "d696fa39f9af9876fd09518e4c90a8e0c093cb30163c472cd8f20084dc62af5d"), string.from(
         "f54a1162f99b964d7678bc4e0d9debc048fab706440dab9016ca98f35188dcd2"), string.from(
         "21247a05133f00920ed74714cdc8a272d9549ec942bd841fed07fa673edc82b1")]
-    let sizes: Inline[u64, 3] =[1226, 9, 9]
+    let sizes: Inline[u64, 3] = [1226, 9, 9]
     let mut count = 0u64
     let mut samples: List[mp4.Sample] = list.with_capacity(3)
     let mut data: Bytes = list.with_capacity(1244)
@@ -36,8 +36,8 @@ fn mp4_reference() -> Result[(), ()] {
             sizes[count] || digest(payload) != hashes[count] {
             fail("packet differs from ffprobe")
         }
-        list.push(mut samples, mp4.Sample(duration: timing.duration, size: int.narrow(list.len(
-            payload)), flags: timing.flags, composition_offset: 0))
+        list.push(mut samples, mp4.Sample(duration: timing.duration,
+            size: int.narrow(list.len(payload)), flags: timing.flags, composition_offset: 0))
         list.append(mut data, payload)
         count += 1
     }))
@@ -46,8 +46,8 @@ fn mp4_reference() -> Result[(), ()] {
     }
     let mut fragment: Bytes = list.with_capacity(144)
     result.unwrap(mp4.write_fragment(mut fragment, 1, 1, 0, samples))
-    let mut remuxed: Bytes = list.with_capacity(list.len(pref) + list.len(fragment) + list.len(
-        data))
+    let mut remuxed: Bytes = list.with_capacity(
+        list.len(pref) + list.len(fragment) + list.len(data))
     list.append(mut remuxed, pref)
     list.append(mut remuxed, fragment)
     list.append(mut remuxed, data)
@@ -63,8 +63,8 @@ fn mp4_reference() -> Result[(), ()] {
     if verified != 3 || payload_end != list.len(remuxed) {
         fail("remuxed packet count or mdat size")
     }
-    if let Error(Truncated) = mp4.read_fragment(list.slice(remuxed, 0, payload_end - 1), list.len(
-        pref), false, defaults, scoped fn(_timing: mp4.Timing, _bytes: Bytes) {
+    if let Error(Truncated) = mp4.read_fragment(list.slice(remuxed, 0, payload_end - 1),
+        list.len(pref), false, defaults, scoped fn(_timing: mp4.Timing, _bytes: Bytes) {
         fail("published a packet from an incomplete mdat")
     }) {} else {
         fail("accepted a truncated mdat")

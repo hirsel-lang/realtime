@@ -28,7 +28,7 @@ fn raw_wt_uni(mut side: Side, c: quic.ConnectionHandle, sid: u8, body: Bytes, fi
 
 fn stopped_code(events: List[quic.Event], id: quic.StreamId) -> u64 {
     for event in events {
-        if let Stopped(_, s, code) = event {
+        if let Stopped(s: s, code: code, early_data: false, ..) = event {
             if s == id {
                 return code
             }
@@ -44,13 +44,13 @@ fn early_stream_settings_deadline() -> Result[(), ()] {
     let input_limits = std.data.Limits(input_bytes: 1024, depth: 16, nodes: 64, collection: 16,
         decoded_bytes: 1024, comparison_bytes: 1024, diagnostics: 1, validation_steps: 0,
         validation_bytes: 0)
-    let invalid = result.unwrap(webtransport.read_settings(
-        b"webtransport.Settings(early_expiry: Some(0))", input_limits))
+    let invalid = result.unwrap(
+        webtransport.read_settings(b"webtransport.Settings(early_expiry: Some(0))", input_limits))
     if let Error(EarlyExpiry) = test_endpoint(clone(l), invalid) {} else {
         fail("zero PTOs must refuse at endpoint creation")
     }
-    let settings = result.unwrap(webtransport.read_settings(
-        b"webtransport.Settings(early_expiry: Some(1))", input_limits))
+    let settings = result.unwrap(
+        webtransport.read_settings(b"webtransport.Settings(early_expiry: Some(1))", input_limits))
     let mut server = server_side(clone(l), true)
     server.wt = result.unwrap(test_endpoint(clone(l), settings))
     let mut client = client_side(clone(l), false)
@@ -62,8 +62,8 @@ fn early_stream_settings_deadline() -> Result[(), ()] {
     let stream = raw_wt_uni(mut client, c, 4, b"pending", false)
     let parked_at = 3u64
     settle(mut client, mut server, parked_at)
-    let next = option.unwrap(webtransport.poll(mut server.wt, mut server.q, parked_at,
-        mut server.app))
+    let next = option.unwrap(
+        webtransport.poll(mut server.wt, mut server.q, parked_at, mut server.app))
     let due = parked_at + quic.pto_ns(server.q, server_conn)
     expect(next, due, "exactly one PTO is scheduled")
     let _ = webtransport.poll(mut server.wt, mut server.q, due - 1, mut server.app)
@@ -101,8 +101,8 @@ fn requested_handles(events: List[webtransport.Event]) -> List[webtransport.Sess
 }
 
 fn accept_session(mut server: Side, s: webtransport.SessionHandle) {
-    result.unwrap(webtransport.answer(mut server.wt, mut server.q, s, Accept(protocol: None,
-        headers: list.new())))
+    result.unwrap(webtransport.answer(mut server.wt, mut server.q, s,
+        Accept(protocol: None, headers: list.new())))
 }
 
 fn connect_good() -> List[h3.qpack.Field] {
@@ -207,8 +207,8 @@ fn buffered_streams_bounded() -> Result[(), ()] {
     }
     settle(mut client, mut server, 5)
     expect(stopped_code(client.raw, later[0]), 0, "a stream for a pending session is buffered")
-    let second = send_request(mut client, c, connect_fields(b"webtransport-h3", Some(b"elsewhere"),
-        None))
+    let second = send_request(mut client, c,
+        connect_fields(b"webtransport-h3", Some(b"elsewhere"), None))
     settle(mut client, mut server, 6)
     expect(status_of(mut client, c, second), 404, "the second session is refused")
     for id in later {
@@ -267,16 +267,17 @@ fn session_close_resets_its_streams_only() -> Result[(), ()] {
     expect(reset_code(client.raw, sb), 0, "the other session's server stream stands")
     // Session b's streams complete and its datagrams arrive; session a's are dropped.
     write_all(mut client, c, ub, b"bb", true)
-    for quarter in[0u8, 1u8] {
+    for quarter in [0u8, 1u8] {
         let mut d: Bytes = list.new()
         list.push(mut d, quarter)
         list.append(mut d, b"dg")
-        result.unwrap(quic.send_datagram(mut client.q, c, quic.framed_from(quic.payload_whole(
-            shared.new(take d))), quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0),
+        result.unwrap(quic.send_datagram(mut client.q, c,
+            quic.framed_from(quic.payload_whole(shared.new(take d))),
+            quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0),
             quic.DatagramTag(owner: 0, tag: 0)))
     }
-    let written = result.unwrap(webtransport.write(mut server.wt, mut server.q, b, sb, b"done",
-        true))
+    let written = result.unwrap(
+        webtransport.write(mut server.wt, mut server.q, b, sb, b"done", true))
     expect(written, 4, "session b's stream takes the write")
     settle(mut client, mut server, 5)
     let (body, fin) = read_all(mut server, b, ub)
@@ -330,8 +331,8 @@ fn datagram_count(events: List[webtransport.Event]) -> u64 {
 
 fn send_on(mut side: Side, s: webtransport.SessionHandle, body: Bytes, tag: u64) {
     let data = quic.framed_from(quic.payload_whole(shared.new(clone(body))))
-    result.unwrap(webtransport.send_datagram(mut side.wt, mut side.q, s, take data, quic.Priority(
-        urgency: 3, then_high: 0, order: 0, then: 0), tag))
+    result.unwrap(webtransport.send_datagram(mut side.wt, mut side.q, s, take data,
+        quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0), tag))
 }
 
 /// Poll side once and leave its packets uncommitted, so its datagrams are staged.
@@ -367,8 +368,8 @@ fn pooled_datagrams_stay_with_their_session() -> Result[(), ()] {
     send_on(mut client, a, b"a1", full)
     let data = quic.framed_from(quic.payload_whole(shared.new(b"b1")))
     result.unwrap(result.unwrap(bound bytes 0 {
-        webtransport.send_datagram(mut client.wt, mut client.q, b, take data, quic.Priority(
-            urgency: 3, then_high: 0, order: 0, then: 0), full)
+        webtransport.send_datagram(mut client.wt, mut client.q, b, take data,
+            quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0), full)
     }))
     let removed = result.unwrap(bound bytes 0 {
         webtransport.drop_datagrams(client.wt, mut client.q, a, full)
@@ -384,8 +385,9 @@ fn pooled_datagrams_stay_with_their_session() -> Result[(), ()] {
     let mut raw: Bytes = list.new()
     list.push(mut raw, 0x01)
     list.append(mut raw, b"r2")
-    result.unwrap(quic.send_datagram(mut client.q, c, quic.framed_from(quic.payload_whole(
-        shared.new(take raw))), quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0),
+    result.unwrap(quic.send_datagram(mut client.q, c,
+        quic.framed_from(quic.payload_whole(shared.new(take raw))),
+        quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0),
         quic.DatagramTag(owner: 0, tag: 0)))
     expect(quic.drop_datagrams(mut client.q, c, quic.DatagramTag(owner: 0, tag: 0)), 1,
         "a raw drop removes the raw datagram only")
@@ -473,12 +475,14 @@ fn many_sessions_and_streams_route_in_constant_steps() -> Result[(), ()] {
         sessions_per_connection: 16, pending_connects: 16, streams_bidi: 64, streams_uni: 64,
         data: 65536, buffered: 8, buffered_datagrams: 8, header_bytes: 1024)
     let grant = webtransport.TransportGrant(connections: 4, memory_bytes: 134217728)
-    let wt_s = result.unwrap(webtransport.endpoint(webtransport.Admission(authorities: clone(
-        authorities)), take lim_s, webtransport.default_settings(), grant))
+    let wt_s = result.unwrap(webtransport.endpoint(
+        webtransport.Admission(authorities: clone(authorities)), take lim_s,
+        webtransport.default_settings(), grant))
     let t_s = webtransport.transport(wt_s)
     let mut server = server_with_transport(take wt_s, true, take t_s)
-    let wt_c = result.unwrap(webtransport.endpoint(webtransport.Admission(
-        authorities: take authorities), take lim_c, webtransport.default_settings(), grant))
+    let wt_c = result.unwrap(webtransport.endpoint(
+        webtransport.Admission(authorities: take authorities), take lim_c,
+        webtransport.default_settings(), grant))
     let q_c = result.unwrap(quic.endpoint(provide.random(41), endpoint_config(), list.new()))
     let mut client = Side(q: take q_c, wt: take wt_c, driven: true, raw: list.new(),
         app: list.new())
@@ -516,8 +520,8 @@ fn many_sessions_and_streams_route_in_constant_steps() -> Result[(), ()] {
     let target_srv = server_sessions[7]
     list.clear(mut server.app)
     let steps0 = webtransport.lookup_steps(server.wt)
-    let n = result.unwrap(webtransport.write(mut client.wt, mut client.q, target_cli, target_sid,
-        b"ping-last", true))
+    let n = result.unwrap(
+        webtransport.write(mut client.wt, mut client.q, target_cli, target_sid, b"ping-last", true))
     expect(n, 9, "write on last stream of last session")
     settle(mut client, mut server, 40)
     let steps1 = webtransport.lookup_steps(server.wt)
@@ -529,13 +533,15 @@ fn many_sessions_and_streams_route_in_constant_steps() -> Result[(), ()] {
         fail("event dispatch scanned sessions/streams linearly instead of O(1) lookup")
     }
     // Verify take_backlog preserves FIFO order and runs in O(N) steps (not O(N^2)).
-    let lim_b = webtransport.Limits(origin: result.unwrap(std.http_origin.origin_policy(list.new(),
-        false)), sessions: 4, sessions_per_connection: 4, pending_connects: 4, streams_bidi: 4,
-        streams_uni: 4, data: 65536, buffered: 4, buffered_datagrams: 24, header_bytes: 1024)
+    let lim_b = webtransport.Limits(
+        origin: result.unwrap(std.http_origin.origin_policy(list.new(), false)), sessions: 4,
+        sessions_per_connection: 4, pending_connects: 4, streams_bidi: 4, streams_uni: 4,
+        data: 65536, buffered: 4, buffered_datagrams: 24, header_bytes: 1024)
     let mut auth_b: List[String] = list.new()
     list.push(mut auth_b, "server")
-    let wt_bs = result.unwrap(webtransport.endpoint(webtransport.Admission(authorities: clone(
-        auth_b)), clone(lim_b), webtransport.default_settings(), grant))
+    let wt_bs = result.unwrap(webtransport.endpoint(
+        webtransport.Admission(authorities: clone(auth_b)), clone(lim_b),
+        webtransport.default_settings(), grant))
     let t_bs = webtransport.transport(wt_bs)
     let mut b_srv = server_with_transport(take wt_bs, true, take t_bs)
     let wt_bc = result.unwrap(webtransport.endpoint(webtransport.Admission(

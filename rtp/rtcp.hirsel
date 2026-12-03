@@ -168,8 +168,9 @@ fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64,
 }
 
 fn sender_info(pkt: Bytes, at: u64) -> SenderInfo noalloc {
-    SenderInfo(ssrc: list.word_be(pkt, at), ntp: list.word_be(pkt, at + 4), rtp: list.word_be(pkt,
-        at + 12), packets: list.word_be(pkt, at + 16), octets: list.word_be(pkt, at + 20))
+    SenderInfo(ssrc: list.word_be(pkt, at), ntp: list.word_be(pkt, at + 4),
+        rtp: list.word_be(pkt, at + 12), packets: list.word_be(pkt, at + 16),
+        octets: list.word_be(pkt, at + 20))
 }
 
 // The item of one packet whose unpadded body is [body, end).
@@ -342,8 +343,8 @@ pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] noalloc {
         raw
     }
     Ok(Block(ssrc: list.word_be(pkt, at), fraction: pkt[at + 4], lost: int.truncate(wide),
-        highest: list.word_be(pkt, at + 8), jitter: list.word_be(pkt, at + 12), lsr: list.word_be(
-        pkt, at + 16), dlsr: list.word_be(pkt, at + 20)))
+        highest: list.word_be(pkt, at + 8), jitter: list.word_be(pkt, at + 12),
+        lsr: list.word_be(pkt, at + 16), dlsr: list.word_be(pkt, at + 20)))
 }
 
 pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Error] noalloc {

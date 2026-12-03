@@ -2,8 +2,8 @@ fn verify_relocation(payload: u64, expected_growth: u64) waits {
     let base = payload - 10
     let mut tracks: List[mp4.MuxTrack] = list.with_capacity(1)
     list.push(mut tracks, mux_test_track(base))
-    let headers = result.unwrap(mp4.write_vod(1000, 125, tracks, payload, mp4.MuxLimits(
-        metadata_bytes: 65536, sample_count: 3)))
+    let headers = result.unwrap(mp4.write_vod(1000, 125, tracks, payload,
+        mp4.MuxLimits(metadata_bytes: 65536, sample_count: 3)))
     let old_moov = 36 + payload
     let old_len = list.len(headers.suffix)
     let old_end = old_moov + old_len
@@ -41,7 +41,7 @@ fn verify_relocation(payload: u64, expected_growth: u64) waits {
         }
         Ok(take raw)
     }))
-    let offsets: Inline[u64, 3] =[0, 4, 7]
+    let offsets: Inline[u64, 3] = [0, 4, 7]
     let mut seen = 0u64
     result.unwrap(mp4.vod_samples(output, 0, 3, scoped fn(sample: mp4.VodSample) -> Result[(),
         mp4.VodError] {

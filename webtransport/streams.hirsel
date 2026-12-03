@@ -279,8 +279,8 @@ fn on_datagram(mut w: Endpoint, mut e: quic.Endpoint, i: u64, slice: quic.Payloa
                 w.dropped += 1
                 return
             }
-            list.push(mut w.conns[i].parked_datagrams, ParkedDatagram(sid: sid, data: take payload,
-                since: w.now))
+            list.push(mut w.conns[i].parked_datagrams,
+                ParkedDatagram(sid: sid, data: take payload, since: w.now))
         },
         Gone => {
             w.dropped += 1

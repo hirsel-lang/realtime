@@ -140,8 +140,8 @@ pub fn bridge(clock: Clock, config: BridgeConfig, take q: quic.Endpoint, take w:
     webtransport.Endpoint], mtu: u16, limits: moq.Limits, most: u64, take authority: String,
     take path: String) -> Result[Bridge, moq.OpenError] {
     let empty: Bytes = list.new()
-    let p = moq.publisher(limits, most, moq.publisher_bytes(limits, most), clone(string.as_bytes(
-        authority)), clone(string.as_bytes(path)))?
+    let p = moq.publisher(limits, most, moq.publisher_bytes(limits, most),
+        clone(string.as_bytes(authority)), clone(string.as_bytes(path)))?
     Ok(Bridge(
         clock: clock,
         r: router.new_observer(config.unit),
@@ -387,8 +387,8 @@ fn close_track(mut b: Bridge, i: u64, now: u64) {
 }
 
 fn new_jitter(c: BridgeConfig, codec: rtp_jitter.depack.Codec) -> rtp_jitter.jitter.Jitter {
-    rtp_jitter.jitter.new(rtp_jitter.jitter.Config(codec: codec, window: c.window,
-        max_wait_us: c.max_wait_us))
+    rtp_jitter.jitter.new(
+        rtp_jitter.jitter.Config(codec: codec, window: c.window, max_wait_us: c.max_wait_us))
 }
 
 fn restart_track(mut b: Bridge, i: u64) {
@@ -408,14 +408,14 @@ fn send_want(mut b: Bridge, i: u64) {
     b.tracks[i].mask = mask
     let t = b.tracks[i].seat
     let unit = b.config.unit
-    post_bare(mut b, t.home, Wanted(room: t.room, publication: t.publication, src: t.owner,
-        unit: unit, mask: mask))
+    post_bare(mut b, t.home,
+        Wanted(room: t.room, publication: t.publication, src: t.owner, unit: unit, mask: mask))
 }
 
 fn post_bare(mut b: Bridge, to: u16, take carry: router.Carry) {
     let packet = shared.share(b.empty)
-    list.push(mut b.posts, router.Post(to: to, carried: router.Carried(carry: take carry,
-        packet: packet)))
+    list.push(mut b.posts,
+        router.Post(to: to, carried: router.Carried(carry: take carry, packet: packet)))
 }
 
 fn ask_key(mut b: Bridge, i: u64) {
@@ -538,8 +538,8 @@ fn publish_frame(mut b: Bridge, i: u64, now: u64, key: bool, take data: Bytes) {
         list.len(shared_payload) <= 900)
     if send_stream {
         let obj = moq.Object(track: clone(tr), group: g, subgroup: 0, id: oid, mode: Subgroup,
-            publisher_priority: prio, status: Normal, properties: b"", payload: quic.payload_whole(
-            shared.share(shared_payload)))
+            publisher_priority: prio, status: Normal, properties: b"",
+            payload: quic.payload_whole(shared.share(shared_payload)))
         moq.publisher_send(mut b.publisher, mut b.io, now, obj)
     }
     if send_dg {
@@ -551,8 +551,8 @@ fn publish_frame(mut b: Bridge, i: u64, now: u64, key: bool, take data: Bytes) {
             oid
         }
         let obj = moq.Object(track: clone(tr), group: g, subgroup: 0, id: dg_oid, mode: Datagram,
-            publisher_priority: prio, status: Normal, properties: b"", payload: quic.payload_whole(
-            shared.share(shared_payload)))
+            publisher_priority: prio, status: Normal, properties: b"",
+            payload: quic.payload_whole(shared.share(shared_payload)))
         moq.publisher_send(mut b.publisher, mut b.io, now, obj)
     }
     b.counts.published += 1

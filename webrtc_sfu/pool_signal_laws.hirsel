@@ -226,7 +226,7 @@ fn per_room_loss_run(net: Net, clock: Clock) waits {
     pool_say(mut t, b, 2, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
     pool_say(mut t, b, 3, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
     pool_idle(mut t)
-    for (room, p) in[(a, 1u32), (b, 2u32), (b, 3u32)] {
+    for (room, p) in [(a, 1u32), (b, 2u32), (b, 3u32)] {
         if !answered_in(t, room, p) {
             fail("a peer was not admitted before the loss")
         }

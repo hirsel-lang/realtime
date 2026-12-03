@@ -74,8 +74,9 @@ pub fn listener_bytes(l: BridgeLink, plane: units.Plane, queues: units.MediaQueu
     let buffers = seq_price(1, 64 * width) + seq_price(bytes[UdpPacket], 64) + seq_price(1,
         SEND_BATCH * int.widen(l.endpoint.max_mtu)) + seq_price(bytes[UdpTx], SEND_BATCH) +
         seq_price(bytes[quic.Output], SEND_BATCH)
-    int.saturating_add(int.saturating_add(l.transport_bytes, moq.publisher_bytes(l.moq, int.widen(
-        l.links))), rings + net_bytes + buffers + controls + 65536)
+    int.saturating_add(
+        int.saturating_add(l.transport_bytes, moq.publisher_bytes(l.moq, int.widen(l.links))),
+        rings + net_bytes + buffers + controls + 65536)
 }
 
 pub fn listener_valid(l: BridgeLink, index: u16, queues: units.MediaQueues) -> bool {
@@ -147,23 +148,24 @@ fn bind(take l: BridgeLink, n: Net, clock: Clock, r: Random, q: units.MediaQueue
             let admission = webtransport.Admission(authorities: take authorities)
             let policy = std.http_origin.origin_policy(take origins, true) ?=> |_error| Config
             let web_limits = webtransport.Limits(origin: take policy, sessions: links,
-                sessions_per_connection: links, pending_connects: links, streams_bidi: int.widen(
-                limits.requests), streams_uni: int.widen(limits.requests),
+                sessions_per_connection: links, pending_connects: links,
+                streams_bidi: int.widen(limits.requests), streams_uni: int.widen(limits.requests),
                 data: limits.max_buffered, buffered: limits.max_early_streams,
                 buffered_datagrams: limits.max_early_streams, header_bytes: limits.control_bytes)
             let grant = webtransport.TransportGrant(connections: ep.limits.connections,
                 memory_bytes: transport_bytes)
             let wt = webtransport.endpoint(take admission, take web_limits,
                 webtransport.default_settings(), grant) ?=> |e| WebTransport(e)
-            list.push(mut profiles, quic.ListenerProfile(identity: Some(Identity(chain: clone(
-                chain), key: secret.share(signing_key), alg: alg)),
+            list.push(mut profiles, quic.ListenerProfile(identity: Some(
+                Identity(chain: clone(chain), key: secret.share(signing_key), alg: alg)),
                 transport: webtransport.transport(wt)))
             Some(take wt)
         },
         None => None,
     }
-    list.push(mut profiles, quic.ListenerProfile(identity: Some(Identity(chain: take chain,
-        key: take signing_key, alg: alg)), transport: moq.transport_config(limits)))
+    list.push(mut profiles, quic.ListenerProfile(
+        identity: Some(Identity(chain: take chain, key: take signing_key, alg: alg)),
+        transport: moq.transport_config(limits)))
     let mtu = ep.max_mtu
     let server = quic.endpoint(r, take ep, take profiles) ?=> |e| Quic(e)
     let (take socket, local) = host.udp_bind(n, at, options) ?=> |e| Bind(e)
@@ -424,8 +426,8 @@ pub fn send(mut b: Bridge, clock: Clock, mut socket: UdpSocket, deadline: u64, l
     if n == 0 {
         return 0
     }
-    let sent = match host.udp_send(mut socket, b.send.wire, list.slice(b.send.tx, 0, n), At(clock,
-        deadline)) {
+    let sent = match host.udp_send(mut socket, b.send.wire, list.slice(b.send.tx, 0, n),
+        At(clock, deadline)) {
         Ok(k) => k,
         Error(_) => 0,
     }

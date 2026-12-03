@@ -303,8 +303,8 @@ fn project(mut r: ObservedRoom, home: u16, c: Change) -> Result[Answer, RouterEr
                 r.seats[i].active = Some((who.gen, h))
             } else {
                 list.try_reserve(mut r.seats, 1) ?=> |cap| Capacity(cap)
-                list.push(mut r.seats, ObservedSeat(id: id, active: Some((who.gen, h)),
-                    fence: None))
+                list.push(mut r.seats,
+                    ObservedSeat(id: id, active: Some((who.gen, h)), fence: None))
             }
         },
         Publish(who: who, id: id, shape: shape, section: section, ..) => {
@@ -331,8 +331,8 @@ fn project(mut r: ObservedRoom, home: u16, c: Change) -> Result[Answer, RouterEr
         Subscribe(room: room, who: who, p: p, target: target, ..) => {
             if observed_home(r, who) == Some(home) {
                 list.try_reserve(mut r.downs, 1) ?=> |cap| Capacity(cap)
-                list.push(mut r.downs, DownInfo(room: room, sub: who, publication: p,
-                    target: target))
+                list.push(mut r.downs,
+                    DownInfo(room: room, sub: who, publication: p, target: target))
             }
         },
         Retarget(who: who, p: p, target: target, ..) => {

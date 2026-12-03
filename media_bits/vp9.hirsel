@@ -127,7 +127,7 @@ pub fn parse(packet: Bytes) -> Result[Descriptor, Error] {
     } else {
         None
     }
-    let mut diffs: Inline[u8, 3] =[0, 0, 0]
+    let mut diffs: Inline[u8, 3] = [0, 0, 0]
     let mut count: u64 = 0
     if flexible && predicted {
         let mut more = true

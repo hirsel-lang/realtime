@@ -700,16 +700,16 @@ pub fn advance(mut r: Receiver, bits: u8, generation: u64, step: u64, take keys:
     if a.ahead != 0 {
         commit_ratchet(mut owned, a.ahead)
     }
-    release_steps(mut r, a.first, bits, held_low(a.current, a.keep), a.current, held_low(step,
-        a.keep), step - 1)
+    release_steps(mut r, a.first, bits, held_low(a.current, a.keep), a.current,
+        held_low(step, a.keep), step - 1)
     let _ = map.remove(mut r.pending, a.first)
     map.insert(mut r.slots, id, take slot)
     let Some(take old) = map.remove(mut r.generations, a.first) else {
         fail("sframe: a checked generation is gone")
     }
     let Generation(first: _, bits: _, forward, keep, step: _, keys: _) = take old
-    map.insert(mut r.generations, a.first, Generation(first: a.first, bits, forward, keep, step,
-        keys: take owned))
+    map.insert(mut r.generations, a.first,
+        Generation(first: a.first, bits, forward, keep, step, keys: take owned))
     Ok(())
 }
 

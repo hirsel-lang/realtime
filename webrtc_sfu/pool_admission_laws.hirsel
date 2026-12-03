@@ -237,12 +237,13 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
     list.push(mut free, on0 + spare)
     list.push(mut free, on1 + spare)
     let fixture = hall(net, clock, 39200)
-    let mut t = PoolSig(h: take fixture, p: signal.rooms(4, signal.ledger(take free, 4, session,
-        law_client())), stalled: None, answered: list.new(), pubs: list.new(), offers: list.new(),
-        refused: list.new(), fenced: list.new(), refused_out: 0)
+    let mut t = PoolSig(h: take fixture,
+        p: signal.rooms(4, signal.ledger(take free, 4, session, law_client())), stalled: None,
+        answered: list.new(), pubs: list.new(), offers: list.new(), refused: list.new(),
+        fenced: list.new(), refused_out: 0)
     let idle_ns = 300 * MS
-    let configured = result.unwrap(pool_timing(
-        b"signal.TimingSettings(empty_idle: Some(300000000))"))
+    let configured = result.unwrap(
+        pool_timing(b"signal.TimingSettings(empty_idle: Some(300000000))"))
     signal.empty_idle(mut t.p, configured.empty_idle_ns)
     let base = both_free(t)
     let name = signal.room_name(b"idle-room")
@@ -411,7 +412,7 @@ fn pool_timing(input: Bytes) -> Result[signal.ServiceTiming, signal.TimingReadEr
 /// oracle: RTC-10. The idle poll is positive and at most 50 ms, the active poll is positive and no slower than idle, sends have positive timeouts, and the initial retry is positive and at most the maximum. RTC-6: the active level is below the unmeasured level 80, the audible level is from 80 to 127, the window, active time, silence expiry and stop count are positive, and the active time is at most the window (default 400 ms). RTC-7: the keyframe request interval is positive.
 @test
 fn pool_timing_refusals() -> Result[(), ()] {
-    let cases =[
+    let cases = [
         (b"signal.TimingSettings(idle_poll: Some(0))", "place.sfu.idle_poll", false),
         (b"signal.TimingSettings(idle_poll: Some(50000001))", "place.sfu.idle_poll", false),
         (b"signal.TimingSettings(media_send: Some(0))", "place.sfu.media_send", false),

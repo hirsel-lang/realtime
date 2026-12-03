@@ -54,8 +54,8 @@ pub fn vp8(payload: Bytes, marker: bool) -> Result[Unit, Error] {
     } else {
         0
     }
-    Ok(Unit(start: descriptor.first, end: marker, keyframe: descriptor.keyframe, needs: mask(
-        temporal_needs(temporal)), switches: mask(switches)))
+    Ok(Unit(start: descriptor.first, end: marker, keyframe: descriptor.keyframe,
+        needs: mask(temporal_needs(temporal)), switches: mask(switches)))
 }
 
 // One VP9 layer frame's facts (RFC 9628 §4.2), parsed once per packet and
@@ -192,7 +192,7 @@ pub fn parameter_sets() -> ParameterSets {
 
 pub fn clear_parameter_sets(mut sets: ParameterSets) {
     sets.sequences = 0
-    sets.pictures =[None; 256]
+    sets.pictures = [None; 256]
 }
 
 fn has_sequence(sets: ParameterSets, sequence: u8) -> bool {
@@ -352,8 +352,8 @@ pub fn h264(payload: Bytes, marker: bool, after_end: bool, sets: ParameterSets) 
     } else {
         0
     }
-    Ok(Unit(start: start, end: marker, keyframe: keyframe, needs: mask(ALL), switches: mask(
-        switches)))
+    Ok(Unit(start: start, end: marker, keyframe: keyframe, needs: mask(ALL),
+        switches: mask(switches)))
 }
 
 // The frame numbers last forwarded on one leg for each chain (AV1 RTP §A.5).

@@ -3,7 +3,7 @@
 // bandwidth-limited effective target, the Q16 speaker scores, the control unit's
 // 400 ms speaker ticks, and the `audio_forward` gate.
 // amp(l) = round(65536 · 10^(-l / 20)) for l from 0 to 127 (RTC-6).
-const AMP: Inline[i64, 128] =[65536, 58409, 52057, 46396, 41350, 36854, 32846, 29274, 26090, 23253,
+const AMP: Inline[i64, 128] = [65536, 58409, 52057, 46396, 41350, 36854, 32846, 29274, 26090, 23253,
     20724, 18471, 16462, 14672, 13076, 11654, 10387, 9257, 8250, 7353, 6554, 5841, 5206, 4640, 4135,
     3685, 3285, 2927, 2609, 2325, 2072, 1847, 1646, 1467, 1308, 1165, 1039, 926, 825, 735, 655, 584,
     521, 464, 414, 369, 328, 293, 261, 233, 207, 185, 165, 147, 131, 117, 104, 93, 83, 74, 66, 58,
@@ -177,7 +177,7 @@ fn refresh_track_masks(mut r: Router, d: u64, mi: u64) {
     let pending = peer.pending(r.members[mi].session, track)
     let room = r.downs[d].room
     let p = r.downs[d].publication
-    for linked in[Some(p), r.downs[d].previous] {
+    for linked in [Some(p), r.downs[d].previous] {
         let Some(id) = linked else {
             continue
         }
@@ -231,8 +231,8 @@ fn want(mut r: Router, pi: u64, now: u64) {
         let room = r.publications[pi].room
         let id = r.publications[pi].id
         let owner = r.publications[pi].owner
-        post_bare(mut r, home, Wanted(room: room, publication: id, src: owner, unit: unit,
-            mask: mask))
+        post_bare(mut r, home,
+            Wanted(room: room, publication: id, src: owner, unit: unit, mask: mask))
     }
 }
 
@@ -244,7 +244,7 @@ fn wants(mut r: Router, now: u64) {
 
 fn track_wants(mut r: Router, d: u64, now: u64) {
     let room = r.downs[d].room
-    for id in[Some(r.downs[d].publication), r.downs[d].previous] {
+    for id in [Some(r.downs[d].publication), r.downs[d].previous] {
         if let Some(p) = id {
             if let Some(pi) = publication_at(r, room, p) {
                 want(mut r, pi, now)
@@ -307,8 +307,8 @@ pub fn set_publication_demand(mut r: Router, room: peer.RoomId, p: PublicationId
     if r.publications[pi].home != r.unit {
         let home = r.publications[pi].home
         let owner = r.publications[pi].owner
-        post_bare(mut r, home, Demand(room: room, publication: p, src: owner, unit: unit,
-            mask: mask))
+        post_bare(mut r, home,
+            Demand(room: room, publication: p, src: owner, unit: unit, mask: mask))
         return Ok(())
     }
     set_demand(mut r, pi, unit, mask, now)
@@ -900,8 +900,8 @@ fn scored(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[(), 
     let here: u64 = int.widen(r.unit)
     for u in 0u64 .. 64 {
         if (units >> u) & 1 == 1 && u != here {
-            post_bare(mut r, int.narrow(u), Score(room: room, publication: id, src: owner,
-                score: score, murmur: murmur))
+            post_bare(mut r, int.narrow(u),
+                Score(room: room, publication: id, src: owner, score: score, murmur: murmur))
         }
     }
     heard(mut r, room, now)
@@ -1111,7 +1111,7 @@ fn dynamics(mut r: Router, now: u64, mut out: peer.Outbox) -> Result[Option[u64]
         }
         r.rooms[ri].heard = false
         let room = r.rooms[ri].id
-        let mut top: Inline[u64, 8] =[0u64; 8]
+        let mut top: Inline[u64, 8] = [0u64; 8]
         let mut count = 0u64
         let mut same = true
         for k in 0u64 .. TOP {

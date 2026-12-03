@@ -21,8 +21,8 @@ fn reserve_pub_track(mut s: Session, track: codec.TrackName) -> Option[u64] {
     }
     let tag = s.next_tag
     s.next_tag += 1
-    list.push(mut s.pub_tracks, PubTrack(track: clone(track), tag: tag, largest: None,
-        obj_timeout_ms: 0, sg_timeout_ms: 0))
+    list.push(mut s.pub_tracks,
+        PubTrack(track: clone(track), tag: tag, largest: None, obj_timeout_ms: 0, sg_timeout_ms: 0))
     Some(list.len(s.pub_tracks) - 1)
 }
 
@@ -443,9 +443,9 @@ pub fn publish_at[D](mut s: Session, mut io: LinkIo[D], now: u64, born_ns: u64, 
                 Normal => None,
                 other => Some(other),
             }
-            let dg = codec.Datagram(alias: alias, group: o.group, object: o.id, priority: Some(
-                o.publisher_priority), properties: clone(props_kvs), end_of_group: false,
-                status: st_opt)
+            let dg = codec.Datagram(alias: alias, group: o.group, object: o.id,
+                priority: Some(o.publisher_priority), properties: clone(props_kvs),
+                end_of_group: false, status: st_opt)
             if let Ok(take frame) = frame_object_datagram(dg, o.payload,
                 mut s.datagram_payload_copies) {
                 let _ = tx_send_datagram(s.link, mut io, take frame, prio, tag)
@@ -510,10 +510,10 @@ fn send_subgroup_object[D](mut s: Session, mut io: LinkIo[D], ri: u64, req_id: u
                 return
             }
             s.requests[ri].streams_sent += 1
-            list.push(mut s.tx_subgroups, TxSubgroup(stream: st, req_id: req_id, track: clone(
-                o.track), group: o.group, subgroup: o.subgroup, header: hdr, header_len: hlen,
-                prev_id: None, fin_sent: false, acked: false, obj_timeout_ms: eff_obj_ms,
-                sg_timeout_ms: eff_sg_ms, sg_deadline: None))
+            list.push(mut s.tx_subgroups, TxSubgroup(stream: st, req_id: req_id,
+                track: clone(o.track), group: o.group, subgroup: o.subgroup, header: hdr,
+                header_len: hlen, prev_id: None, fin_sent: false, acked: false,
+                obj_timeout_ms: eff_obj_ms, sg_timeout_ms: eff_sg_ms, sg_deadline: None))
             list.len(s.tx_subgroups) - 1
         },
     }
@@ -546,8 +546,8 @@ fn send_subgroup_object[D](mut s: Session, mut io: LinkIo[D], ri: u64, req_id: u
     if want_fin {
         s.tx_subgroups[si].fin_sent = true
         if s.tx_subgroups[si].sg_timeout_ms > 0 {
-            s.tx_subgroups[si].sg_deadline = Some(int.saturating_add(now, int.saturating_mul(
-                s.tx_subgroups[si].sg_timeout_ms, 1000000)))
+            s.tx_subgroups[si].sg_deadline = Some(int.saturating_add(now,
+                int.saturating_mul(s.tx_subgroups[si].sg_timeout_ms, 1000000)))
         }
     }
 }
@@ -565,8 +565,8 @@ pub fn finish_subgroup[D](mut s: Session, mut io: LinkIo[D], now: u64, track: co
             }
             s.tx_subgroups[i].fin_sent = true
             if s.tx_subgroups[i].sg_timeout_ms > 0 {
-                s.tx_subgroups[i].sg_deadline = Some(int.saturating_add(now, int.saturating_mul(
-                    s.tx_subgroups[i].sg_timeout_ms, 1000000)))
+                s.tx_subgroups[i].sg_deadline = Some(int.saturating_add(now,
+                    int.saturating_mul(s.tx_subgroups[i].sg_timeout_ms, 1000000)))
             }
         }
     }
@@ -674,8 +674,8 @@ pub fn send_fetch_stream[D](mut s: Session, mut io: LinkIo[D], id: RequestId, en
     list.push(mut s.tx_fetches, (raw_id, st))
     let sp: u64 = int.widen(s.requests[ri].priority)
     let prio_ord: u64 = sp << 56
-    tx_priority(s.link, mut io, st, quic.Priority(urgency: URGENCY_OBJECT, then_high: 1,
-        order: prio_ord, then: 0))
+    tx_priority(s.link, mut io, st,
+        quic.Priority(urgency: URGENCY_OBJECT, then_high: 1, order: prio_ord, then: 0))
     let mut head: Bytes = list.new()
     if let Error(e) = codec.write_fetch_header(raw_id, mut head) {
         return Error(Wire(e))

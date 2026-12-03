@@ -84,8 +84,9 @@ fn parsed[T](name: String, take r: Result[T, ParseError]) -> Result[T, ConfigErr
 
 fn defaults() -> Settings {
     let dtls_defaults = webrtc_sfu.peer.DTLS_DEFAULT
-    Settings(listen: Addr(ip: V4(127, 0, 0, 1), port: 7800u16), media: Addr(ip: V4(127, 0, 0, 1),
-        port: 7810u16), media_advertise: None, turn_advertise: None, turn_tcp_ip: None, units: 2u16,
+    Settings(listen: Addr(ip: V4(127, 0, 0, 1), port: 7800u16),
+        media: Addr(ip: V4(127, 0, 0, 1), port: 7810u16), media_advertise: None,
+        turn_advertise: None, turn_tcp_ip: None, units: 2u16,
         turn: Addr(ip: V4(127, 0, 0, 1), port: 3478u16), rooms: 0u32, participants: 0u16,
         unit_bytes: 0u64, down_tracks: 0u16, dtls_mtu: dtls_defaults.mtu,
         dtls_message_bytes: dtls_defaults.max_message,
@@ -216,8 +217,8 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         Some(ip) => ip,
         None => s.turn.ip,
     }
-    let turn_hi = relay_end(s.turn, s.media, last, webrtc_sfu.signal.relay_allocation_limit(
-        relay_sockets))?
+    let turn_hi = relay_end(s.turn, s.media, last,
+        webrtc_sfu.signal.relay_allocation_limit(relay_sockets))?
     let endpoints = webrtc_sfu.signal.Endpoints(listen: s.listen, media, media_hi: last, turn,
         turn_hi, turn_tcp_ip: tcp_ip)
     Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, limits, session,
@@ -280,8 +281,8 @@ fn check_media_budget(s: Settings, limits: webrtc_sfu.router.RoomLimits,
     if s.units > 1 {
         let count: u64 = int.widen(pool.sessions)
         let remote_tracks = count * int.widen(s.down_tracks)
-        per_session = int.saturating_add(per_session, int.saturating_mul(cost.per_remote,
-            remote_tracks))
+        per_session = int.saturating_add(per_session,
+            int.saturating_mul(cost.per_remote, remote_tracks))
     }
     for k in 0u16 .. s.units {
         let share = if k == 0 {

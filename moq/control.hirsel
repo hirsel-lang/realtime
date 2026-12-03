@@ -143,16 +143,16 @@ fn message_body(input: Bytes, mut c: Cursor, kind: u64) -> Result[Message, WireE
             let mut r = rest(mut c)
             Ok(SubscribeOk(alias: alias, params: ps, properties: key_values(input, mut r)?))
         },
-        0x22 => Ok(PublishStateNotify(params: param_block(input, mut c,
-            PUBLISH_STATE_NOTIFY_PARAMS)?)),
+        0x22 => Ok(
+            PublishStateNotify(params: param_block(input, mut c, PUBLISH_STATE_NOTIFY_PARAMS)?)),
         0x1d => {
             let id = vi(input, mut c)?
             let track = full_track_name(input, mut c)?
             let alias = vi(input, mut c)?
             let ps = param_block(input, mut c, PUBLISH_PARAMS)?
             let mut r = rest(mut c)
-            Ok(Publish(id: id, track: track, alias: alias, params: ps, properties: key_values(input,
-                mut r)?))
+            Ok(Publish(id: id, track: track, alias: alias, params: ps,
+                properties: key_values(input, mut r)?))
         },
         0xb => {
             let status = vi(input, mut c)?
@@ -167,26 +167,26 @@ fn message_body(input: Bytes, mut c: Cursor, kind: u64) -> Result[Message, WireE
         0xd => {
             let id = vi(input, mut c)?
             let track = full_track_name(input, mut c)?
-            Ok(TrackStatus(id: id, track: track, params: param_block(input, mut c,
-                TRACK_STATUS_PARAMS)?))
+            Ok(TrackStatus(id: id, track: track,
+                params: param_block(input, mut c, TRACK_STATUS_PARAMS)?))
         },
         0x6 => {
             let id = vi(input, mut c)?
             let prefix = namespace(input, mut c)?
-            Ok(PublishNamespace(id: id, prefix: prefix, params: param_block(input, mut c,
-                NAMESPACE_REQUEST_PARAMS)?))
+            Ok(PublishNamespace(id: id, prefix: prefix,
+                params: param_block(input, mut c, NAMESPACE_REQUEST_PARAMS)?))
         },
         0x50 => {
             let id = vi(input, mut c)?
             let prefix = namespace(input, mut c)?
-            Ok(SubscribeNamespace(id: id, prefix: prefix, params: param_block(input, mut c,
-                NAMESPACE_REQUEST_PARAMS)?))
+            Ok(SubscribeNamespace(id: id, prefix: prefix,
+                params: param_block(input, mut c, NAMESPACE_REQUEST_PARAMS)?))
         },
         0x51 => {
             let id = vi(input, mut c)?
             let prefix = namespace(input, mut c)?
-            Ok(SubscribeTracks(id: id, prefix: prefix, params: param_block(input, mut c,
-                SUBSCRIBE_TRACKS_PARAMS)?))
+            Ok(SubscribeTracks(id: id, prefix: prefix,
+                params: param_block(input, mut c, SUBSCRIBE_TRACKS_PARAMS)?))
         },
         0x8 => {
             let suffix = namespace(input, mut c)?

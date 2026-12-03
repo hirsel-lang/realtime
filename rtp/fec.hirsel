@@ -169,9 +169,9 @@ pub opaque type Policy: key {
     level: u8
 }
 
-const KEY_SIZE: Inline[u8, 4] =[8, 4, 2, 2]
+const KEY_SIZE: Inline[u8, 4] = [8, 4, 2, 2]
 
-const BASE_SIZE: Inline[u8, 4] =[0, 15, 8, 4]
+const BASE_SIZE: Inline[u8, 4] = [0, 15, 8, 4]
 
 pub fn policy(settings: profile.Profile) -> Policy {
     Policy(slow_rtt_ns: profile.slow_rtt_ns(settings), level: 0)

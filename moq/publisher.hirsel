@@ -64,24 +64,24 @@ pub fn publisher_receive[D](mut p: Publisher, mut io: LinkIo[D], now: u64, event
                     let allowed = (list.len(a) == 0 || a == p.authority) && (list.len(path) == 0 ||
                         path == p.path)
                     if allowed {
-                        accept_setup(mut p.sessions[i], mut io, Ok(default_scope(p.authority,
-                            p.path)))
+                        accept_setup(mut p.sessions[i], mut io,
+                            Ok(default_scope(p.authority, p.path)))
                     } else {
                         accept_setup(mut p.sessions[i], mut io, Error(ERR_UNAUTHORIZED))
                     }
                 },
                 Fetch(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
                     REQ_NOT_SUPPORTED)),
-                Publish(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
-                TrackStatus(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
-                PublishNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
-                SubscribeNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
-                SubscribeTracks(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
+                Publish(id: id, ..) => accept(mut p.sessions[i], mut io, id,
+                    Error(REQ_NOT_SUPPORTED)),
+                TrackStatus(id: id, ..) => accept(mut p.sessions[i], mut io, id,
+                    Error(REQ_NOT_SUPPORTED)),
+                PublishNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id,
+                    Error(REQ_NOT_SUPPORTED)),
+                SubscribeNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id,
+                    Error(REQ_NOT_SUPPORTED)),
+                SubscribeTracks(id: id, ..) => accept(mut p.sessions[i], mut io, id,
+                    Error(REQ_NOT_SUPPORTED)),
                 _ => (),
             }
         }

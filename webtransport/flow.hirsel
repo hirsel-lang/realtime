@@ -191,8 +191,8 @@ fn wt_reset(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, id: quic.Stre
         discard_readable(mut w, mut e, i, k, j, id)
         return
     }
-    list.push(mut out, Reset(s: s, stream: id, code: wt_wire.application_code_of(r.code),
-        final_size: r.size))
+    list.push(mut out,
+        Reset(s: s, stream: id, code: wt_wire.application_code_of(r.code), final_size: r.size))
     // A zero-capacity read reports the reset once the reliable prefix has been consumed.
     let mut empty: Bytes = list.new()
     if let Error(_) = quic.read(mut e, w.conns[i].handle, id, mut empty) {

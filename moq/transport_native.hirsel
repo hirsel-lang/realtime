@@ -72,7 +72,8 @@ fn native_close(mut q: quic.Endpoint, c: quic.ConnectionHandle, code: u64, reaso
     quic.close(mut q, c, code, clone(reason))
 }
 
-fn native_link_event(q: quic.Endpoint, ev: quic.Event) -> (quic.ConnectionHandle, LinkEvent) {
+fn native_link_event(q: quic.Endpoint, ev: quic.Event) -> Option[(quic.ConnectionHandle,
+    LinkEvent)] {
     match ev {
         Connected(c: c, alpn: alpn) => {
             let event: LinkEvent = if alpn == ALPN {
@@ -80,27 +81,30 @@ fn native_link_event(q: quic.Endpoint, ev: quic.Event) -> (quic.ConnectionHandle
             } else {
                 InvalidProtocol
             }
-            (c, event)
+            Some((c, event))
         },
-        Opened(c, stream) => {
+        Opened(c: c, s: stream, early_data: false) => {
             let quic.StreamId(n) = stream
-            (c, Opened(stream: link_stream(stream), bidi: (n & 2) == 0))
+            Some((c, Opened(stream: link_stream(stream), bidi: (n & 2) == 0)))
         },
-        Readable(c, stream) => (c, Readable(link_stream(stream))),
-        Writable(c, stream) => (c, Writable(link_stream(stream))),
-        Acked(c, stream) => (c, Acked(link_stream(stream))),
-        Reset(c: c, s: stream, code: code, final_size: final_size) => (c, Reset(stream: link_stream(
-            stream), code: code, final_size: final_size)),
-        Stopped(c, stream, code) => (c, Stopped(stream: link_stream(stream), code: code)),
-        Datagram(c, data) => (c, Datagram(quic.payload_share(data))),
+        Readable(c: c, s: stream, early_data: false) => Some((c, Readable(link_stream(stream)))),
+        Writable(c, stream) => Some((c, Writable(link_stream(stream)))),
+        Acked(c, stream) => Some((c, Acked(link_stream(stream)))),
+        Reset(c: c, s: stream, code: code, final_size: final_size, early_data: false) => Some((c,
+            Reset(stream: link_stream(stream), code: code, final_size: final_size))),
+        Stopped(c: c, s: stream, code: code, early_data: false) => Some(
+            (c, Stopped(stream: link_stream(stream), code: code))),
+        Datagram(c: c, data: data, early_data: false) => Some(
+            (c, Datagram(quic.payload_share(data)))),
         Closed(c, reason) => {
             let code = match reason {
                 Application(code: code) => code,
                 Transport(code: code, ..) => code,
                 _ => ERR_NO_ERROR,
             }
-            (c, Closed(code: code))
+            Some((c, Closed(code: code)))
         },
+        _ => None,
     }
 }
 

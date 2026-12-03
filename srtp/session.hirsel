@@ -206,8 +206,8 @@ pub fn receive_from(mut s: Session, ssrc: u32, roc: u32, seq: u16, srtcp: u32) -
         return Error(Exhausted)
     }
     let rtp = start_index(roc, seq)
-    insert_receiver(mut s, ssrc, ReceiveStream(rtp: window(start_floor(Some(rtp))), rtcp: window(
-        start_floor(Some(rtcp)))))
+    insert_receiver(mut s, ssrc,
+        ReceiveStream(rtp: window(start_floor(Some(rtp))), rtcp: window(start_floor(Some(rtcp)))))
 }
 
 pub fn end_receive(mut s: Session, ssrc: u32) -> Result[(), SrtpError] {

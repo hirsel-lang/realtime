@@ -71,8 +71,9 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
             if stage == Live {
                 a.seats[i].pending_offer = Some((version, digest))
                 let request: router.SdpInput = ClientOffer(shared.new(take sdp_text), publish)
-                list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g,
-                    input: take request), after: OfferedByPeer(g, version, digest)))
+                list.push(mut a.jobs, Job(
+                    change: Negotiate(room: a.room, who: g, input: take request),
+                    after: OfferedByPeer(g, version, digest)))
                 return
             }
             // The pool homes the session when it takes the build (`home_builds`).
@@ -134,8 +135,9 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 section: k, target: target), after: Subscribing(g, id, k, mid)))
         },
         Target(id, target) => {
-            list.push(mut a.jobs, Job(change: Retarget(room: a.room, who: g, p: PublicationId(id),
-                target: target), after: Changed(g, id)))
+            list.push(mut a.jobs, Job(
+                change: Retarget(room: a.room, who: g, p: PublicationId(id), target: target),
+                after: Changed(g, id)))
         },
         Unsubscribe(id) => {
             let mut held = false
@@ -148,16 +150,17 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 to_peer(a, p, Refused(code(NoPublication), req), mut out)
                 return
             }
-            list.push(mut a.jobs, Job(change: Unsubscribe(room: a.room, who: g, p: PublicationId(
-                id)), after: Unsubscribing(g, id)))
+            list.push(mut a.jobs, Job(
+                change: Unsubscribe(room: a.room, who: g, p: PublicationId(id)),
+                after: Unsubscribing(g, id)))
         },
         Answer(v, take text) => {
             if a.seats[i].offered != Some(v) || list.len(text) > a.offer_max {
                 to_peer(a, p, Refused(code(Peer(Sdp(AnswerMismatch(0)))), req), mut out)
                 return
             }
-            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g, input: ClientAnswer(v,
-                shared.new(take text))), after: Settling(g, v)))
+            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g,
+                input: ClientAnswer(v, shared.new(take text))), after: Settling(g, v)))
         },
         Refused(_, ForOffer(v)) if a.seats[i].offered == Some(v) => {
             list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g, input: Declined(v)),

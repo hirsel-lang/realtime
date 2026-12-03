@@ -157,24 +157,24 @@ fn active_speaker_scores() -> Result[(), router.RouterError] {
             peer.clear_outbox(mut out)
         }
         if k == 20 {
-            scores_are(r, ps,[13816i64, 1747i64, 1240i64, 1240i64], "window 1 scores")
+            scores_are(r, ps, [13816i64, 1747i64, 1240i64, 1240i64], "window 1 scores")
         }
         if k == 40 {
-            scores_are(r, ps,[18421i64, 0i64, 1653i64, 1653i64],
+            scores_are(r, ps, [18421i64, 0i64, 1653i64, 1653i64],
                 "window 2 scores: the reordered packet changes nothing and 160 ms is the floor")
         }
         if k == 60 {
-            scores_are(r, ps,[18421i64, 0i64, 1791i64, 1791i64], "window 3 scores")
+            scores_are(r, ps, [18421i64, 0i64, 1791i64, 1791i64], "window 3 scores")
         }
         if k == 80 {
-            scores_are(r, ps,[0i64, 0i64, 1837i64, 1837i64], "window 4 scores after the expiry")
+            scores_are(r, ps, [0i64, 0i64, 1837i64, 1837i64], "window 4 scores after the expiry")
         }
     }
-    let rounds: Inline[u64, 3] =[40, 60, 80]
-    let firsts: Inline[u64, 3] =[1, 1, 3]
-    let sizes: Inline[u64, 3] =[4, 3, 2]
-    let order: Inline[u64, 4] =[1, 2, 3, 4]
-    let cut: Inline[u64, 4] =[1, 3, 4, 0]
+    let rounds: Inline[u64, 3] = [40, 60, 80]
+    let firsts: Inline[u64, 3] = [1, 1, 3]
+    let sizes: Inline[u64, 3] = [4, 3, 2]
+    let order: Inline[u64, 4] = [1, 2, 3, 4]
+    let cut: Inline[u64, 4] = [1, 3, 4, 0]
     if list.len(speakers) != 3 {
         fail("Speakers is raised only at the 400 ms ticks where the ranked top 8 changed")
     }
@@ -203,7 +203,7 @@ fn active_speaker_scores() -> Result[(), router.RouterError] {
 // 6 receives with vad off, 7 without the extension, and 8 with it on extension 7.
 fn listener_offer(level: Bytes, vad: Bytes) -> Bytes {
     let mut b = minimal_head(b" r1 r2 r3 r4")
-    for mid in[b"r1", b"r2", b"r3", b"r4"] {
+    for mid in [b"r1", b"r2", b"r3", b"r4"] {
         audio_section(mut b, mid, b"recvonly", level, vad)
     }
     take b
@@ -250,14 +250,14 @@ fn audio_forward_gate() -> Result[(), router.RouterError] {
     let mut talkers: List[Client] = list.new()
     let mut one_offer = minimal_head(b" a r2 r3 r4")
     audio_section(mut one_offer, b"a", b"sendonly", b"3", b" vad=on")
-    for mid in[b"r2", b"r3", b"r4"] {
+    for mid in [b"r2", b"r3", b"r4"] {
         audio_section(mut one_offer, mid, b"recvonly", b"3", b" vad=on")
     }
     list.push(mut talkers, admit(mut r, 131, one_offer, 1))
     list.push(mut talkers, admit(mut r, 132, speaker_offer(b" vad=on"), 2))
     list.push(mut talkers, admit(mut r, 133, speaker_offer(b""), 3))
     list.push(mut talkers, admit(mut r, 134, speaker_offer(b" vad=off"), 4))
-    let raw: Inline[bool, 4] =[true, false, false, true]
+    let raw: Inline[bool, 4] = [true, false, false, true]
     let mut ps: List[router.PublicationId] = list.new()
     for p in 0u64 .. 4u64 {
         list.push(mut ps, result.unwrap(router.publish(mut r, room_id(), talkers[p].who, 0)))
@@ -267,10 +267,10 @@ fn audio_forward_gate() -> Result[(), router.RouterError] {
     list.push(mut ls, admit(mut r, 136, listener_offer(b"3", b" vad=off"), 6))
     list.push(mut ls, admit(mut r, 137, listener_offer(b"", b""), 7))
     list.push(mut ls, admit(mut r, 138, listener_offer(b"7", b" vad=on"), 8))
-    let ids: Inline[u8, 4] =[3u8, 3u8, 0u8, 7u8]
-    let on: Inline[bool, 4] =[true, false, false, true]
+    let ids: Inline[u8, 4] = [3u8, 3u8, 0u8, 7u8]
+    let on: Inline[bool, 4] = [true, false, false, true]
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-    let mut ssrcs: Inline[u32, 16] =[0u32; 16]
+    let mut ssrcs: Inline[u32, 16] = [0u32; 16]
     for s in 0u64 .. 4u64 {
         for p in 0u64 .. 4u64 {
             if s == 0 && p == 0 {
@@ -290,7 +290,7 @@ fn audio_forward_gate() -> Result[(), router.RouterError] {
         }
     }
     peer.clear_outbox(mut out)
-    let mut next: Inline[Option[u16], 16] =[None; 16]
+    let mut next: Inline[Option[u16], 16] = [None; 16]
     for k in 0u64 .. 100u64 {
         let now = round_at(k)
         let _ = router.poll(mut r, now, mut out)
@@ -406,15 +406,15 @@ fn quiet_speakers_fill_free_slots() -> Result[(), router.RouterError] {
     }
     let mut l = admit(mut r, 176, listener_offer(b"3", b" vad=on"), 6)
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-    let mut ssrcs: Inline[u32, 4] =[0u32; 4]
+    let mut ssrcs: Inline[u32, 4] = [0u32; 4]
     for p in 0u64 .. 4u64 {
-        result.unwrap(router.subscribe(mut r, room_id(), l.who, ps[p], int.narrow(p), base, 0,
-            mut out))
+        result.unwrap(
+            router.subscribe(mut r, room_id(), l.who, ps[p], int.narrow(p), base, 0, mut out))
         let (m, _) = option.unwrap(router.track_ssrcs(r, room_id(), l.who, ps[p]))
         ssrcs[p] = m
     }
     peer.clear_outbox(mut out)
-    let order: Inline[u64, 4] =[0u64, 3u64, 2u64, 1u64]
+    let order: Inline[u64, 4] = [0u64, 3u64, 2u64, 1u64]
     for k in 0u64 .. 80u64 {
         let now = round_at(k)
         let _ = router.poll(mut r, now, mut out)
@@ -527,8 +527,8 @@ fn speaker_profile_scores() -> Result[(), router.RouterError] {
     list.push(mut inputs, b"signal.TimingSettings(speaker_active_level: Some(20))")
     list.push(mut inputs,
         b"signal.TimingSettings(speaker_window_ms: Some(200), speaker_active_ms: Some(80))")
-    let at_ten: Inline[i64, 3] =[0, 0, 1381]
-    let at_twenty: Inline[i64, 3] =[1381, 0, 1841]
+    let at_ten: Inline[i64, 3] = [0, 0, 1381]
+    let at_twenty: Inline[i64, 3] = [1381, 0, 1841]
     for i in 0u64 .. 3u64 {
         let (take r0, take c0, p) = profiled(300 + 10 * i, clone(inputs[i]))
         let mut r = take r0

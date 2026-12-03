@@ -94,15 +94,15 @@ fn web_link_event(q: quic.Endpoint, ev: webtransport.Event) -> Option[(webtransp
             }
             Some((s, event))
         },
-        Stream(s: s, stream: stream, bidi: bidi) => Some((s, Opened(stream: link_stream(stream),
-            bidi: bidi))),
+        Stream(s: s, stream: stream, bidi: bidi) => Some(
+            (s, Opened(stream: link_stream(stream), bidi: bidi))),
         Readable(s, stream) => Some((s, Readable(link_stream(stream)))),
         Writable(s, stream) => Some((s, Writable(link_stream(stream)))),
         Acked(s, stream) => Some((s, Acked(link_stream(stream)))),
         Reset(s: s, stream: stream, code: code, final_size: final_size) => Some((s, Reset(
             stream: link_stream(stream), code: web_event_code(code), final_size: final_size))),
-        Stopped(s: s, stream: stream, code: code) => Some((s, Stopped(stream: link_stream(stream),
-            code: web_event_code(code)))),
+        Stopped(s: s, stream: stream, code: code) => Some(
+            (s, Stopped(stream: link_stream(stream), code: web_event_code(code)))),
         Datagram(s, data) => Some((s, Datagram(quic.payload_share(data)))),
         Closed(s: s, code: code, ..) => Some((s, Closed(code: int.widen(code)))),
         Refused(s: s, reason: reason) => {

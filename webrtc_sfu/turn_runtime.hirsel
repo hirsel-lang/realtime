@@ -374,8 +374,8 @@ fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.
     }
     let (reader, writer) = net.split(take socket)
     let (permit, next): (Sender[()], Receiver[()]) = channel.new(1)
-    let job = StreamWork(conn, reader: take reader, permit: take next, inbox: channel.sender(
-        s.inbox))
+    let job = StreamWork(conn, reader: take reader, permit: take next,
+        inbox: channel.sender(s.inbox))
     let child = task.try_spawn(s.tasks, bytes STREAM_READ_TASK_BYTES, take job, read_stream) ?=> |(
         cap, _)| Capacity(cap)
     let (frames, pending): (Sender[Bytes], Receiver[Bytes]) = channel.new(STREAM_SEND_QUEUE)
@@ -393,8 +393,8 @@ fn frame_stream(mut stream: Stream, data: Bytes, mut messages: List[Bytes]) -> b
     list.append(mut stream.buffer, data)
     loop {
         match turn.frame_next(mut stream.framer, stream.buffer) {
-            Ok(Message(range)) => list.push(mut messages, copy_of(list.slice(stream.buffer,
-                range.lo, range.hi))),
+            Ok(Message(range)) => list.push(mut messages,
+                copy_of(list.slice(stream.buffer, range.lo, range.hi))),
             Ok(Pending) => return true,
             Error(_) => return false,
         }
@@ -484,15 +484,15 @@ fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnE
     }
     let mut rules: List[Rule] = list.new()
     if media.lo > 1 {
-        list.push(mut rules, Rule(dir: UdpBind, prefix: ip, bits, ports: (1, media.lo - 1),
-            reach: Any))
+        list.push(mut rules,
+            Rule(dir: UdpBind, prefix: ip, bits, ports: (1, media.lo - 1), reach: Any))
     }
     if media.hi < 65535 {
-        list.push(mut rules, Rule(dir: UdpBind, prefix: ip, bits, ports: (media.hi + 1, 65535),
-            reach: Any))
+        list.push(mut rules,
+            Rule(dir: UdpBind, prefix: ip, bits, ports: (media.hi + 1, 65535), reach: Any))
     }
-    list.push(mut rules, Rule(dir: UdpSend, prefix: wildcard, bits: 0, ports: (0, 65535),
-        reach: Any))
+    list.push(mut rules,
+        Rule(dir: UdpSend, prefix: wildcard, bits: 0, ports: (0, 65535), reach: Any))
     let restricted = net.narrow(n, rules) ?=> |_| Config
     Ok(restricted)
 }

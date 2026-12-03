@@ -24,12 +24,8 @@ fn chromium_events(codec: depack.Codec, packets: List[Bytes], swap: bool) -> Lis
 
 fn digest_hex(b: Bytes) -> String {
     let d = std.sha256.hash(b)
-    let mut raw: Bytes = list.new()
-    for i in 0u64 .. 32 {
-        list.push(mut raw, d[i])
-    }
     let mut text = string.new()
-    std.hex.encode(mut text, raw)
+    std.hex.encode(mut text, bytebuf.view_inline(d, 0, 32))
     text
 }
 
@@ -74,7 +70,7 @@ fn check_stream(name: String, codec: depack.Codec, packets: List[Bytes], swap: b
 /// oracle: str0m 2ada76a's DepacketizingBuffer output for the same Chromium 156 packets (vectors/chromium.hirsel).
 @test
 fn chromium_reassembly_matches_str0m() -> Result[(), ()] {
-    for swap in[false, true] {
+    for swap in [false, true] {
         check_stream("vp8_rid_h", Vp8, vectors.vp8_rid_h(), swap)
         check_stream("h264_rid_h", H264, vectors.h264_rid_h(), swap)
         check_stream("h264_rid_q", H264, vectors.h264_rid_q(), swap)

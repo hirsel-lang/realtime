@@ -135,8 +135,8 @@ pub fn relay_add(mut r: Relay, take s: Session) -> u32 {
         fail("relay_add before the session's SETUP decision")
     }
     map.insert(mut r.links, s.link, list.len(r.sessions))
-    list.push(mut r.sessions, RelaySession(id: id, scope: take granted, sess: take s,
-        is_publisher: is_pub, alive: true))
+    list.push(mut r.sessions,
+        RelaySession(id: id, scope: take granted, sess: take s, is_publisher: is_pub, alive: true))
     id
 }
 
@@ -334,26 +334,26 @@ fn handle_relay_session_event[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid:
         Subscribe(id: id, track: tr, filter: filter, priority: prio, token: tok) => {
             // MOQ-6: authorization first — no cache lookup or upstream request before relay_authorize!
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
-                kind: AuthSubscribe, track: clone(tr), filter: filter, from: codec.Location(
-                group: 0, object: 0), to: codec.Location(group: 0, object: 0), priority: prio,
-                new_group: None))
-            list.push(mut out, Authorize(session: sid, id: id, scope: take scope, track: tr,
-                token: tok))
+                kind: AuthSubscribe, track: clone(tr), filter: filter,
+                from: codec.Location(group: 0, object: 0), to: codec.Location(group: 0, object: 0),
+                priority: prio, new_group: None))
+            list.push(mut out,
+                Authorize(session: sid, id: id, scope: take scope, track: tr, token: tok))
         },
         Fetch(id: id, track: tr, from: from, to: to, token: tok) => {
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
                 kind: AuthFetch, track: clone(tr), filter: NoFilter, from: from, to: to,
                 priority: 128, new_group: None))
-            list.push(mut out, Authorize(session: sid, id: id, scope: take scope, track: tr,
-                token: tok))
+            list.push(mut out,
+                Authorize(session: sid, id: id, scope: take scope, track: tr, token: tok))
         },
         Publish(id: id, track: tr, token: tok) => {
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
-                kind: AuthPublish, track: clone(tr), filter: NoFilter, from: codec.Location(
-                group: 0, object: 0), to: codec.Location(group: 0, object: 0), priority: 128,
-                new_group: None))
-            list.push(mut out, Authorize(session: sid, id: id, scope: take scope, track: tr,
-                token: tok))
+                kind: AuthPublish, track: clone(tr), filter: NoFilter,
+                from: codec.Location(group: 0, object: 0), to: codec.Location(group: 0, object: 0),
+                priority: 128, new_group: None))
+            list.push(mut out,
+                Authorize(session: sid, id: id, scope: take scope, track: tr, token: tok))
         },
         TrackStatus(id: id, track: tr, include_properties: include, token: tok) => {
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
@@ -365,17 +365,19 @@ fn handle_relay_session_event[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid:
         },
         PublishNamespace(id: id, prefix: prefix, token: tok) => {
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
-                kind: AuthAdvert(prefix: clone(prefix)), track: codec.TrackName(ns: clone(prefix),
-                name: b""), filter: NoFilter, from: codec.Location(group: 0, object: 0),
-                to: codec.Location(group: 0, object: 0), priority: 128, new_group: None))
+                kind: AuthAdvert(prefix: clone(prefix)),
+                track: codec.TrackName(ns: clone(prefix), name: b""), filter: NoFilter,
+                from: codec.Location(group: 0, object: 0), to: codec.Location(group: 0, object: 0),
+                priority: 128, new_group: None))
             list.push(mut out, PublishNamespace(session: sid, scope: take scope, id: id,
                 prefix: prefix, token: tok))
         },
         SubscribeNamespace(id: id, prefix: prefix, token: tok) => {
             list.push(mut r.pending, PendingAuth(session: sid, id: id, scope: clone(scope),
-                kind: AuthNamespaces(prefix: clone(prefix)), track: codec.TrackName(ns: clone(
-                prefix), name: b""), filter: NoFilter, from: codec.Location(group: 0, object: 0),
-                to: codec.Location(group: 0, object: 0), priority: 128, new_group: None))
+                kind: AuthNamespaces(prefix: clone(prefix)),
+                track: codec.TrackName(ns: clone(prefix), name: b""), filter: NoFilter,
+                from: codec.Location(group: 0, object: 0), to: codec.Location(group: 0, object: 0),
+                priority: 128, new_group: None))
             list.push(mut out, SubscribeNamespace(session: sid, scope: take scope, id: id,
                 prefix: prefix, token: tok))
         },
@@ -437,8 +439,8 @@ pub fn relay_authorize[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid_in: u32
                 AuthSubscribe => {
                     if let Some(known) = rtrack_index(r, sc, tr) {
                         if r.tracks[known].malformed {
-                            accept(mut r.sessions[si].sess, mut io, req_id, Error(
-                                REQ_MALFORMED_TRACK))
+                            accept(mut r.sessions[si].sess, mut io, req_id,
+                                Error(REQ_MALFORMED_TRACK))
                             return
                         }
                     }
@@ -478,8 +480,8 @@ pub fn relay_authorize[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid_in: u32
                     let cti_opt = cache_track_index(r.cache, clone(sc), clone(tr))
                     if let Some(cti) = cti_opt {
                         if r.cache.tracks[cti].malformed {
-                            accept(mut r.sessions[si].sess, mut io, req_id, Error(
-                                REQ_MALFORMED_TRACK))
+                            accept(mut r.sessions[si].sess, mut io, req_id,
+                                Error(REQ_MALFORMED_TRACK))
                             return
                         }
                     }
@@ -492,8 +494,8 @@ pub fn relay_authorize[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid_in: u32
                     accept(mut r.sessions[si].sess, mut io, req_id, Ok(()))
                     r.sessions[si].is_publisher = true
                     let ti = ensure_rtrack(mut r, take sc, take tr)
-                    list.push(mut r.tracks[ti].publishers, UpstreamSub(pub_session: sid,
-                        req_id: req_id, asked: None))
+                    list.push(mut r.tracks[ti].publishers,
+                        UpstreamSub(pub_session: sid, req_id: req_id, asked: None))
                     r.tracks[ti].properties = take props
                     // MOQ-14 (moqt-23 §7.7): each matching SUBSCRIBE_TRACKS hears of it.
                     for k in 0u64 .. list.len(r.track_subs) {
@@ -506,8 +508,8 @@ pub fn relay_authorize[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid_in: u32
                 AuthAdvert(prefix: take prefix) => {
                     accept(mut r.sessions[si].sess, mut io, req_id, Ok(()))
                     let known = namespace_known(r, sc, prefix)
-                    list.push(mut r.adverts, NamespaceGrant(session: sid, id: req_id, scope: clone(
-                        sc), prefix: clone(prefix), params: list.new()))
+                    list.push(mut r.adverts, NamespaceGrant(session: sid, id: req_id,
+                        scope: clone(sc), prefix: clone(prefix), params: list.new()))
                     if !known {
                         notify_namespace(mut r, mut io, sc, prefix, true)
                     }
@@ -530,8 +532,8 @@ pub fn relay_authorize[D](mut r: Relay, mut io: LinkIo[D], now: u64, sid_in: u32
                         }
                     }
                     for ns in sent {
-                        namespace_notice(mut r.sessions[si].sess, mut io, req_id, namespace_suffix(
-                            ns, prefix), true)
+                        namespace_notice(mut r.sessions[si].sess, mut io, req_id,
+                            namespace_suffix(ns, prefix), true)
                     }
                     list.push(mut r.namespace_subs, NamespaceGrant(session: sid, id: req_id,
                         scope: take sc, prefix: take prefix, params: list.new()))
@@ -606,8 +608,8 @@ fn ensure_upstream_for_pub[D](mut r: Relay, mut io: LinkIo[D], now: u64, ti: u64
     match open_subscribe(mut r.sessions[si].sess, mut io, now, tr, NoFilter, 128, Ascending, 0, 0,
         None, wanted) {
         Ok(req_id) => {
-            list.push(mut r.tracks[ti].upstream, UpstreamSub(pub_session: pub_sess, req_id: req_id,
-                asked: wanted))
+            list.push(mut r.tracks[ti].upstream,
+                UpstreamSub(pub_session: pub_sess, req_id: req_id, asked: wanted))
             r.upstream_opened += 1
             true
         },
@@ -834,8 +836,8 @@ fn on_relay_object[D](mut r: Relay, mut io: LinkIo[D], now: u64, header_at: u64,
                 let _ = list.remove(mut r.tracks[ti].group_owners, low)
                 r.tracks[ti].owner_floor = Some(lowest)
             }
-            list.push(mut r.tracks[ti].group_owners, GroupOwner(group: obj.group,
-                pub_session: pub_sess))
+            list.push(mut r.tracks[ti].group_owners,
+                GroupOwner(group: obj.group, pub_session: pub_sess))
             r.tracks[ti].primary_pub = Some(pub_sess)
         },
     }
@@ -1261,8 +1263,8 @@ fn offer_publication[D](mut r: Relay, mut io: LinkIo[D], now: u64, ti: u64, k: u
         },
         Error(_) => {
             let suffix = namespace_suffix(tr.ns, r.track_subs[k].prefix)
-            publish_skipped(mut r.sessions[si].sess, mut io, tracks_id, codec.TrackName(ns: suffix,
-                name: clone(tr.name)))
+            publish_skipped(mut r.sessions[si].sess, mut io, tracks_id,
+                codec.TrackName(ns: suffix, name: clone(tr.name)))
         },
     }
 }

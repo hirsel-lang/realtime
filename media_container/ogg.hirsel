@@ -108,8 +108,8 @@ pub fn read(input: Bytes, at: u64) -> Result[Page, Error] {
         return Error(BadChecksum)
     }
     let info = Header(flags: Flags(continued: (bits & 1) != 0, beginning: (bits & 2) != 0,
-        ending: (bits & 4) != 0), granule: list.word_le(input, at + 6), serial: list.word_le(input,
-        at + 14), sequence: list.word_le(input, at + 18))
+        ending: (bits & 4) != 0), granule: list.word_le(input, at + 6),
+        serial: list.word_le(input, at + 14), sequence: list.word_le(input, at + 18))
     Ok(Page(header: info, lacing: lacing, payload: payload, next: page_end))
 }
 
@@ -222,7 +222,7 @@ pub fn write_page(mut out: Bytes, h: Header, laces: Bytes, body: Bytes) -> Resul
 }
 
 // RFC 3533 CRC polynomial 0x04c11db7, MSB first. Each row adds one zero byte.
-const CRC: Inline[u32, 4096] =[0x00000000, 0x04c11db7, 0x09823b6e, 0x0d4326d9, 0x130476dc,
+const CRC: Inline[u32, 4096] = [0x00000000, 0x04c11db7, 0x09823b6e, 0x0d4326d9, 0x130476dc,
     0x17c56b6b, 0x1a864db2, 0x1e475005, 0x2608edb8, 0x22c9f00f, 0x2f8ad6d6, 0x2b4bcb61, 0x350c9b64,
     0x31cd86d3, 0x3c8ea00a, 0x384fbdbd, 0x4c11db70, 0x48d0c6c7, 0x4593e01e, 0x4152fda9, 0x5f15adac,
     0x5bd4b01b, 0x569796c2, 0x52568b75, 0x6a1936c8, 0x6ed82b7f, 0x639b0da6, 0x675a1011, 0x791d4014,

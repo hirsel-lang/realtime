@@ -73,8 +73,9 @@ pub fn read_head(packet: Bytes) -> Result[Head, Error] {
     }
     let bits: u16 = list.word_le(packet, 16)
     let gain: i16 = int.truncate(bits)
-    Ok(Head(channels: channels, pre_skip: list.word_le(packet, 10), input_rate: list.word_le(packet,
-        12), gain: gain, family: family, streams: streams, coupled: coupled))
+    Ok(Head(channels: channels, pre_skip: list.word_le(packet, 10),
+        input_rate: list.word_le(packet, 12), gain: gain, family: family, streams: streams,
+        coupled: coupled))
 }
 
 // Produce the family-0 mono/stereo identification packet.

@@ -141,8 +141,8 @@ pub fn client_reservation[S: send, M: send](f: Funding, state: Option[S], messag
     let Some(notes) = charge.channel(bytes[u64], 1u64) else {
         return Error(FundingBound("place.sfu.room_out"))
     }
-    let total = int.saturating_add(task_bytes, int.saturating_add(entries, int.saturating_add(outs,
-        int.saturating_add(buffer, notes))))
+    let total = int.saturating_add(task_bytes,
+        int.saturating_add(entries, int.saturating_add(outs, int.saturating_add(buffer, notes))))
     if total == 0xffffffffffffffff {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }

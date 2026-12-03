@@ -21,9 +21,9 @@ fn endpoint_config(r: Random) -> quic.EndpointConfig {
     host.random(r, mut token_key)
     quic.EndpointConfig(member: 0, members: 1, cid: quic.cid_defaults(), max_mtu: 1350,
         retry: quic.retry_defaults(Never), ack: quic.ack_defaults(), path: quic.path_defaults(),
-        reset_key: result.unwrap(secret.seal(take reset_key, "mac")), token_key: result.unwrap(
-        secret.seal(take token_key, "kdf")), limits: quic.EndpointLimits(connections: 4,
-        unvalidated: 4, datagram_bytes: 65536))
+        reset_key: result.unwrap(secret.seal(take reset_key, "mac")),
+        token_key: result.unwrap(secret.seal(take token_key, "kdf")),
+        limits: quic.EndpointLimits(connections: 4, unvalidated: 4, datagram_bytes: 65536))
 }
 
 fn admission(port: u16) -> webtransport.Admission {
@@ -66,8 +66,8 @@ fn echo(mut wt: webtransport.Endpoint, mut q: quic.Endpoint, mut stream: Echo) -
             }
         }
         let end = list.len(stream.pending)
-        match webtransport.write(mut wt, mut q, stream.session, stream.stream, list.slice(
-            stream.pending, stream.written, end), stream.fin) {
+        match webtransport.write(mut wt, mut q, stream.session, stream.stream,
+            list.slice(stream.pending, stream.written, end), stream.fin) {
             Ok(n) => {
                 stream.written += n
                 if stream.written < end {
@@ -126,8 +126,8 @@ fn pump(mut wt: webtransport.Endpoint, mut q: quic.Endpoint, mut echoes: List[Ec
 pub fn main(a: Args, net: Net, clock: Clock, random: Random, out: Stdout) -> Result[(),
     Exit] waits {
     let origin = option.unwrap(args.get(a, 0))
-    let (sock, addr) = result.unwrap(host.udp_bind(net, std.net.localhost(0), UdpOptions(slots: 64,
-        slot_bytes: 2048, recv_bytes: 0, send_bytes: 0)))
+    let (sock, addr) = result.unwrap(host.udp_bind(net, std.net.localhost(0),
+        UdpOptions(slots: 64, slot_bytes: 2048, recv_bytes: 0, send_bytes: 0)))
     let mut socket = take sock
     let second: i64 = int.narrow(host.wall_ms(clock) / 1000)
     let not_before = option.unwrap(std.time.from_unix(second - 60, 0))
@@ -140,13 +140,13 @@ pub fn main(a: Args, net: Net, clock: Clock, random: Random, out: Stdout) -> Res
     let policy = result.unwrap(std.http_origin.origin_policy(take origins, true))
     let mut wt = result.unwrap(webtransport.endpoint(admission(addr.port), limits(take policy),
         webtransport.default_settings(), transport))
-    let current = result.unwrap(webtransport.browser_identity(wt, random, 1, "127.0.0.1",
-        not_before, not_after))
-    let next = result.unwrap(webtransport.browser_identity(wt, random, 2, "127.0.0.1", not_before,
-        not_after))
+    let current = result.unwrap(
+        webtransport.browser_identity(wt, random, 1, "127.0.0.1", not_before, not_after))
+    let next = result.unwrap(
+        webtransport.browser_identity(wt, random, 2, "127.0.0.1", not_before, not_after))
     let started = option.unwrap(std.time.from_unix(second, 0))
-    let mut q = result.unwrap(webtransport.browser_server(mut wt, random, started, take config,
-        take current, take next))
+    let mut q = result.unwrap(
+        webtransport.browser_server(mut wt, random, started, take config, take current, take next))
     ready(out, addr.port, webtransport.certificate_hashes(wt))
     let mut raw: List[quic.Event] = list.new()
     let mut events: List[webtransport.Event] = list.new()
@@ -162,23 +162,23 @@ pub fn main(a: Args, net: Net, clock: Clock, random: Random, out: Stdout) -> Res
             match event {
                 Requested(s, request) => {
                     if request.path == "/echo" {
-                        result.unwrap(webtransport.answer(mut wt, mut q, s, Accept(protocol: None,
-                            headers: list.new())))
+                        result.unwrap(webtransport.answer(mut wt, mut q, s,
+                            Accept(protocol: None, headers: list.new())))
                         line(out, "session accepted")
                     } else {
                         result.unwrap(webtransport.answer(mut wt, mut q, s, Refuse(status: 404)))
                     }
                 },
                 Stream(s: s, stream: id, bidi: true) => {
-                    list.push(mut echoes, Echo(session: s, stream: id, pending: list.with_capacity(
-                        16384), written: 0, fin: false))
+                    list.push(mut echoes, Echo(session: s, stream: id,
+                        pending: list.with_capacity(16384), written: 0, fin: false))
                 },
                 Readable(s, id) => pump(mut wt, mut q, mut echoes, s, id),
                 Writable(s, id) => pump(mut wt, mut q, mut echoes, s, id),
                 Datagram(s, data) => {
-                    result.unwrap(webtransport.send_datagram(mut wt, mut q, s, quic.framed_from(
-                        quic.payload_share(data)), quic.Priority(urgency: 3, then_high: 0, order: 0,
-                        then: 0), 0))
+                    result.unwrap(webtransport.send_datagram(mut wt, mut q, s,
+                        quic.framed_from(quic.payload_share(data)),
+                        quic.Priority(urgency: 3, then_high: 0, order: 0, then: 0), 0))
                 },
                 Closed(s: _, code: code, reason: reason) => {
                     let mut msg = string.from("closed ")

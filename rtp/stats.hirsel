@@ -150,8 +150,8 @@ pub fn report(mut r: Received, ssrc: u32, now_ns: u64) -> rtcp.Block {
         }
         None => (0u32, 0u32),
     }
-    rtcp.Block(ssrc: ssrc, fraction: fraction, lost: int.narrow(lost), highest: int.truncate(
-        r.highest), jitter: jit, lsr: lsr, dlsr: dlsr)
+    rtcp.Block(ssrc: ssrc, fraction: fraction, lost: int.narrow(lost),
+        highest: int.truncate(r.highest), jitter: jit, lsr: lsr, dlsr: dlsr)
 }
 
 pub fn rtt(b: rtcp.Block, ntp_now: u64) -> Option[u64] {

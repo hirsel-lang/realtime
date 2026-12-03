@@ -32,7 +32,7 @@ type Mutation {
 
 fn vopr_fields() -> List[Field] {
     let mut out: List[Field] = list.with_capacity(6)
-    for f in[MessageSeq, Epoch, RecordLength, FragmentOffset, FragmentLength, Truncate] {
+    for f in [MessageSeq, Epoch, RecordLength, FragmentOffset, FragmentLength, Truncate] {
         list.push(mut out, f)
     }
     out
@@ -48,16 +48,16 @@ fn vopr_push_values(mut out: List[Value], vs: Inline[Value, 6], n: u64) {
 fn vopr_values(f: Field) -> List[Value] {
     let mut out: List[Value] = list.with_capacity(6)
     match f {
-        MessageSeq => vopr_push_values(mut out,[Set(0), Set(1), Set(0xfffe), Set(0xffff), Plus,
+        MessageSeq => vopr_push_values(mut out, [Set(0), Set(1), Set(0xfffe), Set(0xffff), Plus,
             Minus], 6),
-        Epoch => vopr_push_values(mut out,[Set(0), Set(1), Set(2), Set(0xffff), Plus, Plus], 4),
-        RecordLength => vopr_push_values(mut out,[Set(0), Set(1), Set(0xffff), Plus, Minus, Plus],
+        Epoch => vopr_push_values(mut out, [Set(0), Set(1), Set(2), Set(0xffff), Plus, Plus], 4),
+        RecordLength => vopr_push_values(mut out, [Set(0), Set(1), Set(0xffff), Plus, Minus, Plus],
             5),
-        FragmentOffset => vopr_push_values(mut out,[Set(0), Set(1), Set(0xffff), Set(0xffffff),
+        FragmentOffset => vopr_push_values(mut out, [Set(0), Set(1), Set(0xffff), Set(0xffffff),
             Plus, Plus], 5),
-        FragmentLength => vopr_push_values(mut out,[Set(0), Set(1), Set(0xffff), Set(0xffffff),
+        FragmentLength => vopr_push_values(mut out, [Set(0), Set(1), Set(0xffff), Set(0xffffff),
             Plus, Minus], 6),
-        Truncate => vopr_push_values(mut out,[Set(1), Set(13), Minus, Half, Half, Half], 4),
+        Truncate => vopr_push_values(mut out, [Set(1), Set(13), Minus, Half, Half, Half], 4),
     }
     out
 }
@@ -377,8 +377,8 @@ fn vopr_admit(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Byt
             let Some(take id) = replace(mut end.id, None) else {
                 fail("a Cookie server without its identity")
             }
-            end.e = Some(result.unwrap(dtls.server(take id, vopr_config(s.small), VOPR_CLIENT,
-                Cookie(policy))))
+            end.e = Some(result.unwrap(
+                dtls.server(take id, vopr_config(s.small), VOPR_CLIENT, Cookie(policy))))
         },
         Discard => (),
     }
@@ -854,7 +854,7 @@ fn vopr_attack_verdict(tasks: Tasks, script: std.sim.world.Script) -> (String, L
         if s0.class == OPEN && s0.first != VOPR_NONE {
             vopr_note(mut why, "the server kept a handshake open")
         }
-        for (class, alert) in[(c0.class, c0.alert), (s0.class, s0.alert)] {
+        for (class, alert) in [(c0.class, c0.alert), (s0.class, s0.alert)] {
             let listed = class == OPEN || class == CONNECTED || class == TIMEOUT || ((class ==
                 SENT_ALERT || class == PEER_ALERT) && vopr_listed_alert(alert))
             if !listed {
@@ -890,7 +890,7 @@ fn vopr_case(take given: std.sim.world.ScriptRun) -> (bool, std.sim.world.Feedba
 
 // Seeds replayed on every default run of `vopr_attacker_never_interferes`
 // (regression corpus from nightly VOPR campaigns).
-const VOPR_ATTACK_REPLAY_SEEDS: Inline[u64, 1] =[129823]
+const VOPR_ATTACK_REPLAY_SEEDS: Inline[u64, 1] = [129823]
 
 fn vopr_replay_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
     let script = vopr_script(seed * VOPR_STRIDE)

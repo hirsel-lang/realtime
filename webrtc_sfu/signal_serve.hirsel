@@ -226,8 +226,8 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     let bc: Result[(Client[Build], Inbox[Build]), Capacity] = conn.new(64,
         bytes funding.builds_bytes)
     let (builds, take wanted) = bc ?=> |c| Router(Capacity(c))
-    if let Error(_) = conn.send(hello, Ok(Hello(index: index, doors: take doors,
-        roster: take roster, builds: take builds))) {
+    if let Error(_) = conn.send(hello,
+        Ok(Hello(index: index, doors: take doors, roster: take roster, builds: take builds))) {
         return Error(Units)
     }
     let mut all: List[units.Doors] = list.new()
@@ -251,8 +251,9 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
     units.set_speaker(mut u, timing.speaker)
     units.set_keyframe_min(mut u, timing.keyframe_min_ns)
     units.set_rates(mut u, rates)
-    let home = Home(id: unit_identity(random, clock)?, at: option.unwrap(advertised(endpoint,
-        at.port)), policy: shared.new(take policy), limits: session)
+    let home = Home(id: unit_identity(random, clock)?,
+        at: option.unwrap(advertised(endpoint, at.port)), policy: shared.new(take policy),
+        limits: session)
     let mut sock = take socket
     let mut wake: Option[u64] = None
     while true {
@@ -260,8 +261,8 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
         if now >= until {
             break
         }
-        wake = units.turn(mut u, clock, mut sock, wait_until(wake, now, timing.active_tick_ns,
-            until)) ?=> |take e| Router(e)
+        wake = units.turn(mut u, clock, mut sock,
+            wait_until(wake, now, timing.active_tick_ns, until)) ?=> |take e| Router(e)
         while let Ok(b) = conn.try_receive(wanted) {
             if !units.take_build(mut u, b.who.room) {
                 continue
@@ -463,8 +464,8 @@ pub fn serve_pool[S: codec + send, M: codec + send](take p: Pool[S, M]) -> Resul
     if !peer.dtls_transport_fits(session.dtls_transport) {
         return Error(Router(Peer(Dtls(Config))))
     }
-    let slots = peer.repair_slots(session.repair_profile) ?=> |which| Router(Peer(RepairConfig(
-        which)))
+    let slots = peer.repair_slots(session.repair_profile) ?=> |which| Router(
+        Peer(RepairConfig(which)))
     peer.check_session(session.session_profile) ?=> |which| Router(Peer(SessionConfig(which)))
     let _ = peer.estimator(session, slots) ?=> |take e| Router(Peer(take e))
     check_timing(timing) ?=> |take e| Timers(take e)
@@ -497,12 +498,12 @@ pub fn serve_pool[S: codec + send, M: codec + send](take p: Pool[S, M]) -> Resul
     if let Some(l) = bridge_link {
         bridge_fixed = bridge.listener_bytes(l, plane, queues, total)
         if bridge_fixed == 0xffffffffffffffff || bridge_fixed > limits.unit_bytes {
-            return Error(Router(Capacity(Capacity(requested: bridge_fixed,
-                available: limits.unit_bytes))))
+            return Error(
+                Router(Capacity(Capacity(requested: bridge_fixed, available: limits.unit_bytes))))
         }
     }
-    let bounds = router.pool_bounds(int.widen(total), int.widen(limits.rooms), int.widen(
-        limits.sessions), session)
+    let bounds = router.pool_bounds(int.widen(total), int.widen(limits.rooms),
+        int.widen(limits.sessions), session)
     for k in 0u16 .. n {
         let _ = reserve_unit(k, roster_limits, session, queues)?
     }
@@ -584,8 +585,8 @@ pub fn serve_pool[S: codec + send, M: codec + send](take p: Pool[S, M]) -> Resul
     }
     for r in rosters {
         for k in 0u64 .. list.len(all) {
-            if let Error(_) = conn.send(r, Sibling(index: int.narrow(k), doors: dup(all[k]),
-                done: conn.client(done))) {
+            if let Error(_) = conn.send(r,
+                Sibling(index: int.narrow(k), doors: dup(all[k]), done: conn.client(done))) {
                 return Error(Units)
             }
         }
@@ -632,8 +633,8 @@ pub fn serve_pool[S: codec + send, M: codec + send](take p: Pool[S, M]) -> Resul
         if now >= until {
             break
         }
-        wake = units.turn(mut u, clock, mut sock, wait_until(wake, now, timing.active_tick_ns,
-            until)) ?=> |take e| Router(e)
+        wake = units.turn(mut u, clock, mut sock,
+            wait_until(wake, now, timing.active_tick_ns, until)) ?=> |take e| Router(e)
         let after = host.mono_ns(clock)
         wall_rooms(mut pool, host.wall_ms(clock) / 1000)
         // The application's orders.
@@ -832,8 +833,8 @@ pub fn room_cost[S, M](limits: router.RoomLimits, session: peer.PeerLimits,
     let session_bytes = int.saturating_add(peer.session_heap(session), peer.dtls_heap(session))
     let per_session = int.saturating_add(router.member_bytes(limits, session), session_bytes)
     RoomCost(replicated: router.room_replicated(limits), per_session: per_session,
-        per_remote: router.remote_bytes(session), control: int.saturating_add(control_bytes(limits),
-        client.price), bridge: 0, cascade: 0)
+        per_remote: router.remote_bytes(session),
+        control: int.saturating_add(control_bytes(limits), client.price), bridge: 0, cascade: 0)
 }
 
 /// Price a room including its per-link cascade attach cost (CAS-6, K8).
@@ -857,8 +858,8 @@ pub fn pool_unit_bytes(index: u16, limits: PoolLimits, session: peer.PeerLimits,
     queues: units.MediaQueues) -> u64 {
     let plane = units.Plane(inflight: limits.funding.inflight, rooms: limits.rooms,
         media_take: limits.media_take)
-    let bounds = router.pool_bounds(int.widen(limits.units), int.widen(limits.rooms), int.widen(
-        limits.sessions), session)
+    let bounds = router.pool_bounds(int.widen(limits.units), int.widen(limits.rooms),
+        int.widen(limits.sessions), session)
     let unit = units.fixed_bytes(index, limits.units, plane, queues, bounds)
     int.saturating_add(unit, serve_bytes(index, limits.rooms, limits.funding))
 }
@@ -883,9 +884,9 @@ pub fn serve_bytes(index: u16, most: u32, funding: Funding) -> u64 {
             units.connection_bytes(bytes[Build], 64, funding.builds_bytes))
     }
     let ready: u64 = int.widen(most)
-    let connections = int.saturating_add(units.connection_bytes(bytes[Result[Hello, ServeError]],
-        64, funding.hello_bytes), units.connection_bytes(bytes[Finished], 1024,
-        funding.finished_bytes))
+    let connections = int.saturating_add(
+        units.connection_bytes(bytes[Result[Hello, ServeError]], 64, funding.hello_bytes),
+        units.connection_bytes(bytes[Finished], 1024, funding.finished_bytes))
     int.saturating_add(connections, option.unwrap(charge.channel(bytes[peer.RoomId], ready + 1)))
 }
 

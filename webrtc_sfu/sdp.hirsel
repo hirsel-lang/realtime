@@ -355,8 +355,8 @@ fn same_parameters(a: Bytes, b: Bytes) -> bool {
             }
             let y = bb[j]
             let y_at = delimiter(y, 0, b'=')
-            if y_at < list.len(y) && same(key, trim(list.slice(y, 0, y_at))) && same(value, trim(
-                list.slice(y, y_at + 1, list.len(y)))) {
+            if y_at < list.len(y) && same(key, trim(list.slice(y, 0, y_at))) && same(value,
+                trim(list.slice(y, y_at + 1, list.len(y)))) {
                 used[j] = true
                 found = true
                 break

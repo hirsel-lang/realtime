@@ -20,8 +20,8 @@ pub type RoomName: key = RoomName(Inline[u8, 32])
 
 /// The room name of `b`'s first 32 bytes, zero-padded.
 pub fn room_name(b: Bytes) -> RoomName {
-    let mut n: Inline[u8, 32] =[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let mut n: Inline[u8, 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     let len = if list.len(b) < 32 {
         list.len(b)
     } else {
@@ -186,11 +186,11 @@ pub fn open_room[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, name: RoomN
     let mut a = adapter(room, limits, take embed)
     offer_limit(mut a, p.l.session.session_profile.sdp_limit)
     if let Some(r) = p.relaying {
-        relay(mut a, Relaying(master: secret.share(r.master), plan: clone(r.plan),
-            random: r.random))
+        relay(mut a,
+            Relaying(master: secret.share(r.master), plan: clone(r.plan), random: r.random))
     }
-    list.push(mut p.served, Served(name: name, a: take a, out: output(p.l.client), why: Asked,
-        occupancy: Unopened))
+    list.push(mut p.served,
+        Served(name: name, a: take a, out: output(p.l.client), why: Asked, occupancy: Unopened))
     Some(room)
 }
 
@@ -254,8 +254,8 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
             match take ev {
                 Attached => list.push(mut p.reports, BridgeAttached(name: name, room: room)),
                 Detached => list.push(mut p.reports, BridgeDetached(name: name, room: room)),
-                Refused(take why) => list.push(mut p.reports, BridgeRefused(name: name,
-                    why: take why)),
+                Refused(take why) => list.push(mut p.reports,
+                    BridgeRefused(name: name, why: take why)),
             }
         }
     }
@@ -308,8 +308,8 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                         } else if !reported && int.saturating_sub(now, since) >= p.empty_idle_ns {
                             let idle_ns = int.saturating_sub(now, since)
                             p.served[i].occupancy = Vacant(since: since, reported: true, seen: seen)
-                            list.push(mut p.reports, Empty(name: name, room: room,
-                                idle_ns: idle_ns))
+                            list.push(mut p.reports,
+                                Empty(name: name, room: room, idle_ns: idle_ns))
                         }
                     },
                 }
