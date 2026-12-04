@@ -1,0 +1,203 @@
+/// Open a raw client's CONNECTs together so they share the same QUIC connection.
+fn close_requests(mut client: Side, mut server: Side, credit: u64, count: u64) -> (
+    quic.ConnectionHandle, List[webtransport.SessionHandle]) {
+    let mut transport = webtransport.transport(client.wt)
+    transport.initial_max_stream_data = credit
+    let c = result.unwrap(
+        quic.connect(mut client.q, 0, SERVER_ADDR, "server", pins(), None, take transport))
+    settle(mut client, mut server, 1)
+    let _ = raw_streams(mut client, c, hex_text(CLIENT_CONTROL_FLOW), false)
+    for _ in 0u64 .. count {
+        let _ = send_request(mut client, c, connect_good())
+    }
+    settle(mut client, mut server, 2)
+    let handles = requested_handles(server.app)
+    expect(list.len(handles), count, "all CONNECTs reach the server")
+    (c, take handles)
+}
+
+fn no_local_closed(events: List[webtransport.Event]) {
+    for event in events {
+        if let Closed(..) = event {
+            fail("the local close must not emit Closed")
+        }
+    }
+}
+
+/// A blocked close survives a short write. The reason is cut before a split UTF-8 scalar.
+/// On a busy connection, the other session progresses and never extends the close's deadline.
+@test
+fn local_close_flushes_and_stops_a_peer_that_withholds_fin() -> Result[(), ()] {
+    let l = limits(1024, 4, false)
+    let wt = result.unwrap(test_endpoint(clone(l), webtransport.default_settings()))
+    let mut transport = webtransport.transport(wt)
+    transport.max_streams_bidi = 2
+    let mut server = server_with_transport(take wt, true, take transport)
+    let mut client = client_side(take l, false)
+    let (c, handles) = close_requests(mut client, mut server, 256, 2)
+    let (a, b) = (handles[0], handles[1])
+    let webtransport.SessionHandle(conn: server_conn, id: aid) = a
+    let webtransport.SessionHandle(id: bid, ..) = b
+    accept_session(mut server, a)
+    accept_session(mut server, b)
+    let owned = raw_wt_uni(mut client, c, 0, b"belongs to a", false)
+    settle(mut client, mut server, 3)
+    expect(status_of(mut client, c, aid), 200, "a is accepted")
+    expect(status_of(mut client, c, bid), 200, "b is accepted")
+    let mut reason: Bytes = list.with_capacity(1027)
+    list.fill(mut reason, 1023, 0x61u8)
+    // DATA len 1031, capsule 0x2843, length 1027, then the four-byte big-endian code.
+    let mut expected = hex_text("00 4407 6843 4403 01234567")
+    list.append(mut expected, reason)
+    list.append(mut reason, b"\xe2\x82\xac!")
+    let due = 3 + 3 * quic.pto_ns(server.q, server_conn)
+    webtransport.close(mut server.wt, mut server.q, a, 0x01234567, reason)
+    webtransport.close(mut server.wt, mut server.q, a, 9, b"duplicate")
+    if let Error(UnknownSession) = webtransport.open(mut server.wt, mut server.q, a, true) {} else {
+        fail("local close releases the session immediately")
+    }
+    expect(option.unwrap(webtransport.poll(mut server.wt, mut server.q, 3, mut server.app)), due,
+        "the close arms a fixed three-PTO deadline")
+    settle(mut client, mut server, 4)
+    let mut wire: Bytes = list.with_capacity(2048)
+    let first_fin = result.unwrap(quic.read(mut client.q, c, aid, mut wire))
+    if first_fin || list.len(wire) == 0 || list.len(wire) >= list.len(expected) {
+        fail("the peer's 256-byte stream window must force a short close write")
+    }
+    expect(stopped_code(client.raw, aid), 0, "the first flight omits STOP_SENDING on CONNECT")
+    expect(stopped_code(client.raw, owned), WT_SESSION_GONE, "a's data stream stops immediately")
+    // Each read returns stream credit. No synthetic Writable event is injected.
+    let mut fin = false
+    for t in 5u64 .. 20 {
+        settle(mut client, mut server, t)
+        fin = result.unwrap(quic.read(mut client.q, c, aid, mut wire))
+        if fin {
+            break
+        }
+    }
+    if !fin || wire != expected {
+        fail("the entire close and its FIN survive backpressure exactly once")
+    }
+    // Bytes on the retired CONNECT are drained. A sibling still receives real streams.
+    write_all(mut client, c, aid, b"ignored after close", false)
+    let sibling = raw_wt_uni(mut client, c, 4, b"still live", true)
+    settle(mut client, mut server, due - 1)
+    let (body, eof) = read_all(mut server, b, sibling)
+    if body != b"still live" || !eof {
+        fail("the sibling session still receives its stream")
+    }
+    expect(option.unwrap(webtransport.poll(mut server.wt, mut server.q, due - 1, mut server.app)),
+        due, "traffic does not move the deadline")
+    expect(stopped_code(client.raw, aid), 0, "CONNECT remains open before the deadline")
+    if let Ok(_) = quic.open(mut client.q, c, true) {
+        fail("the peer still owes the first CONNECT's final size")
+    }
+    if webtransport.poll(mut server.wt, mut server.q, due, mut server.app) != None {
+        fail("the expired cleanup deadline must be removed")
+    }
+    settle(mut client, mut server, due)
+    expect(stopped_code(client.raw, aid), WT_SESSION_GONE, "deadline stops the receive half")
+    if let Error(UnknownStream) = quic.read(mut server.q, server_conn, aid, mut wire) {} else {
+        fail("the peer's RESET_STREAM lets QUIC reclaim the CONNECT")
+    }
+    let sibling_after = raw_wt_uni(mut client, c, 4, b"after cleanup", true)
+    settle(mut client, mut server, due + 1)
+    let (after, after_fin) = read_all(mut server, b, sibling_after)
+    if after != b"after cleanup" || !after_fin || closed_code(client.raw) != 0 {
+        fail("CONNECT cleanup leaves the shared connection usable")
+    }
+    let replacement = send_request(mut client, c, connect_good())
+    settle(mut client, mut server, due + 2)
+    let requests = requested_handles(server.app)
+    expect(list.len(requests), 3, "the peer can open a replacement after cleanup")
+    let webtransport.SessionHandle(conn: got_conn, id: got_id) = requests[2]
+    if got_conn != server_conn || got_id != replacement {
+        fail("the returned stream credit is usable on the same connection")
+    }
+    no_local_closed(server.app)
+    Ok(())
+}
+
+/// A peer FIN, simultaneous close, or reset settles a retired CONNECT before its timer.
+@test
+fn local_close_accepts_peer_terminal_frames() -> Result[(), ()] {
+    for terminal in 0u64 .. 3 {
+        let l = limits(1024, 4, false)
+        let mut server = server_side(clone(l), true)
+        let mut client = client_side(take l, false)
+        let (c, handles) = close_requests(mut client, mut server, 65536, 1)
+        let a = handles[0]
+        let webtransport.SessionHandle(id: id, ..) = a
+        accept_session(mut server, a)
+        settle(mut client, mut server, 3)
+        expect(status_of(mut client, c, id), 200, "a is accepted")
+        webtransport.close(mut server.wt, mut server.q, a, 7, b"bye")
+        match terminal {
+            0 => write_all(mut client, c, id, b"", true),
+            1 => write_all(mut client, c, id, hex_text(CLOSE_7_BYE), true),
+            _ => result.unwrap(quic.reset(mut client.q, c, id, 0x10c, 0)),
+        }
+        settle(mut client, mut server, 4)
+        let mut wire: Bytes = list.with_capacity(64)
+        if !result.unwrap(quic.read(mut client.q, c, id, mut wire)) || wire != hex_text(
+            CLOSE_7_BYE) {
+            fail("peer termination leaves the local close and FIN intact")
+        }
+        if webtransport.poll(mut server.wt, mut server.q, 4, mut server.app) != None {
+            fail("terminal receive must cancel CONNECT cleanup")
+        }
+        expect(stopped_code(client.raw, id), 0, "terminal receive needs no STOP_SENDING")
+        no_local_closed(server.app)
+    }
+    Ok(())
+}
+
+/// Before acceptance the abort code belongs to HTTP/3 and no close capsule is sent.
+@test
+fn local_close_cancels_an_unanswered_connect() -> Result[(), ()] {
+    let l = limits(1024, 4, false)
+    let mut server = server_side(clone(l), true)
+    let mut client = client_side(take l, false)
+    let (c, handles) = close_requests(mut client, mut server, 65536, 1)
+    let a = handles[0]
+    let webtransport.SessionHandle(id: id, ..) = a
+    webtransport.close(mut server.wt, mut server.q, a, 7, b"bye")
+    settle(mut client, mut server, 3)
+    expect(reset_code(client.raw, id), 0x10c, "unanswered CONNECT sends H3_REQUEST_CANCELLED")
+    expect(stopped_code(client.raw, id), 0x10c, "unanswered CONNECT stops its receive half")
+    for event in client.raw {
+        if let Reset(s: got, final_size: size, ..) = event {
+            if got == id {
+                expect(size, 0, "unanswered CONNECT sends no response or close capsule")
+            }
+        }
+    }
+    no_local_closed(server.app)
+    Ok(())
+}
+
+/// STOP_SENDING cancels a blocked close's send half. Peer FIN still settles receive cleanup.
+@test
+fn local_close_handles_peer_stop_while_write_is_blocked() -> Result[(), ()] {
+    let l = limits(1024, 4, false)
+    let mut server = server_side(clone(l), true)
+    let mut client = client_side(take l, false)
+    let (c, handles) = close_requests(mut client, mut server, 128, 1)
+    let a = handles[0]
+    let webtransport.SessionHandle(id: id, ..) = a
+    accept_session(mut server, a)
+    settle(mut client, mut server, 3)
+    expect(status_of(mut client, c, id), 200, "a is accepted")
+    let mut reason: Bytes = list.with_capacity(256)
+    list.fill(mut reason, 256, 0x61u8)
+    webtransport.close(mut server.wt, mut server.q, a, 7, reason)
+    result.unwrap(quic.stop(mut client.q, c, id, 0x10c))
+    write_all(mut client, c, id, b"", true)
+    settle(mut client, mut server, 4)
+    expect(reset_code(client.raw, id), 0x10c, "QUIC honors the peer's STOP_SENDING")
+    if webtransport.poll(mut server.wt, mut server.q, 4, mut server.app) != None {
+        fail("the terminal receive must cancel CONNECT cleanup despite the blocked write")
+    }
+    no_local_closed(server.app)
+    Ok(())
+}

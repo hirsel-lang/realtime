@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
-    version: "1.0.1",
+    version: "1.0.2",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [
@@ -49,6 +49,7 @@ pkg_v1.Package(
             ("origin_laws.hirsel", "laws"),
             ("session_vectors.hirsel", "laws"),
             ("stream_laws.hirsel", "laws"),
+            ("close_laws.hirsel", "laws"),
             ("flow_laws.hirsel", "laws"),
             ("certificate_laws.hirsel", "laws"),
         ],

@@ -241,6 +241,7 @@ fn expire(mut w: Endpoint, mut e: quic.Endpoint, now: u64) -> Option[u64] {
                 j += 1
             }
         }
+        expire_closing(mut w.conns[i], mut e, now, mut next)
     }
     next
 }

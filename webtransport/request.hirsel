@@ -697,6 +697,10 @@ pub fn connect(mut w: Endpoint, mut e: quic.Endpoint, now: u64, to: Addr, url: S
         if list.len(w.conns[i].sessions) >= cap {
             continue
         }
+        // A peer may grant more QUIC stream credit than this endpoint priced for CONNECTs.
+        if list.len(w.conns[i].sessions) + list.len(w.conns[i].closing) >= w.shape.bidi {
+            continue
+        }
         let eligible = match w.conns[i].destination {
             Some(d) => d.addr == to && d.authority == authority && same_pins(d.pins, pins),
             None => false,

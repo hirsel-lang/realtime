@@ -194,6 +194,14 @@ type Outgoing {
     fin: bool
 }
 
+type CloseReceive = Waiting(u64) | Stopping | Finished
+
+/// A retired session's CONNECT can still need to flush its FIN or drain the peer's half.
+type ClosingConnect {
+    id: quic.StreamId,
+    recv: CloseReceive,
+}
+
 /// A peer stream whose leading varints are not whole yet: its type (uni) or signal (bidi),
 /// then, once kind is 0x54 or 0x41, its session id (WT-4).
 type Head {
@@ -249,7 +257,8 @@ type Conn {
     sessions: List[Session],
     session_slots: Map[quic.StreamId, u64],
     stream_owners: Map[quic.StreamId, quic.StreamId],
-    out: List[Outgoing]
+    out: List[Outgoing],
+    closing: List[ClosingConnect],
 }
 
 pub opaque type Endpoint {
@@ -358,9 +367,12 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
     let request_bytes = bytes[Session] + 2 * request_bound(limits) + 24 + header + CAPSULE_MAX
     // QUIC retains a tight payload copy. 65,536 covers its rounded maximum allocation.
     let park_bytes = buffered * bytes[Parked] + datagrams * (65536 + 8 + bytes[ParkedDatagram])
+    let closing_bytes = int.checked_mul(shape.bidi, bytes[ClosingConnect] + bytes[Outgoing] +
+        CAPSULE_MAX)?
     let per_connection = shape.receive_bytes + shape.window + pending_slots * request_bytes +
         park_bytes + bytes[Conn] + SETTINGS_MAX + 16 + 2 * QPACK_STREAM_BYTES
-    let connection_bytes = int.checked_mul(connections, per_connection)?
+    let connection_bytes = int.checked_mul(connections,
+        int.checked_add(per_connection, closing_bytes)?)?
     let stream_slots = limits.streams_bidi + limits.streams_uni
     let stream_bytes = int.checked_mul(stream_slots, bytes[Owned])?
     let session_slot = int.checked_add(request_bytes + shape.stream_window, stream_bytes)?
@@ -432,7 +444,7 @@ fn new_conn(handle: quic.ConnectionHandle, client: bool) -> Conn {
         encode: take encode, encoder_buf: list.with_capacity(QPACK_STREAM_BYTES),
         decoder_buf: list.with_capacity(QPACK_STREAM_BYTES), heads: list.new(), parked: list.new(),
         parked_datagrams: list.new(), peer_bidi_next: 0, sessions: list.new(),
-        session_slots: map.new(), stream_owners: map.new(), out: list.new())
+        session_slots: map.new(), stream_owners: map.new(), out: list.new(), closing: list.new())
 }
 
 /// The largest capsule read whole: WT_CLOSE_SESSION's code and 1,024-byte reason (draft-17
@@ -583,6 +595,15 @@ fn flush(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId) {
     }
 }
 
+fn discard_outgoing(mut conn: Conn, id: quic.StreamId) {
+    for j in 0u64 .. list.len(conn.out) {
+        if conn.out[j].id == id {
+            let _ = list.remove(mut conn.out, j)
+            return
+        }
+    }
+}
+
 /// On the QUIC handshake: open the control stream with our SETTINGS and the two QPACK
 /// streams (RFC 9114 §6.2.1, RFC 9204 §4.2).
 fn start(mut w: Endpoint, mut e: quic.Endpoint, i: u64, mut out: List[Event]) {
@@ -708,8 +729,8 @@ fn take_backlog(mut w: Endpoint, mut out: List[Event]) {
     }
 }
 
-/// The package's own timers (WT-2): a stream or datagram buffered past its lifetime without its
-/// session is rejected (WT-4). Returns the next deadline.
+/// Reject expired early streams and datagrams (WT-4) and stop unclosed CONNECT receive
+/// halves after their close grace period. Returns the next deadline.
 pub fn poll(mut w: Endpoint, mut e: quic.Endpoint, now: u64, mut out: List[Event]) -> Option[u64] {
     w.now = now
     take_backlog(mut w, mut out)
@@ -773,6 +794,8 @@ fn readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mu
     }
     if let Some(k) = owner_counted(mut w, i, id) {
         wt_readable(mut w, mut e, i, k, id, mut out)
+    } else if let Some(j) = closing_index(w.conns[i], id) {
+        closing_readable(mut w, mut e, i, j)
     }
 }
 
@@ -782,6 +805,10 @@ fn writable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mu
     Event]) {
     flush(mut w, mut e, i, id)
     if queued(w.conns[i], id) {
+        return
+    }
+    if let Some(j) = closing_index(w.conns[i], id) {
+        retire_closing(mut w.conns[i], j)
         return
     }
     if let Some(k) = owner_counted(mut w, i, id) {
@@ -811,6 +838,11 @@ fn stopped(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, cod
         fail_conn(mut w, mut e, i, h3.wire.H3_CLOSED_CRITICAL_STREAM, mut out)
         return
     }
+    discard_outgoing(mut w.conns[i], id)
+    if let Some(j) = closing_index(w.conns[i], id) {
+        retire_closing(mut w.conns[i], j)
+        return
+    }
     if let Some(k) = owner(w.conns[i], id) {
         list.push(mut out,
             Stopped(s: handle_of(w, i, k), stream: id, code: wt_wire.application_code_of(code)))
@@ -838,6 +870,10 @@ fn stream_gone(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId,
     if let Some(k) = session_index(w.conns[i], id) {
         let _ = quic.stop(mut e, c, id, h3.wire.H3_NO_ERROR)
         end_session(mut w, mut e, i, k, true, 0, list.new(), mut out)
+        return
+    }
+    if let Some(j) = closing_index(w.conns[i], id) {
+        closing_readable(mut w, mut e, i, j)
         return
     }
     if let Some(k) = owner(w.conns[i], id) {

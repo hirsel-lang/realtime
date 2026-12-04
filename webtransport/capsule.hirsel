@@ -7,6 +7,9 @@ type Step = Go | Done
 /// The longest WT_CLOSE_SESSION reason (draft-17 §6).
 const REASON_MAX: u64 = 1024
 
+/// One recovery period for the peer to finish its CONNECT send half.
+const CLOSE_GRACE_PTOS: u64 = 3
+
 /// A live session reads DATA as capsules. Unknown frame types are skipped by HTTP/3.
 fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) {
     let c = w.conns[i].handle
@@ -142,11 +145,75 @@ fn message_error(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
 /// The peer closed session k: our side of the CONNECT stream ends too (draft-17 §6).
 fn remote_close(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, code: u32,
     take reason: Bytes, mut out: List[Event]) {
-    let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
-    send(mut w, mut e, i, id, list.new(), true)
-    let _ = quic.stop(mut e, c, id, wt_wire.WT_SESSION_GONE)
+    finish_connect(mut w, mut e, i, id, list.new())
     end_session(mut w, mut e, i, k, true, code, take reason, mut out)
+}
+
+/// Queue FIN immediately. Chrome can abort the session if it sees a CONNECT STOP_SENDING
+/// alongside the close capsule. The receive half gets a fixed grace period for peer FIN.
+fn finish_connect(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId,
+    take data: Bytes) {
+    send(mut w, mut e, i, id, take data, true)
+    let c = w.conns[i].handle
+    let due = int.saturating_add(w.now, int.saturating_mul(CLOSE_GRACE_PTOS, quic.pto_ns(e, c)))
+    let j = list.len(w.conns[i].closing)
+    list.push(mut w.conns[i].closing, ClosingConnect(id: id, recv: Waiting(due)))
+    closing_readable(mut w, mut e, i, j)
+}
+
+fn closing_index(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
+    for j in 0u64 .. list.len(conn.closing) {
+        if conn.closing[j].id == id {
+            return Some(j)
+        }
+    }
+    None
+}
+
+/// After session teardown, consume toward FIN or RESET without parsing more HTTP/3.
+fn closing_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, j: u64) {
+    if let Finished = w.conns[i].closing[j].recv {
+        return
+    }
+    let c = w.conns[i].handle
+    let id = w.conns[i].closing[j].id
+    let mut scratch: Bytes = list.with_capacity(1024)
+    loop {
+        list.clear(mut scratch)
+        if let Ok(false) = quic.read(mut e, c, id, mut scratch) {
+            if list.len(scratch) == 0 {
+                return
+            }
+        } else {
+            w.conns[i].closing[j].recv = Finished
+            retire_closing(mut w.conns[i], j)
+            return
+        }
+    }
+}
+
+fn retire_closing(mut conn: Conn, j: u64) {
+    if let Finished = conn.closing[j].recv {
+        if !queued(conn, conn.closing[j].id) {
+            let _ = list.swap_remove(mut conn.closing, j)
+        }
+    }
+}
+
+/// STOP_SENDING requests the final size via RESET_STREAM. Keep routing any late FIN or
+/// reliable reset prefix until QUIC can retire the receive half and reclaim its credit.
+fn expire_closing(mut conn: Conn, mut e: quic.Endpoint, now: u64, mut next: Option[u64]) {
+    for j in 0u64 .. list.len(conn.closing) {
+        if let Waiting(due) = conn.closing[j].recv {
+            if due <= now {
+                let _ = quic.stop(mut e, conn.handle, conn.closing[j].id, wt_wire.WT_SESSION_GONE)
+                conn.closing[j].recv = Stopping
+            } else {
+                next = Some(earliest(next, due))
+            }
+        }
+    }
 }
 
 /// One capsule in one DATA frame.
@@ -203,10 +270,10 @@ pub fn close(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, code: u32,
             }
             list.append(mut value, list.slice(reason, 0, cut))
             let frame = capsule_frame(wt_wire.CAPSULE_WT_CLOSE_SESSION, value)
-            send(mut w, mut e, i, id, take frame, true)
-            let _ = quic.stop(mut e, c, id, wt_wire.WT_SESSION_GONE)
+            finish_connect(mut w, mut e, i, id, take frame)
         }
     } else if stage == 2 {
+        discard_outgoing(mut w.conns[i], id)
         h3.stream.refuse(mut e, c, id, h3.wire.H3_REQUEST_CANCELLED)
     }
     end_session(mut w, mut e, i, k, false, 0, list.new(), mut ignored)
