@@ -61,9 +61,10 @@ fn wt_endpoint() -> webtransport.Endpoint {
     let limits = webtransport.Limits(origin: take origin, sessions: 8, sessions_per_connection: 4,
         pending_connects: 4, streams_bidi: 16, streams_uni: 32, data: 131072, buffered: 8,
         buffered_datagrams: 8, header_bytes: 4096)
+    // This fixture opens one connection between the client and server.
     result.unwrap(webtransport.endpoint(take admission, take limits,
         webtransport.default_settings(),
-        webtransport.TransportGrant(connections: 16, memory_bytes: 33554432)))
+        webtransport.TransportGrant(connections: 1, memory_bytes: 33554432)))
 }
 
 type Peer {
