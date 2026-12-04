@@ -62,9 +62,9 @@ type Settings {
 }
 
 fn ip_value(name: String, value: String) -> Result[Ip, ConfigError] {
-    match std.ingress_policy.parse_ip(value) {
-        Some(ip) => Ok(ip),
-        None => Error(InvalidAddress(string.from(name))),
+    match std.net.parse_ip(value) {
+        Ok(ip) => Ok(ip),
+        Error(_) => Error(InvalidAddress(string.from(name))),
     }
 }
 

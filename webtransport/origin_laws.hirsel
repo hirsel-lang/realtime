@@ -9,8 +9,7 @@ fn origin_socket(take job: OriginSocket) -> u16 waits {
     let OriginSocket(socket: take socket, peer, clock, config: take config) = take job
     let pool = result.unwrap(std.wsock.pending(config))
     let slot = option.unwrap(result.unwrap(std.wsock.acquire(pool)))
-    match std.wsock.server(take socket, take slot, peer, list.new(), config, clock,
-        host.mono_ns(clock)) {
+    match std.wsock.server(take socket, take slot, peer, config, clock, host.mono_ns(clock)) {
         Ok(_) => 101u16,
         Error(Http(code)) => code,
         Error(_) => 0u16,
@@ -63,8 +62,8 @@ fn origin_listener(take job: OriginListener) waits {
     cfg.upgrades_max = 1
     cfg.refuse_max = 0
     cfg.state_max = 64
-    result.unwrap(std.http.serve(Listeners(take listeners), clock, tasks, budget_log, take cfg,
-        result.unwrap(std.router.build(take routes)), take policy))
+    result.unwrap(std.http.serve(Listeners(take listeners, None), clock, tasks, budget_log,
+        take cfg, result.unwrap(std.router.build(take routes)), take policy))
 }
 
 fn origin_request(origin: Option[String], repeated: bool) -> Bytes {
