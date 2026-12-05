@@ -1,0 +1,69 @@
+name: Realtime browser interop
+# Real Chromium and Firefox (Playwright 1.63.0) against Hirsel endpoints on the runner:
+# N1 browser_room drives the SFU deployment (webrtc_sfu/service/n1.mjs), and T5/T10 drive
+# the WebTransport echo and certificate rotation (webtransport/browser/run.py --local).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'webrtc_sfu/**'
+      - 'webtransport/browser/**'
+      - '.github/workflows/browser-interop.yml'
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-interop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PLAYWRIGHT: 1.63.0
+
+jobs:
+  sfu-n1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: hirsel
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
+      - name: Install the browsers' system libraries
+        run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
+      - name: Build the SFU deployment and its page
+        env:
+          HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
+        run: |
+          "$HIRSEL_ROOT/hirsel" fetch webrtc_sfu/service --locked
+          python3 webrtc_sfu/service/run.py --hirsel "$HIRSEL_ROOT/hirsel" --work "$RUNNER_TEMP/sfu" --build-only
+      - name: N1 browser_room (Chromium and Firefox)
+        run: node webrtc_sfu/service/n1.mjs --sfu "$RUNNER_TEMP/sfu/sfu"
+
+  webtransport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: hirsel
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
+      - name: Install the browsers' system libraries
+        run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
+      - name: T10 certificate rotation and T5 browser echo (Chromium and Firefox)
+        env:
+          HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
+        run: >-
+          python3 webtransport/browser/run.py --compiler "$HIRSEL_ROOT/hirsel"
+          --work "$RUNNER_TEMP/webtransport" --local

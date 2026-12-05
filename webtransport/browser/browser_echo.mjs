@@ -1,4 +1,4 @@
-// T5. Run inside the Boat VM with Playwright and both browsers installed.
+// T5. webtransport/browser/run.py stages the workspace, builds echo and installs Playwright with both browsers.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
