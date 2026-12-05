@@ -459,9 +459,11 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
     resume_datagrams(s.active[i].port, take batch)
 }
 
+// N1 (n1.mjs relay_only_*) reads this line as the relay's TURN-9 revocation.
 fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
-    if let Error(e) = signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
-        report_error(s.out, e)
+    match signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
+        Ok(deleted) => say_number(s.out, "revoked", deleted),
+        Error(e) => report_error(s.out, e),
     }
 }
 
