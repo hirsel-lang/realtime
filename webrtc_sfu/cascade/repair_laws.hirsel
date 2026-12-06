@@ -263,7 +263,7 @@ fn k4_edge_b_task(take cfg: K3EdgeBCfg) -> K4EdgeBOut waits {
 /// `SwitchReq` reaching Edge B.
 @test
 fn repair_is_edge_local(tasks: Tasks) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 404, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(404), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(404, 0, 0)

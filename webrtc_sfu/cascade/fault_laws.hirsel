@@ -473,7 +473,7 @@ fn fence_table_acknowledgement_is_monotone(tasks: Tasks) -> Result[(), ()] waits
 }
 
 fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 606, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(606), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(606, 0, 0)
@@ -703,7 +703,7 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
 /// after the new term's fence table is applied and its first lease grant arrives.
 @test
 fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 717, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(717), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(717, 0, 0)
@@ -845,7 +845,7 @@ fn kd_edge_task(take cfg: KDEdgePlan) -> bool waits {
 /// the 5 * (KD_FRAMES + 1) bytes the stream carried.
 @test
 fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 611, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(611), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(611, 0, 0)

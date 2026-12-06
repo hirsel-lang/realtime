@@ -337,7 +337,7 @@ fn unpinned_node_refused(tasks: Tasks) -> Result[(), ()] waits {
 }
 
 fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 909, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(909), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(909, 0, 0)
@@ -530,7 +530,7 @@ fn hello_bytes(node: cascade.NodeId, mut out: Bytes) {
 /// the one well-formed first `Hello`, and no control message.
 @test
 fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
-    let script = std.sim.world.Script(tail_seed: 919, streams: list.new())
+    let script = std.sim.world.Script(tail: Some(919), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(919, 0, 0)

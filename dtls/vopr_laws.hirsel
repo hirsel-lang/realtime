@@ -799,7 +799,7 @@ fn vopr_script(seed: u64) -> std.sim.world.Script {
     for _ in 0u64 .. VOPR_NET {
         list.push(mut streams, list.new())
     }
-    std.sim.world.Script(tail_seed: seed, streams: take streams)
+    std.sim.world.Script(tail: Some(seed), streams: take streams)
 }
 
 fn vopr_note(mut why: String, what: String) {
@@ -817,7 +817,11 @@ fn vopr_note_clean(mut why: String, o: Outcome) {
 /// Both arms of the attack under one schedule: the first broken DTLS-5 rule, or "", and the
 /// four ends (late client, late server, early client, early server).
 fn vopr_late_verdict(tasks: Tasks, script: std.sim.world.Script) -> String waits {
-    let seed = script.tail_seed
+    // A shrunk Script may carry a quiet tail; it replays as seed 0.
+    let seed = match script.tail {
+        Some(s) => s,
+        None => 0,
+    }
     let small = (seed / VOPR_STRIDE) % 2 == 0
     let mut why = string.new()
     let (c, s) = vopr_pair(tasks, seed, std.sim.world.plan_from(script, VOPR_NET), vopr_link(0),
@@ -835,7 +839,11 @@ fn vopr_late_verdict(tasks: Tasks, script: std.sim.world.Script) -> String waits
 
 fn vopr_attack_verdict(tasks: Tasks, script: std.sim.world.Script) -> (String, List[
     Outcome]) waits {
-    let seed = script.tail_seed
+    // A shrunk Script may carry a quiet tail; it replays as seed 0.
+    let seed = match script.tail {
+        Some(s) => s,
+        None => 0,
+    }
     let small = (seed / VOPR_STRIDE) % 2 == 0
     let mut why = string.new()
     let (c0, s0) = vopr_pair(tasks, seed, std.sim.world.plan_from(script, VOPR_NET), vopr_link(0),
