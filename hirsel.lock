@@ -87,6 +87,13 @@ pkg_v1.Lock(
             ),
             edges: ["hirsel.ai/bitpack@1", "std@1"],
         )),
+        ("hirsel.ai/replay_receive_laws@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "replay_receive_laws",
+            ),
+            edges: ["hirsel.ai/dtls@1", "hirsel.ai/rtp@1", "hirsel.ai/sframe@1", "hirsel.ai/srtp@1", "replay@1", "std@1"],
+        )),
         ("hirsel.ai/rtp@1", LockRow(
             kind: Member(
                 version: "1.0.1",

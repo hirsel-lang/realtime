@@ -16,5 +16,6 @@ pkg_v1.Workspace(
         "webrtc_sfu/cascade/k10",
         "webrtc_sfu/service",
         "media_record",
+        "replay_receive_laws",
     ],
 )

@@ -6,7 +6,7 @@ set -euo pipefail
 target=$1
 members=(
     media_bits media_container rtp srtp sframe dtls stun_ice turn
-    webtransport moq rtp_jitter webrtc_sfu media_record webrtc_sfu/service
+    webtransport moq rtp_jitter webrtc_sfu media_record replay_receive_laws webrtc_sfu/service
 )
 status=0
 for member in "${members[@]}"; do

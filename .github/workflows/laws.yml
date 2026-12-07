@@ -20,7 +20,7 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@0314dff189ea0df89b3021798d265dc904c6fb68
     with:
-      allow: '{"media_container":"Dir","dtls":"Random,Secret","stun_ice":"Secret","turn":"Random,Secret","webtransport":"Random,Secret","webrtc_sfu":"Net,Clock,Random,Stdout,Tasks,Secret","media_record":"Clock"}'
+      allow: '{"media_container":"Dir","dtls":"Random,Secret","replay_receive_laws":"Random,Secret","stun_ice":"Secret","turn":"Random,Secret","webtransport":"Random,Secret","webrtc_sfu":"Net,Clock,Random,Stdout,Tasks,Secret","media_record":"Clock"}'
       add-paths: |-
         media_bits
         media_container
@@ -49,6 +49,7 @@ jobs:
         rtp_jitter
         webrtc_sfu
         media_record
+        replay_receive_laws
         webrtc_sfu/service
       checks: |
         hirsel fetch webtransport/browser --locked
