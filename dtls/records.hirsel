@@ -132,14 +132,31 @@ fn requeue(mut q: RecordQueue, take b: Bytes) {
 }
 
 pub fn ahead(max_ahead: u16) -> Ahead {
-    Ahead(limit: int.widen(max_ahead), fragments: 0, encrypted: queue(), application: queue(),
-        drained: None)
+    Ahead(
+        limit: int.widen(max_ahead),
+        fragments: 0,
+        encrypted: queue(),
+        application: queue(),
+        drained: None,
+    )
 }
 
 pub fn records(first_plain_sequence: u64) -> Records {
-    Records(read: None, write: None, plain_next: first_plain_sequence, connected: false,
-        close: None, dropped: Discards(malformed: 0, replayed: 0, tampered: 0, stale_epoch: 0,
-        overflow: 0, early_alert: 0))
+    Records(
+        read: None,
+        write: None,
+        plain_next: first_plain_sequence,
+        connected: false,
+        close: None,
+        dropped: Discards(
+            malformed: 0,
+            replayed: 0,
+            tampered: 0,
+            stale_epoch: 0,
+            overflow: 0,
+            early_alert: 0,
+        ),
+    )
 }
 
 pub fn record_discards(r: Records) -> Discards noalloc {
@@ -162,8 +179,11 @@ fn explicit_nonce(suite: schedule.Suite12) -> u64 noalloc {
     }
 }
 
-pub fn start_sending_protected(mut r: Records, mut s: schedule.Schedule, suite: schedule.Suite12) ->
-    Result[(), RecordError] {
+pub fn start_sending_protected(
+    mut r: Records,
+    mut s: schedule.Schedule,
+    suite: schedule.Suite12,
+) -> Result[(), RecordError] {
     if let Some(c) = r.close {
         return Error(Closed(c))
     }
@@ -173,8 +193,13 @@ pub fn start_sending_protected(mut r: Records, mut s: schedule.Schedule, suite: 
     let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.sealer(mut s, Application, 0, 0) {
         Ok(take cipher) => {
-            r.write = Some(SendKeys(cipher: take cipher, aad: take aad,
-                explicit: explicit_nonce(suite), next: 0))
+            r
+                .write = Some(SendKeys(
+                cipher: take cipher,
+                aad: take aad,
+                explicit: explicit_nonce(suite),
+                next: 0,
+            ))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
@@ -183,8 +208,11 @@ pub fn start_sending_protected(mut r: Records, mut s: schedule.Schedule, suite: 
 }
 
 /// Install the opener only after the handshake accepts the peer's ChangeCipherSpec.
-pub fn start_receiving_protected(mut r: Records, s: schedule.Schedule, suite: schedule.Suite12) ->
-    Result[(), RecordError] {
+pub fn start_receiving_protected(
+    mut r: Records,
+    s: schedule.Schedule,
+    suite: schedule.Suite12,
+) -> Result[(), RecordError] {
     if let Some(c) = r.close {
         return Error(Closed(c))
     }
@@ -194,9 +222,13 @@ pub fn start_receiving_protected(mut r: Records, s: schedule.Schedule, suite: sc
     let aad = aad_buffer() ?=> |c| Capacity(c)
     match schedule.opener(s, Application) {
         Ok(take cipher) => {
-            r.read = Some(ReceiveKeys(cipher: take cipher, aad: take aad,
-                explicit: explicit_nonce(suite), window: result.unwrap(replay.window(
-                REPLAY_WIDTH))))
+            r
+                .read = Some(ReceiveKeys(
+                cipher: take cipher,
+                aad: take aad,
+                explicit: explicit_nonce(suite),
+                window: result.unwrap(replay.window(REPLAY_WIDTH)),
+            ))
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
@@ -273,8 +305,13 @@ fn alert(mut closed: Option[Close], mut dropped: Discards, payload: Bytes) -> Re
 }
 
 /// Process one record so the handshake can change state between records in a datagram.
-pub fn next_record(mut r: Records, mut a: Ahead, version: RecordVersion, datagram: Bytes,
-    mut at: u64) -> Result[RecordEvent, RecordError] {
+pub fn next_record(
+    mut r: Records,
+    mut a: Ahead,
+    version: RecordVersion,
+    datagram: Bytes,
+    mut at: u64,
+) -> Result[RecordEvent, RecordError] {
     if let Some(c) = r.close {
         return Error(Closed(c))
     }
@@ -289,8 +326,15 @@ pub fn next_record(mut r: Records, mut a: Ahead, version: RecordVersion, datagra
         0 => receive_plain(mut r, datagram, h)?,
         1 => {
             if let Some(mut k) = r.read {
-                receive_protected(mut k, mut a, r.connected, mut r.dropped, mut r.close, datagram,
-                    h)?
+                receive_protected(
+                    mut k,
+                    mut a,
+                    r.connected,
+                    mut r.dropped,
+                    mut r.close,
+                    datagram,
+                    h,
+                )?
             } else if h.end - h.start > MAX_PLAINTEXT + TAG + EXPLICIT_NONCE {
                 // Longer than any sealed 16,384-byte plaintext: never held.
                 tampered(mut r.dropped)
@@ -311,8 +355,11 @@ pub fn next_record(mut r: Records, mut a: Ahead, version: RecordVersion, datagra
     Ok(take event)
 }
 
-fn receive_plain(mut r: Records, datagram: Bytes, h: RecordHeader) -> Result[RecordEvent,
-    RecordError] {
+fn receive_plain(
+    mut r: Records,
+    datagram: Bytes,
+    h: RecordHeader,
+) -> Result[RecordEvent, RecordError] {
     let after_ccs = match r.read {
         Some(_) => true,
         None => false
@@ -332,11 +379,13 @@ fn receive_plain(mut r: Records, datagram: Bytes, h: RecordHeader) -> Result[Rec
         if len != 1 || payload[0] != 1 {
             return Ok(malformed(mut r.dropped))
         }
-        return Ok(if after_ccs {
-            Ignored
-        } else {
-            ChangeCipherSpec
-        })
+        return Ok(
+            if after_ccs {
+                Ignored
+            } else {
+                ChangeCipherSpec
+            },
+        )
     }
     if h.kind == ALERT {
         return Ok(plain_alert(mut r.dropped, payload))
@@ -345,9 +394,15 @@ fn receive_plain(mut r: Records, datagram: Bytes, h: RecordHeader) -> Result[Rec
     Ok(HandshakeRecord(h, take body))
 }
 
-fn receive_protected(mut k: ReceiveKeys, mut a: Ahead, connected: bool, mut dropped: Discards,
-    mut closed: Option[Close], datagram: Bytes, h: RecordHeader) -> Result[RecordEvent,
-    RecordError] {
+fn receive_protected(
+    mut k: ReceiveKeys,
+    mut a: Ahead,
+    connected: bool,
+    mut dropped: Discards,
+    mut closed: Option[Close],
+    datagram: Bytes,
+    h: RecordHeader,
+) -> Result[RecordEvent, RecordError] {
     if replay.seen(k.window, h.sequence) != Fresh {
         dropped.replayed += 1
         return Ok(Discarded)
@@ -458,8 +513,12 @@ fn output_room(out: Bytes, n: u64) -> Result[(), RecordError] noalloc {
     Ok(())
 }
 
-fn write_plain_record(sequence: u64, kind: u8, body: Bytes, mut out: Bytes) -> Result[u64,
-    RecordError] noalloc {
+fn write_plain_record(
+    sequence: u64,
+    kind: u8,
+    body: Bytes,
+    mut out: Bytes,
+) -> Result[u64, RecordError] noalloc {
     if sequence > MAX_RECORD_SEQUENCE {
         return Error(SequenceExhausted)
     }
@@ -479,8 +538,11 @@ fn write_plain_record(sequence: u64, kind: u8, body: Bytes, mut out: Bytes) -> R
 }
 
 /// For the stateless HelloVerifyRequest, which echoes the received record number.
-pub fn write_verify_request(sequence: u64, body: Bytes, mut out: Bytes) -> Result[u64,
-    RecordError] noalloc {
+pub fn write_verify_request(
+    sequence: u64,
+    body: Bytes,
+    mut out: Bytes,
+) -> Result[u64, RecordError] noalloc {
     if list.len(body) == 0 || list.len(body) > MAX_PLAINTEXT || body[0] != 3 {
         return Error(InvalidRecord)
     }
@@ -516,15 +578,26 @@ fn protected_sequences_available(r: Records, count: u64) -> bool noalloc {
     }
 }
 
-pub fn write_record(mut r: Records, mtu: u16, kind: u8, body: Bytes, mut out: Bytes) -> Result[u64,
-    RecordError] {
+pub fn write_record(
+    mut r: Records,
+    mtu: u16,
+    kind: u8,
+    body: Bytes,
+    mut out: Bytes,
+) -> Result[u64, RecordError] {
     let protected = sending_protected(r)
     write_record_in(mut r, mtu, protected, kind, body, mut out)
 }
 
 /// Write in epoch 1 when protected, else in epoch 0, so a resent flight keeps its epochs.
-pub fn write_record_in(mut r: Records, mtu: u16, protected: bool, kind: u8, body: Bytes,
-    mut out: Bytes) -> Result[u64, RecordError] {
+pub fn write_record_in(
+    mut r: Records,
+    mtu: u16,
+    protected: bool,
+    kind: u8,
+    body: Bytes,
+    mut out: Bytes,
+) -> Result[u64, RecordError] {
     if let Some(c) = r.close {
         return Error(Closed(c))
     }
@@ -587,8 +660,12 @@ pub fn write_close_notify(mut r: Records, mtu: u16, mut out: Bytes) -> Result[u6
     Ok(n)
 }
 
-pub fn write_fatal_alert(mut r: Records, mtu: u16, code: u8, mut out: Bytes) -> Result[u64,
-    RecordError] {
+pub fn write_fatal_alert(
+    mut r: Records,
+    mtu: u16,
+    code: u8,
+    mut out: Bytes,
+) -> Result[u64, RecordError] {
     let mut body: Bytes = list.with_capacity(2)
     list.push(mut body, 2)
     list.push(mut body, code)

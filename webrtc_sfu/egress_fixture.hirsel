@@ -2,8 +2,18 @@
 fn queue_audio(mut p: PeerSession, track: u16, seq: u16, src: Gen, mut out: Outbox) -> bool {
     let t = option.unwrap(track_index(p, track))
     let fields = rtp.header.Fields(marker: true, pt: 111, seq: seq, ts: 0, ssrc: p.tracks[t].ssrc)
-    let q = Paced(slot: 0, track: track, stream: Media(guard: 0), fields: fields, level: None,
-        voice: false, src: src, dd: 0, cvo: None, capture: None)
+    let q = Paced(
+        slot: 0,
+        track: track,
+        stream: Media(guard: 0),
+        fields: fields,
+        level: None,
+        voice: false,
+        src: src,
+        dd: 0,
+        cvo: None,
+        capture: None,
+    )
     result.unwrap(stage(mut p, 100000000, mut out, t, q, Audio, None, b"a", 0, 1, None, None, None))
 }
 

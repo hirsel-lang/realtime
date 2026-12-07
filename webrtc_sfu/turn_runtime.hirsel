@@ -49,15 +49,17 @@ pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
     let frame = option.unwrap(charge.seq(1u64, stride + turn.HEADROOM + 3u64))
     let udp_queue: u64 = DATAGRAM_SEND_QUEUE
     let stream_queue: u64 = STREAM_SEND_QUEUE
-    let udp_writes = option.unwrap(charge.channel(bytes[DatagramSend], udp_queue)) + (udp_queue +
-        1u64) * frame
-    let stream_writes = option.unwrap(charge.channel(bytes[Bytes], stream_queue)) + (stream_queue +
-        1u64) * frame
+    let udp_writes = option.unwrap(charge.channel(bytes[DatagramSend], udp_queue))
+        + (udp_queue + 1u64) * frame
+    let stream_writes = option.unwrap(charge.channel(bytes[Bytes], stream_queue))
+        + (stream_queue + 1u64) * frame
     let read_task = option.unwrap(charge.task(bytes[()], STREAM_READ_TASK_BYTES))
     let write_task = option.unwrap(charge.task(bytes[()], STREAM_WRITE_TASK_BYTES))
-    RELAY_WORK_BYTES + units.allocation_route_bytes() + signal.relay_socket_bytes(sockets) +
-        udp_readers * (datagram_reader_bytes(options) + DATAGRAM_FORWARD_BYTES + udp_writes) +
-        tcp_streams * (read_task + write_task + stream_writes)
+    RELAY_WORK_BYTES
+        + units.allocation_route_bytes()
+        + signal.relay_socket_bytes(sockets)
+        + udp_readers * (datagram_reader_bytes(options) + DATAGRAM_FORWARD_BYTES + udp_writes)
+        + tcp_streams * (read_task + write_task + stream_writes)
 }
 
 fn say(out: Stdout, line: String) waits {
@@ -175,8 +177,11 @@ fn allocation_index(s: Runtime, address: Addr) -> Option[u64] {
 fn disconnect(mut s: Runtime, conn: u64) waits {
     if let Some(i) = stream_index(s, conn) {
         turn.disconnected(mut s.relay, conn)
-        let Stream(reader: take read_task, writer: take write_task, ..) = list.swap_remove(
-            mut s.streams, i)
+        let Stream(
+            reader: take read_task,
+            writer: take write_task,
+            ..,
+        ) = list.swap_remove(mut s.streams, i)
         let mut reader = take read_task
         let mut writer = take write_task
         task.cancel(mut reader)
@@ -296,26 +301,33 @@ fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.Tur
 }
 
 fn report_error(out: Stdout, e: turn.TurnError) waits {
-    say(out, match e {
-        Config => "turn refusal: configuration",
-        ClientSetting(_) => "turn refusal: client setting",
-        RelaySetting(_) => "turn refusal: relay setting",
-        Clock => "turn refusal: clock",
-        Closed(_) => "turn refusal: closed",
-        NotAllocated => "turn refusal: no allocation",
-        Unpermitted(_) => "turn refusal: peer permission",
-        ChannelsFull => "turn refusal: channels full",
-        StreamsFull => "turn refusal: streams full",
-        Framing => "turn refusal: framing",
-        Wire(_) => "turn refusal: wire",
-        Secret(_) => "turn refusal: secret operation",
-        Mac(_) => "turn refusal: message authentication",
-        Capacity(_) => "turn refusal: capacity",
-    })
+    say(
+        out,
+        match e {
+            Config => "turn refusal: configuration",
+            ClientSetting(_) => "turn refusal: client setting",
+            RelaySetting(_) => "turn refusal: relay setting",
+            Clock => "turn refusal: clock",
+            Closed(_) => "turn refusal: closed",
+            NotAllocated => "turn refusal: no allocation",
+            Unpermitted(_) => "turn refusal: peer permission",
+            ChannelsFull => "turn refusal: channels full",
+            StreamsFull => "turn refusal: streams full",
+            Framing => "turn refusal: framing",
+            Wire(_) => "turn refusal: wire",
+            Secret(_) => "turn refusal: secret operation",
+            Mac(_) => "turn refusal: message authentication",
+            Capacity(_) => "turn refusal: capacity",
+        },
+    )
 }
 
-fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(),
-    turn.TurnError] waits {
+fn from_client(
+    mut s: Runtime,
+    o: turn.Origin,
+    m: Bytes,
+    until: u64,
+) -> Result[(), turn.TurnError] waits {
     let now = now_of(s.clock)
     // Settle an old allocation before a request in this batch can reuse its address.
     let _ = next_wake(mut s, now, until)?
@@ -347,8 +359,9 @@ fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(
                             say_number(s.out, "turn refusal", int.widen(code))
                         }
                     }
-                } else if h.class == Success && h.method == stun_ice.REFRESH && previous ==
-                    list.len(s.active) {
+                } else if h.class == Success
+                    && h.method == stun_ice.REFRESH
+                    && previous == list.len(s.active) {
                     say_number(s.out, "allocation refreshed", list.len(s.active))
                 }
             }
@@ -356,8 +369,11 @@ fn from_client(mut s: Runtime, o: turn.Origin, m: Bytes, until: u64) -> Result[(
         },
         Ok(ToPeer(relayed, to, range)) => if let Some(i) = allocation_index(s, relayed) {
             let destination = routed(to, s.media.public_ip, s.media.local, s.media)
-            send_datagram(mut s.active[i].port, destination, list.slice(packet, range.lo,
-                range.hi))?
+            send_datagram(
+                mut s.active[i].port,
+                destination,
+                list.slice(packet, range.lo, range.hi),
+            )?
         },
         Error(e) => report_error(s.out, e),
         _ => (),
@@ -374,17 +390,37 @@ fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.
     }
     let (reader, writer) = net.split(take socket)
     let (permit, next): (Sender[()], Receiver[()]) = channel.new(1)
-    let job = StreamWork(conn, reader: take reader, permit: take next,
-        inbox: channel.sender(s.inbox))
-    let child = task.try_spawn(s.tasks, bytes STREAM_READ_TASK_BYTES, take job, read_stream) ?=> |(
-        cap, _)| Capacity(cap)
+    let job = StreamWork(
+        conn,
+        reader: take reader,
+        permit: take next,
+        inbox: channel.sender(s.inbox),
+    )
+    let child = task.try_spawn(s.tasks, bytes STREAM_READ_TASK_BYTES, take job, read_stream)
+        ?=> |(cap, _)| Capacity(cap)
     let (frames, pending): (Sender[Bytes], Receiver[Bytes]) = channel.new(STREAM_SEND_QUEUE)
-    let output = StreamOutput(conn, clock: s.clock, writer: take writer, frames: take pending,
-        inbox: channel.sender(s.inbox))
-    let writing = task.try_spawn(s.tasks, bytes STREAM_WRITE_TASK_BYTES, take output,
-        write_stream) ?=> |(cap, _)| Capacity(cap)
-    list.push(mut s.streams, Stream(conn, client, frames: take frames, buffer: list.new(),
-        framer: turn.framer(), permit: take permit, reader: take child, writer: take writing))
+    let output = StreamOutput(
+        conn,
+        clock: s.clock,
+        writer: take writer,
+        frames: take pending,
+        inbox: channel.sender(s.inbox),
+    )
+    let writing = task.try_spawn(s.tasks, bytes STREAM_WRITE_TASK_BYTES, take output, write_stream)
+        ?=> |(cap, _)| Capacity(cap)
+    list.push(
+        mut s.streams,
+        Stream(
+            conn,
+            client,
+            frames: take frames,
+            buffer: list.new(),
+            framer: turn.framer(),
+            permit: take permit,
+            reader: take child,
+            writer: take writing,
+        ),
+    )
     Ok(())
 }
 
@@ -393,16 +429,21 @@ fn frame_stream(mut stream: Stream, data: Bytes, mut messages: List[Bytes]) -> b
     list.append(mut stream.buffer, data)
     loop {
         match turn.frame_next(mut stream.framer, stream.buffer) {
-            Ok(Message(range)) => list.push(mut messages,
-                copy_of(list.slice(stream.buffer, range.lo, range.hi))),
+            Ok(
+                Message(range),
+            ) => list.push(mut messages, copy_of(list.slice(stream.buffer, range.lo, range.hi))),
             Ok(Pending) => return true,
             Error(_) => return false,
         }
     }
 }
 
-fn stream_bytes(mut s: Runtime, conn: u64, data: Bytes, until: u64) -> Result[(),
-    turn.TurnError] waits {
+fn stream_bytes(
+    mut s: Runtime,
+    conn: u64,
+    data: Bytes,
+    until: u64,
+) -> Result[(), turn.TurnError] waits {
     let Some(i) = stream_index(s, conn) else {
         return Ok(())
     }
@@ -450,8 +491,9 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
             list.append(mut slot, b"\x00\x00\x00")
             let now = now_of(s.clock)
             let peer = routed(from, s.media.local, s.media.public_ip, s.media)
-            if let Ok(ToClient(o, range)) = turn.from_peer(mut s.relay, now, addr, peer, mut slot,
-                lo, lo + size) {
+            if let Ok(
+                ToClient(o, range),
+            ) = turn.from_peer(mut s.relay, now, addr, peer, mut slot, lo, lo + size) {
                 to_client(mut s, o, list.slice(slot, range.lo, range.hi))?
             }
         }
@@ -486,15 +528,21 @@ fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnE
     }
     let mut rules: List[Rule] = list.new()
     if media.lo > 1 {
-        list.push(mut rules,
-            Rule(dir: UdpBind, prefix: ip, bits, ports: (1, media.lo - 1), reach: Any))
+        list.push(
+            mut rules,
+            Rule(dir: UdpBind, prefix: ip, bits, ports: (1, media.lo - 1), reach: Any),
+        )
     }
     if media.hi < 65535 {
-        list.push(mut rules,
-            Rule(dir: UdpBind, prefix: ip, bits, ports: (media.hi + 1, 65535), reach: Any))
+        list.push(
+            mut rules,
+            Rule(dir: UdpBind, prefix: ip, bits, ports: (media.hi + 1, 65535), reach: Any),
+        )
     }
-    list.push(mut rules,
-        Rule(dir: UdpSend, prefix: wildcard, bits: 0, ports: (0, 65535), reach: Any))
+    list.push(
+        mut rules,
+        Rule(dir: UdpSend, prefix: wildcard, bits: 0, ports: (0, 65535), reach: Any),
+    )
     let restricted = net.narrow(n, rules) ?=> |_| Config
     Ok(restricted)
 }
@@ -502,9 +550,23 @@ fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnE
 /// Runs UDP and TCP TURN until the monotonic deadline in Start, returning the count of
 /// stream messages dropped before their first byte due to back-pressure.
 pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
-    let Start(net: n, clock, random, tasks, out, endpoint, tcp_ip, media, master: take master,
-        nonce: take nonce, config: take config, sockets, revokes: take revokes, ready: take ready,
-        until) = take s
+    let Start(
+        net: n,
+        clock,
+        random,
+        tasks,
+        out,
+        endpoint,
+        tcp_ip,
+        media,
+        master: take master,
+        nonce: take nonce,
+        config: take config,
+        sockets,
+        revokes: take revokes,
+        ready: take ready,
+        until,
+    ) = take s
     say(out, "turn starting")
     turn.check_relay(config)?
     if let None = signal.advertised(endpoint, endpoint.bind.port) {
@@ -531,8 +593,10 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         allocation_endpoint.bind.ip = media.local
     }
     let allocation_net = allocation_grant(n, allocation_endpoint.bind.ip, media)?
-    let (take bound_sockets, take pool_addrs) = match signal.bind_relay_pool(allocation_net,
-        allocation_endpoint, sockets) {
+    let (
+        take bound_sockets,
+        take pool_addrs,
+    ) = match signal.bind_relay_pool(allocation_net, allocation_endpoint, sockets) {
         Ok(take opened) => take opened,
         Error(e) => {
             say(out, signal.net_error(e, UdpBind, Addr(ip: allocation_endpoint.bind.ip, port: 0)))
@@ -551,15 +615,37 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
     let (to, inbox): (Sender[RelayEvent], Receiver[RelayEvent]) = channel.new(128)
     let server = start_datagrams(tasks, datagram_socket(take server_socket), options, Server, to)?
     let intake = AcceptWork(listener: take listener, inbox: channel.sender(to))
-    let accepting = task.try_spawn(tasks, bytes 8192, take intake, accept_streams) ?=> |(cap,
-        _)| Capacity(cap)
-    let revoking = task.try_spawn(tasks, bytes 8192, (take revokes, channel.sender(to)),
-        forward_revokes) ?=> |(cap, _)| Capacity(cap)
+    let accepting = task.try_spawn(tasks, bytes 8192, take intake, accept_streams)
+        ?=> |(cap, _)| Capacity(cap)
+    let revoking = task.try_spawn(
+        tasks,
+        bytes 8192,
+        (take revokes, channel.sender(to)),
+        forward_revokes,
+    )
+        ?=> |(cap, _)| Capacity(cap)
     let discards = turn.relay_discards(relay)
-    let mut state = Runtime(clock, random, tasks, out, local, media, options, relay: take relay,
-        inbox: take to, server: take server, spare: take spare, active: list.new(),
-        streams: list.new(), next_conn: 1, next_allocation: 1, allocation_revision: 0, live: 0,
-        stream_drops: 0, discards)
+    let mut state = Runtime(
+        clock,
+        random,
+        tasks,
+        out,
+        local,
+        media,
+        options,
+        relay: take relay,
+        inbox: take to,
+        server: take server,
+        spare: take spare,
+        active: list.new(),
+        streams: list.new(),
+        next_conn: 1,
+        next_allocation: 1,
+        allocation_revision: 0,
+        live: 0,
+        stream_drops: 0,
+        discards,
+    )
     say_endpoint(out, "turn UDP bound", local)
     say_endpoint(out, "turn TCP bound", tcp_bound)
     say_endpoint(out, "turn advertised", Addr(ip: public_ip, port: local.port))

@@ -44,17 +44,35 @@ pub type MoqError =
 
 pub type Event =
     Setup(authority: Bytes, path: Bytes, token: Option[Bytes])
-    | Subscribe(id: RequestId, track: codec.TrackName, filter: codec.Filter, priority: u8,
-        token: Option[Bytes])
+    | Subscribe(
+        id: RequestId,
+        track: codec.TrackName,
+        filter: codec.Filter,
+        priority: u8,
+        token: Option[Bytes],
+    )
     | Publish(id: RequestId, track: codec.TrackName, token: Option[Bytes])
-    | Fetch(id: RequestId, track: codec.TrackName, from: codec.Location, to: codec.Location,
-        token: Option[Bytes])
-    | TrackStatus(id: RequestId, track: codec.TrackName, include_properties: bool, token: Option[
-        Bytes])
+    | Fetch(
+        id: RequestId,
+        track: codec.TrackName,
+        from: codec.Location,
+        to: codec.Location,
+        token: Option[Bytes],
+    )
+    | TrackStatus(
+        id: RequestId,
+        track: codec.TrackName,
+        include_properties: bool,
+        token: Option[Bytes],
+    )
     | PublishNamespace(id: RequestId, prefix: codec.Namespace, token: Option[Bytes])
     | SubscribeNamespace(id: RequestId, prefix: codec.Namespace, token: Option[Bytes])
-    | SubscribeTracks(id: RequestId, prefix: codec.Namespace, params: List[codec.Param],
-        token: Option[Bytes])
+    | SubscribeTracks(
+        id: RequestId,
+        prefix: codec.Namespace,
+        params: List[codec.Param],
+        token: Option[Bytes],
+    )
     | Received(object: Object, header_at: u64)
     | Unknown(track: codec.TrackName, from: codec.Location, to: codec.Location)
     | Malformed(track: codec.TrackName)
@@ -242,10 +260,18 @@ pub fn transport_config(limits: Limits) -> quic.TransportConfig {
     let early: u64 = int.widen(limits.max_early_streams)
     let uni: u64 = 1 + tracks * 8 + early + 16
     let window: u64 = order.max(ctrl * 4, 262144)
-    quic.TransportConfig(max_idle_ms: 30000, initial_max_data: window,
-        initial_max_stream_data: order.max(ctrl * 2, 65536), max_streams_bidi: reqs,
-        max_streams_uni: uni, max_datagram_frame: 65535, send_bytes: window,
-        flow: quic.flow_defaults(), alpn: take alpn, client_pins: None)
+    quic.TransportConfig(
+        max_idle_ms: 30000,
+        initial_max_data: window,
+        initial_max_stream_data: order.max(ctrl * 2, 65536),
+        max_streams_bidi: reqs,
+        max_streams_uni: uni,
+        max_datagram_frame: 65535,
+        send_bytes: window,
+        flow: quic.flow_defaults(),
+        alpn: take alpn,
+        client_pins: None,
+    )
 }
 
 type SessionPhase: key = Connecting | AwaitingSetup | AwaitingAccept | Established | Ended

@@ -18,10 +18,21 @@ pub type SessionProfile: key {
     max_bps: u64
 }
 
-pub const DEFAULT_SESSION: SessionProfile = SessionProfile(rewrite_ranges: 64, rewrite_frames: 64,
-    nack_pairs: 16, min_resend_ns: 10000000, report_ns: 1000000000, queue_limit_ns: 2000000000,
-    probe_retry_ns: 5000000000, probe_initial_ns: 5000000000, probe_initial_retry_ns: 1000000000,
-    sdp_limit: 32000, rid_limit: 16, min_bps: 30000, max_bps: 20000000)
+pub const DEFAULT_SESSION: SessionProfile = SessionProfile(
+    rewrite_ranges: 64,
+    rewrite_frames: 64,
+    nack_pairs: 16,
+    min_resend_ns: 10000000,
+    report_ns: 1000000000,
+    queue_limit_ns: 2000000000,
+    probe_retry_ns: 5000000000,
+    probe_initial_ns: 5000000000,
+    probe_initial_retry_ns: 1000000000,
+    sdp_limit: 32000,
+    rid_limit: 16,
+    min_bps: 30000,
+    max_bps: 20000000,
+)
 
 /// One stream's NACK must fit the 1,200-byte feedback packet after an empty
 /// receiver report (8 bytes), a 16-byte CNAME item (28) and its own header (12).
@@ -214,8 +225,10 @@ pub fn session_profile(settings: SessionSettings) -> Result[SessionProfile, Sess
     Ok(p)
 }
 
-pub fn read_session(input: Bytes, envelope: std.data.Limits) -> Result[SessionProfile,
-    SessionSettingsError] {
+pub fn read_session(
+    input: Bytes,
+    envelope: std.data.Limits,
+) -> Result[SessionProfile, SessionSettingsError] {
     let witness: std.data.Witness[SessionSettings] = std.data.witness("peer")
     let settings = std.data.decode(witness, input, envelope) ?=> |take e| Data(take e)
     session_profile(settings)

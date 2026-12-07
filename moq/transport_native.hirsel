@@ -1,13 +1,20 @@
-fn native_open(mut q: quic.Endpoint, c: quic.ConnectionHandle, bidi: bool) -> Result[LinkStream,
-    MoqError] {
+fn native_open(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    bidi: bool,
+) -> Result[LinkStream, MoqError] {
     match quic.open(mut q, c, bidi) {
         Ok(v) => Ok(link_stream(v)),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_read(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream,
-    mut into: Bytes) -> Result[(u64, bool), LinkReadError] {
+fn native_read(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    mut into: Bytes,
+) -> Result[(u64, bool), LinkReadError] {
     let before = list.len(into)
     match quic.read(mut q, c, transport_stream(stream), mut into) {
         Ok(fin) => Ok((list.len(into) - before, fin)),
@@ -16,48 +23,76 @@ fn native_read(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStrea
     }
 }
 
-fn native_write(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream, data: Bytes,
-    fin: bool) -> Result[u64, MoqError] {
+fn native_write(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    data: Bytes,
+    fin: bool,
+) -> Result[u64, MoqError] {
     match quic.write(mut q, c, transport_stream(stream), data, fin) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_write_slice(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
+fn native_write_slice(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    take data: quic.PayloadSlice,
+    fin: bool,
+) -> Result[u64, MoqError] {
     match quic.write_shared_prefix(mut q, c, transport_stream(stream), take data, fin) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_reset(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream, code: u64,
-    reliable: u64) -> Result[(), MoqError] {
+fn native_reset(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    code: u64,
+    reliable: u64,
+) -> Result[(), MoqError] {
     match quic.reset(mut q, c, transport_stream(stream), code, reliable) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_stop(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream, code: u64) ->
-    Result[(), MoqError] {
+fn native_stop(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    code: u64,
+) -> Result[(), MoqError] {
     match quic.stop(mut q, c, transport_stream(stream), code) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_priority(mut q: quic.Endpoint, c: quic.ConnectionHandle, stream: LinkStream,
-    p: quic.Priority) -> Result[(), MoqError] {
+fn native_priority(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    stream: LinkStream,
+    p: quic.Priority,
+) -> Result[(), MoqError] {
     match quic.priority(mut q, c, transport_stream(stream), p) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
     }
 }
 
-fn native_send_datagram(mut q: quic.Endpoint, c: quic.ConnectionHandle, take data: quic.FramedSlice,
-    p: quic.Priority, tag: u64) -> Result[(), MoqError] {
+fn native_send_datagram(
+    mut q: quic.Endpoint,
+    c: quic.ConnectionHandle,
+    take data: quic.FramedSlice,
+    p: quic.Priority,
+    tag: u64,
+) -> Result[(), MoqError] {
     match quic.send_datagram(mut q, c, take data, p, quic.DatagramTag(owner: 0, tag: tag)) {
         Ok(v) => Ok(v),
         Error(e) => Error(Quic(e)),
@@ -72,8 +107,10 @@ fn native_close(mut q: quic.Endpoint, c: quic.ConnectionHandle, code: u64, reaso
     quic.close(mut q, c, code, clone(reason))
 }
 
-fn native_link_event(q: quic.Endpoint, ev: quic.Event) -> Option[(quic.ConnectionHandle,
-    LinkEvent)] {
+fn native_link_event(
+    q: quic.Endpoint,
+    ev: quic.Event,
+) -> Option[(quic.ConnectionHandle, LinkEvent)] {
     match ev {
         Connected(c: c, alpn: alpn) => {
             let event: LinkEvent = if alpn == ALPN {
@@ -90,12 +127,24 @@ fn native_link_event(q: quic.Endpoint, ev: quic.Event) -> Option[(quic.Connectio
         Readable(c: c, s: stream, early_data: false) => Some((c, Readable(link_stream(stream)))),
         Writable(c, stream) => Some((c, Writable(link_stream(stream)))),
         Acked(c, stream) => Some((c, Acked(link_stream(stream)))),
-        Reset(c: c, s: stream, code: code, final_size: final_size, early_data: false) => Some((c,
-            Reset(stream: link_stream(stream), code: code, final_size: final_size))),
-        Stopped(c: c, s: stream, code: code, early_data: false) => Some(
-            (c, Stopped(stream: link_stream(stream), code: code))),
-        Datagram(c: c, data: data, early_data: false) => Some(
-            (c, Datagram(quic.payload_share(data)))),
+        Reset(
+            c: c,
+            s: stream,
+            code: code,
+            final_size: final_size,
+            early_data: false,
+        ) => Some((c, Reset(stream: link_stream(stream), code: code, final_size: final_size))),
+        Stopped(
+            c: c,
+            s: stream,
+            code: code,
+            early_data: false,
+        ) => Some((c, Stopped(stream: link_stream(stream), code: code))),
+        Datagram(
+            c: c,
+            data: data,
+            early_data: false,
+        ) => Some((c, Datagram(quic.payload_share(data)))),
         Closed(c, reason) => {
             let code = match reason {
                 Application(code: code) => code,

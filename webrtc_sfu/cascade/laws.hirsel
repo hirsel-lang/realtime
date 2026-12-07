@@ -96,14 +96,32 @@ fn rebuild_id(take key: Secret, take cert: Bytes) -> quic.handshake.Identity {
 }
 
 fn k9_home_task(take cfg: K9HomePlan) -> K9HomeOut waits {
-    let K9HomePlan(clock: clock, socket: take given, home_id: home_id, home_key: take hk,
-        home_cert: take hc, allowed_pins: take pins) = take cfg
+    let K9HomePlan(
+        clock: clock,
+        socket: take given,
+        home_id: home_id,
+        home_key: take hk,
+        home_cert: take hc,
+        allowed_pins: take pins,
+    ) = take cfg
     let mut sock = take given
-    let mut hub = result.unwrap(cascade.link_hub(home_id, provide.random(901),
-        cascade.default_link_limits(), rebuild_id(take hk, take hc), take pins, 8,
-        cascade.hub_bytes(cascade.default_link_limits(), 8)))
-    let mut out = K9HomeOut(connected: false, media_received: 0, unknown_dropped: 0,
-        rogue_refused_pin: false, rogue_streams: 0)
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        home_id,
+        provide.random(901),
+        cascade.default_link_limits(),
+        rebuild_id(take hk, take hc),
+        take pins,
+        8,
+        cascade.hub_bytes(cascade.default_link_limits(), 8),
+    ))
+    let mut out = K9HomeOut(
+        connected: false,
+        media_received: 0,
+        unknown_dropped: 0,
+        rogue_refused_pin: false,
+        rogue_streams: 0,
+    )
     let mut events: List[cascade.LinkEvent] = list.new()
     let mut done_at: Option[u64] = None
     while host.mono_ns(clock) < K_END {
@@ -113,8 +131,14 @@ fn k9_home_task(take cfg: K9HomePlan) -> K9HomeOut waits {
                 break
             }
         }
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 20 * MS, K_END),
-            mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 20 * MS, K_END),
+            mut events,
+        ))
         for take ev in take events {
             match take ev {
                 LinkUp(..) => {
@@ -141,8 +165,11 @@ fn k9_home_task(take cfg: K9HomePlan) -> K9HomeOut waits {
         }
         events = list.new()
         out.unknown_dropped = cascade.link_counts(hub).unknown_layer
-        if out.connected && out.media_received >= 1 && out.unknown_dropped >= 1 &&
-            out.rogue_refused_pin && done_at == None {
+        if out.connected
+            && out.media_received >= 1
+            && out.unknown_dropped >= 1
+            && out.rogue_refused_pin
+            && done_at == None {
             done_at = Some(host.mono_ns(clock) + 50 * MS)
         }
     }
@@ -151,22 +178,44 @@ fn k9_home_task(take cfg: K9HomePlan) -> K9HomeOut waits {
 }
 
 fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
-    let K9EdgePlan(clock: clock, socket: take given, edge_id: edge_id, edge_key: take ek,
-        edge_cert: take ec, home_id: home_id, home_addr: home_addr, home_pin: home_pin,
-        rogue_id: rogue_id, rogue_addr: rogue_addr, expected_rogue_pin: bad_pin, limits: limits) =
-        take cfg
+    let K9EdgePlan(
+        clock: clock,
+        socket: take given,
+        edge_id: edge_id,
+        edge_key: take ek,
+        edge_cert: take ec,
+        home_id: home_id,
+        home_addr: home_addr,
+        home_pin: home_pin,
+        rogue_id: rogue_id,
+        rogue_addr: rogue_addr,
+        expected_rogue_pin: bad_pin,
+        limits: limits,
+    ) = take cfg
     let mut sock = take given
     let id1 = rebuild_id(secret.share(ek), clone(ec))
     let id2 = rebuild_id(secret.share(ek), clone(ec))
     let id3 = rebuild_id(take ek, take ec)
-    let mut hub = cascade.link_hub(edge_id, provide.random(902), limits, take id1,
-        node_pins(home_id, clone(home_pin)), 8, cascade.hub_bytes(limits, 8)) ?=> |_| "link_hub"
-    let h_home = cascade.dial_addr(mut hub, home_id, home_addr, single_pin(home_pin), 0,
-        take id2) ?=> |_| "dial_home"
-    let h_rogue = cascade.dial_addr(mut hub, rogue_id, rogue_addr, single_pin(bad_pin), 0,
-        take id3) ?=> |_| "dial_rogue"
-    let mut out = K9EdgeOut(connected: false, mtu_ready: false, dial_rogue_refused_pin: false,
-        dial_rogue_streams: 0)
+    let mut hub = cascade.link_hub(
+        edge_id,
+        provide.random(902),
+        limits,
+        take id1,
+        node_pins(home_id, clone(home_pin)),
+        8,
+        cascade.hub_bytes(limits, 8),
+    )
+        ?=> |_| "link_hub"
+    let h_home = cascade.dial_addr(mut hub, home_id, home_addr, single_pin(home_pin), 0, take id2)
+        ?=> |_| "dial_home"
+    let h_rogue = cascade.dial_addr(mut hub, rogue_id, rogue_addr, single_pin(bad_pin), 0, take id3)
+        ?=> |_| "dial_rogue"
+    let mut out = K9EdgeOut(
+        connected: false,
+        mtu_ready: false,
+        dial_rogue_refused_pin: false,
+        dial_rogue_streams: 0,
+    )
     let mut sent = false
     let mut media_after = 0u64
     let mut events: List[cascade.LinkEvent] = list.new()
@@ -178,8 +227,8 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
                 break
             }
         }
-        cascade.drive_links(mut hub, clock, mut sock, order.min(now + 20 * MS, K_END),
-            mut events) ?=> |_| "drive_links"
+        cascade.drive_links(mut hub, clock, mut sock, order.min(now + 20 * MS, K_END), mut events)
+            ?=> |_| "drive_links"
         for take ev in take events {
             match take ev {
                 LinkUp(handle: h, ..) => {
@@ -188,16 +237,17 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
                         if limits.mtu == 1100 {
                             if !cascade.mtu_ready(hub, h_home) {
                                 return Error(
-                                    "the link waited for MTU discovery after meeting the bound floor")
+                                    "the link waited for MTU discovery after meeting the bound floor",
+                                )
                             }
                             // Allow the layer announcement to cross the simulated link before
                             // exercising the shared media delivery assertions.
                             media_after = now + 30 * MS
                         }
-                        cascade.attach_room_stream(mut hub, h_home, 1, 1,
-                            true) ?=> |_| "attach_room"
-                        let ln = cascade.announce_layer(mut hub, h_home, 1, 1, 1, 7, 1, Vp8,
-                            b"q") ?=> |_| "announce_layer"
+                        cascade.attach_room_stream(mut hub, h_home, 1, 1, true)
+                            ?=> |_| "attach_room"
+                        let ln = cascade.announce_layer(mut hub, h_home, 1, 1, 1, 7, 1, Vp8, b"q")
+                            ?=> |_| "announce_layer"
                         if ln != 1 {
                             return Error("first layer number was not 1")
                         }
@@ -209,7 +259,8 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
                     if h == h_home {
                         if out.mtu_ready {
                             return Error(
-                                "oversize RTP caused a second readiness event on the same path")
+                                "oversize RTP caused a second readiness event on the same path",
+                            )
                         }
                         out.mtu_ready = true
                     }
@@ -232,9 +283,12 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
             let mut w = rtp.ext.writer()
             let _ = rtp.ext.put_level(mut w, src_map, true, 12)
             let mut raw_rtp: Bytes = list.with_capacity(128)
-            let _ = rtp.header.write(mut raw_rtp,
+            let _ = rtp.header.write(
+                mut raw_rtp,
                 rtp.header.Fields(marker: true, pt: 120, seq: 1, ts: 90000, ssrc: 0x11223344),
-                view w) ?=> |_| "header_write"
+                view w,
+            )
+                ?=> |_| "header_write"
             list.append(mut raw_rtp, b"\x90\x01\x02\x03")
             let mut canon_rtp: Bytes = list.new()
             if let Error(_) = cascade.rewrite_to_canon(raw_rtp, Vp8, src_map, mut canon_rtp) {
@@ -253,11 +307,12 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
             // RTP plus the eight-byte room header cannot fit even after validation.
             let oversize = make_canon_rtp(Vp8, 2, 93000, 0x11223344, 1448)
             let before = cascade.link_counts(hub)
-            if let Error(MtuTooSmall) = cascade.send_media(mut hub, h_home, 1, 1,
-                cascade.canon_slice(take oversize)) {
+            if let Error(
+                MtuTooSmall,
+            ) = cascade.send_media(mut hub, h_home, 1, 1, cascade.canon_slice(take oversize)) {
                 let after = cascade.link_counts(hub)
-                if after.mtu_refused != before.mtu_refused + 1 || after.datagrams_sent !=
-                    before.datagrams_sent {
+                if after.mtu_refused != before.mtu_refused + 1
+                    || after.datagrams_sent != before.datagrams_sent {
                     return Error("oversize RTP was not counted once and kept out of the send queue")
                 }
             } else {
@@ -275,18 +330,40 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
 }
 
 fn k9_rogue_task(take cfg: K9RoguePlan) -> bool waits {
-    let K9RoguePlan(clock: clock, socket: take given, rogue_id: rogue_id, rogue_key: take rk,
-        rogue_cert: take rc, home_id: home_id, home_addr: home_addr, home_pin: home_pin,
-        edge_pin: edge_pin) = take cfg
+    let K9RoguePlan(
+        clock: clock,
+        socket: take given,
+        rogue_id: rogue_id,
+        rogue_key: take rk,
+        rogue_cert: take rc,
+        home_id: home_id,
+        home_addr: home_addr,
+        home_pin: home_pin,
+        edge_pin: edge_pin,
+    ) = take cfg
     let mut sock = take given
     let id_srv = rebuild_id(secret.share(rk), clone(rc))
     let id_cli = rebuild_id(take rk, take rc)
     // Rogue runs as both server (dialed by edge) and client (dialing home).
-    let mut hub = result.unwrap(cascade.link_hub(rogue_id, provide.random(903),
-        cascade.default_link_limits(), take id_srv, node_pins(cascade.node_id(b"edge-a"), edge_pin),
-        8, cascade.hub_bytes(cascade.default_link_limits(), 8)))
-    let h_dial = result.unwrap(
-        cascade.dial_addr(mut hub, home_id, home_addr, single_pin(home_pin), 0, take id_cli))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        rogue_id,
+        provide.random(903),
+        cascade.default_link_limits(),
+        take id_srv,
+        node_pins(cascade.node_id(b"edge-a"), edge_pin),
+        8,
+        cascade.hub_bytes(cascade.default_link_limits(), 8),
+    ))
+    let h_dial = result
+        .unwrap(cascade.dial_addr(
+        mut hub,
+        home_id,
+        home_addr,
+        single_pin(home_pin),
+        0,
+        take id_cli,
+    ))
     let mut closed_dial_alert = false
     let mut events: List[cascade.LinkEvent] = list.new()
     let mut end_at: Option[u64] = None
@@ -297,8 +374,14 @@ fn k9_rogue_task(take cfg: K9RoguePlan) -> bool waits {
                 break
             }
         }
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 20 * MS, K_END),
-            mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 20 * MS, K_END),
+            mut events,
+        ))
         for take ev in take events {
             match take ev {
                 LinkUp(..) => {
@@ -341,11 +424,21 @@ fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()]
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(909, 0, 0)
-    let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
-        take sim_world, clock, list.new(), 1048576)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        1048576,
+    )
     // Register home and edge in sim_directory; rogue is NOT registered.
-    let mut dir = result.unwrap(
-        cascade.sim_directory(std.clock.boot_ns(clock), cascade.DEFAULT_DRIFT_PPM))
+    let mut dir = result
+        .unwrap(cascade.sim_directory(std.clock.boot_ns(clock), cascade.DEFAULT_DRIFT_PPM))
     let r_home = provide.random(911)
     let (take hk, take hc) = result.unwrap(signal.unit_certificate(r_home, clock))
     let home_pin: quic.handshake.Pin = Cert(std.sha256.hash(hc))
@@ -367,8 +460,16 @@ fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()]
     let Error(LeaseRefused(Unknown)) = cascade.node(dir, rogue_id) else {
         fail("sim_directory returned an entry for unregistered rogue node")
     }
-    let term = result.unwrap(cascade.claim(mut dir, b"room-k9", home_id, 0, std.clock.boot_ns(
-        clock), std.clock.boot_ns(clock))).term
+    let term = result
+        .unwrap(cascade.claim(
+        mut dir,
+        b"room-k9",
+        home_id,
+        0,
+        std.clock.boot_ns(clock),
+        std.clock.boot_ns(clock),
+    ))
+        .term
     if term != 1 {
         fail("first claim did not yield term 1")
     }
@@ -376,17 +477,54 @@ fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()]
     let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, K_EDGE_ADDR, K_SOCKET))
     let (take s_rogue, _) = result.unwrap(host.udp_bind(vnet, K_ROGUE_ADDR, K_SOCKET))
     let allowed = cascade.peer_pins(dir)
-    let t_home = task.spawn(tasks, bytes 16777216, K9HomePlan(clock: clock, socket: take s_home,
-        home_id: home_id, home_key: take hk, home_cert: take hc, allowed_pins: take allowed),
-        k9_home_task)
-    let t_edge = task.spawn(tasks, bytes 16777216, K9EdgePlan(clock: clock, socket: take s_edge,
-        edge_id: edge_id, edge_key: take ek, edge_cert: take ec, home_id: home_id,
-        home_addr: K_HOME_ADDR, home_pin: clone(home_pin), rogue_id: rogue_id,
-        rogue_addr: K_ROGUE_ADDR, expected_rogue_pin: clone(edge_pin), limits: limits),
-        k9_edge_task)
-    let t_rogue = task.spawn(tasks, bytes 16777216, K9RoguePlan(clock: clock, socket: take s_rogue,
-        rogue_id: rogue_id, rogue_key: take rk, rogue_cert: take rc, home_id: home_id,
-        home_addr: K_HOME_ADDR, home_pin: take home_pin, edge_pin: take edge_pin), k9_rogue_task)
+    let t_home = task.spawn(
+        tasks,
+        bytes 16777216,
+        K9HomePlan(
+            clock: clock,
+            socket: take s_home,
+            home_id: home_id,
+            home_key: take hk,
+            home_cert: take hc,
+            allowed_pins: take allowed,
+        ),
+        k9_home_task,
+    )
+    let t_edge = task.spawn(
+        tasks,
+        bytes 16777216,
+        K9EdgePlan(
+            clock: clock,
+            socket: take s_edge,
+            edge_id: edge_id,
+            edge_key: take ek,
+            edge_cert: take ec,
+            home_id: home_id,
+            home_addr: K_HOME_ADDR,
+            home_pin: clone(home_pin),
+            rogue_id: rogue_id,
+            rogue_addr: K_ROGUE_ADDR,
+            expected_rogue_pin: clone(edge_pin),
+            limits: limits,
+        ),
+        k9_edge_task,
+    )
+    let t_rogue = task.spawn(
+        tasks,
+        bytes 16777216,
+        K9RoguePlan(
+            clock: clock,
+            socket: take s_rogue,
+            rogue_id: rogue_id,
+            rogue_key: take rk,
+            rogue_cert: take rc,
+            home_id: home_id,
+            home_addr: K_HOME_ADDR,
+            home_pin: take home_pin,
+            edge_pin: take edge_pin,
+        ),
+        k9_rogue_task,
+    )
     let h_out = match task.join(take t_home) {
         Ok(v) => v,
         Error(e) => fail(join_msg("home", e)),
@@ -412,7 +550,8 @@ fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()]
     }
     if !e_out.dial_rogue_refused_pin || e_out.dial_rogue_streams != 2 {
         fail(
-            "edge dialing unpinned rogue was not refused with Refused(Pin) and 0 streams on h_rogue")
+            "edge dialing unpinned rogue was not refused with Refused(Pin) and 0 streams on h_rogue",
+        )
     }
     Ok(())
 }
@@ -442,29 +581,54 @@ type K9BindOut: send {
 /// Dial the home with raw QUIC, write `script` on the first stream once connected, and
 /// return the application close code the home answers with (0 if the link stays open).
 fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
-    let K9RawPlan(clock: clock, socket: take given, key: take k, cert: take c, home_addr: haddr,
-        home_pin: hpin, script: take script, seed: seed) = take cfg
+    let K9RawPlan(
+        clock: clock,
+        socket: take given,
+        key: take k,
+        cert: take c,
+        home_addr: haddr,
+        home_pin: hpin,
+        script: take script,
+        seed: seed,
+    ) = take cfg
     let mut sock = take given
-    let mut ep = result.unwrap(quic.endpoint(provide.random(seed),
-        cascade.cascade_endpoint_config(provide.random(seed + 1), 2), list.new()))
-    let h = result.unwrap(quic.connect(mut ep, host.mono_ns(clock), haddr, "cascade",
-        single_pin(hpin), Some(rebuild_id(take k, take c)),
-        cascade.cascade_transport(cascade.default_link_limits(), None)))
+    let mut ep = result
+        .unwrap(quic.endpoint(
+        provide.random(seed),
+        cascade.cascade_endpoint_config(provide.random(seed + 1), 2),
+        list.new(),
+    ))
+    let h = result
+        .unwrap(quic.connect(
+        mut ep,
+        host.mono_ns(clock),
+        haddr,
+        "cascade",
+        single_pin(hpin),
+        Some(rebuild_id(take k, take c)),
+        cascade.cascade_transport(cascade.default_link_limits(), None),
+    ))
     let mut events: List[quic.Event] = list.new()
     let mut sent = false
     let mut code = 0u64
     let mut closed = false
     while !closed && host.mono_ns(clock) < K9B_END {
         let now = host.mono_ns(clock)
-        result.unwrap(
-            quic.drive(mut ep, clock, mut sock, mut events, order.min(now + 20 * MS, K9B_END)))
+        result
+            .unwrap(quic.drive(
+            mut ep,
+            clock,
+            mut sock,
+            mut events,
+            order.min(now + 20 * MS, K9B_END),
+        ))
         for take ev in take events {
             match take ev {
                 Connected(..) => {
                     if !sent {
                         let s = result.unwrap(quic.open(mut ep, h, true))
-                        if result.unwrap(quic.write(mut ep, h, s, script, false)) != list.len(
-                            script) {
+                        if result.unwrap(quic.write(mut ep, h, s, script, false))
+                            != list.len(script) {
                             fail("raw client could not write its whole script")
                         }
                         sent = true
@@ -487,18 +651,37 @@ fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
 }
 
 fn k9_bind_home_task(take cfg: K9HomePlan) -> K9BindOut waits {
-    let K9HomePlan(clock: clock, socket: take given, home_id: home_id, home_key: take hk,
-        home_cert: take hc, allowed_pins: take pins) = take cfg
+    let K9HomePlan(
+        clock: clock,
+        socket: take given,
+        home_id: home_id,
+        home_key: take hk,
+        home_cert: take hc,
+        allowed_pins: take pins,
+    ) = take cfg
     let mut sock = take given
-    let mut hub = result.unwrap(cascade.link_hub(home_id, provide.random(921),
-        cascade.default_link_limits(), rebuild_id(take hk, take hc), take pins, 8,
-        cascade.hub_bytes(cascade.default_link_limits(), 8)))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        home_id,
+        provide.random(921),
+        cascade.default_link_limits(),
+        rebuild_id(take hk, take hc),
+        take pins,
+        8,
+        cascade.hub_bytes(cascade.default_link_limits(), 8),
+    ))
     let mut out = K9BindOut(ups: list.new(), control_in: 0, downs: 0)
     let mut events: List[cascade.LinkEvent] = list.new()
     while out.downs < 3 && host.mono_ns(clock) < K9B_END {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock,
-            order.min(now + 20 * MS, K9B_END), mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 20 * MS, K9B_END),
+            mut events,
+        ))
         for take ev in take events {
             match take ev {
                 LinkUp(peer: p, ..) => list.push(mut out.ups, p),
@@ -517,8 +700,8 @@ fn k9_bind_home_task(take cfg: K9HomePlan) -> K9BindOut waits {
 }
 
 fn hello_bytes(node: cascade.NodeId, mut out: Bytes) {
-    result.unwrap(
-        cascade.encode_link_msg(Hello(version: cascade.WIRE_VERSION, node: node), mut out))
+    result
+        .unwrap(cascade.encode_link_msg(Hello(version: cascade.WIRE_VERSION, node: node), mut out))
 }
 
 /// bug: a link's `NodeId` is taken from whatever its `Hello` claims, so a listed node
@@ -534,10 +717,20 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(919, 0, 0)
-    let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
-        take sim_world, clock, list.new(), 1048576)
-    let mut dir = result.unwrap(
-        cascade.sim_directory(std.clock.boot_ns(clock), cascade.DEFAULT_DRIFT_PPM))
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        1048576,
+    )
+    let mut dir = result
+        .unwrap(cascade.sim_directory(std.clock.boot_ns(clock), cascade.DEFAULT_DRIFT_PPM))
     let (take hk, take hc) = result.unwrap(signal.unit_certificate(provide.random(931), clock))
     let home_pin: quic.handshake.Pin = Cert(std.sha256.hash(hc))
     let (take ak, take ac) = result.unwrap(signal.unit_certificate(provide.random(932), clock))
@@ -548,25 +741,46 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
     let a_id = cascade.node_id(b"node-a-k9b")
     let b_id = cascade.node_id(b"node-b-k9b")
     cascade.register_node(mut dir, home_id, K9B_HOME_ADDR, single_pin(clone(home_pin)))
-    cascade.register_node(mut dir, a_id, Addr(ip: V4(10, 1, 0, 18), port: 4511),
-        single_pin(take a_pin))
-    cascade.register_node(mut dir, b_id, Addr(ip: V4(10, 1, 0, 19), port: 4512),
-        single_pin(take b_pin))
+    cascade.register_node(
+        mut dir,
+        a_id,
+        Addr(ip: V4(10, 1, 0, 18), port: 4511),
+        single_pin(take a_pin),
+    )
+    cascade.register_node(
+        mut dir,
+        b_id,
+        Addr(ip: V4(10, 1, 0, 19), port: 4512),
+        single_pin(take b_pin),
+    )
     // A, with its own certificate, claims to be B.
     let mut impersonate: Bytes = list.new()
     hello_bytes(b_id, mut impersonate)
     // A sends `Attach` before any `Hello`.
     let mut early: Bytes = list.new()
-    result.unwrap(cascade.encode_link_msg(
-        Attach(room_num: 1, term: 1, seq: 1, room_name: b"room-k9b"), mut early))
+    result
+        .unwrap(cascade.encode_link_msg(
+        Attach(room_num: 1, term: 1, seq: 1, room_name: b"room-k9b"),
+        mut early,
+    ))
     // A sends its own `Hello` twice.
     let mut twice: Bytes = list.new()
     hello_bytes(a_id, mut twice)
     hello_bytes(a_id, mut twice)
     let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K9B_HOME_ADDR, K_SOCKET))
-    let t_home = task.spawn(tasks, bytes 16777216, K9HomePlan(clock: clock, socket: take s_home,
-        home_id: home_id, home_key: take hk, home_cert: take hc,
-        allowed_pins: cascade.peer_pins(dir)), k9_bind_home_task)
+    let t_home = task.spawn(
+        tasks,
+        bytes 16777216,
+        K9HomePlan(
+            clock: clock,
+            socket: take s_home,
+            home_id: home_id,
+            home_key: take hk,
+            home_cert: take hc,
+            allowed_pins: cascade.peer_pins(dir),
+        ),
+        k9_bind_home_task,
+    )
     let mut raws: List[Task[u64]] = list.with_capacity(3)
     let mut scripts: List[Bytes] = list.with_capacity(3)
     list.push(mut scripts, take impersonate)
@@ -576,9 +790,24 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
     for take sc in take scripts {
         let addr = Addr(ip: V4(10, 1, 0, int.narrow(32 + n)), port: 4520)
         let (take s, _) = result.unwrap(host.udp_bind(vnet, addr, K_SOCKET))
-        list.push(mut raws, task.spawn(tasks, bytes 8388608, K9RawPlan(clock: clock, socket: take s,
-            key: secret.share(ak), cert: clone(ac), home_addr: K9B_HOME_ADDR,
-            home_pin: clone(home_pin), script: take sc, seed: 940 + 2 * n), k9_raw_task))
+        list.push(
+            mut raws,
+            task.spawn(
+                tasks,
+                bytes 8388608,
+                K9RawPlan(
+                    clock: clock,
+                    socket: take s,
+                    key: secret.share(ak),
+                    cert: clone(ac),
+                    home_addr: K9B_HOME_ADDR,
+                    home_pin: clone(home_pin),
+                    script: take sc,
+                    seed: 940 + 2 * n,
+                ),
+                k9_raw_task,
+            ),
+        )
         n += 1
     }
     let mut codes: List[u64] = list.with_capacity(3)
@@ -618,24 +847,41 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
 @test
 fn cascade_path_floor(tasks: Tasks) -> Result[(), ()] waits {
     let (_, clock) = std.sim.world.new(918, 0, 0)
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 16,
+        collection: 8,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
     let lower = result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(19))", decode))
     let upper = result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(1441))", decode))
     let node = cascade.node_id(b"unusable")
     for limits in [lower, upper] {
         let rand = provide.random(918)
         let (take key, take cert) = result.unwrap(signal.unit_certificate(rand, clock))
-        let opened = cascade.link_hub(node, rand, limits, rebuild_id(take key, take cert),
-            list.new(), 8, cascade.hub_bytes(limits, 8))
+        let opened = cascade.link_hub(
+            node,
+            rand,
+            limits,
+            rebuild_id(take key, take cert),
+            list.new(),
+            8,
+            cascade.hub_bytes(limits, 8),
+        )
         match take opened {
             Error(Setting(name)) if name == "place.cascade.mtu" => {},
             _ => fail("the path floor outside the endpoint envelope was accepted"),
         }
     }
-    cascade_path_case(tasks,
-        result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(1100))", decode)))
+    cascade_path_case(
+        tasks,
+        result.unwrap(cascade.read_link(b"cascade.LinkSettings(mtu: Some(1100))", decode)),
+    )
 }
 
 /// bug: A hub opens on a grant that cannot hold its staged send batch and one drain's events, or accepts a zero or oversized turn profile and fails later.
@@ -643,15 +889,27 @@ fn cascade_path_floor(tasks: Tasks) -> Result[(), ()] waits {
 @test
 fn funded_link_hub() -> Result[(), ()] {
     let (_, clock) = std.sim.world.new(919, 0, 0)
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 16,
+        collection: 8,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
     let node = cascade.node_id(b"funded")
-    let limits = result.unwrap(cascade.read_link(
-        b"cascade.LinkSettings(drain_events: Some(3), send_batch: Some(2))", decode))
-    let price = option.unwrap(charge.seq(1, 2944)) + option.unwrap(charge.seq(bytes[UdpTx], 2)) +
-        option.unwrap(charge.seq(bytes[quic.Output], 2)) + option.unwrap(
-        charge.seq(bytes[cascade.LinkEvent], 5))
+    let limits = result
+        .unwrap(cascade.read_link(
+        b"cascade.LinkSettings(drain_events: Some(3), send_batch: Some(2))",
+        decode,
+    ))
+    let price = option.unwrap(charge.seq(1, 2944))
+        + option.unwrap(charge.seq(bytes[UdpTx], 2))
+        + option.unwrap(charge.seq(bytes[quic.Output], 2))
+        + option.unwrap(charge.seq(bytes[cascade.LinkEvent], 5))
     match open_funded(clock, node, limits, price - 1) {
         Error(Grant(c)) if c.requested == price && c.available == price - 1 => {},
         _ => fail("an underfunded hub opened"),
@@ -659,10 +917,13 @@ fn funded_link_hub() -> Result[(), ()] {
     if let Error(_) = open_funded(clock, node, limits, price) {
         fail("a hub refused its exact reservation")
     }
-    let refused = [("drain_events: Some(0)", "place.cascade.drain_events"), ("send_batch: Some(0)",
-        "place.cascade.send_batch"), ("send_batch: Some(1025)", "place.cascade.send_batch"), (
-        "congestion_step_ms: Some(0)", "place.cascade.congestion_step_ms"), (
-        "congestion_recover_ms: Some(0)", "place.cascade.congestion_recover_ms")]
+    let refused = [
+        ("drain_events: Some(0)", "place.cascade.drain_events"),
+        ("send_batch: Some(0)", "place.cascade.send_batch"),
+        ("send_batch: Some(1025)", "place.cascade.send_batch"),
+        ("congestion_step_ms: Some(0)", "place.cascade.congestion_step_ms"),
+        ("congestion_recover_ms: Some(0)", "place.cascade.congestion_recover_ms"),
+    ]
     for (field, key) in refused {
         let mut text: Bytes = list.new()
         list.append(mut text, b"cascade.LinkSettings(")
@@ -677,8 +938,12 @@ fn funded_link_hub() -> Result[(), ()] {
     Ok(())
 }
 
-fn open_funded(clock: Clock, node: cascade.NodeId, limits: cascade.LinkLimits, grant: u64) ->
-    Result[cascade.LinkHub, cascade.LinkError] {
+fn open_funded(
+    clock: Clock,
+    node: cascade.NodeId,
+    limits: cascade.LinkLimits,
+    grant: u64,
+) -> Result[cascade.LinkHub, cascade.LinkError] {
     let rand = provide.random(919)
     let (take key, take cert) = result.unwrap(signal.unit_certificate(rand, clock))
     cascade.link_hub(node, rand, limits, rebuild_id(take key, take cert), list.new(), 1, grant)

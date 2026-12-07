@@ -14,16 +14,19 @@ fn media_bits_frame_size_vectors() -> Result[(), ()] {
             fail("vp8.frame_size did not reject truncated prefix")
         }
     }
-    if let Error(InvalidDescriptor) = vp8.frame_size(
-        b"\xd1\x87\x00\x9d\x01\x2a\x80\x02\x68\x01") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp8.frame_size(b"\xd1\x87\x00\x9d\x01\x2a\x80\x02\x68\x01") {} else {
         fail("vp8.frame_size accepted inter-frame")
     }
-    if let Error(InvalidDescriptor) = vp8.frame_size(
-        b"\xd0\x87\x00\x9d\x01\x2b\x80\x02\x68\x01") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp8.frame_size(b"\xd0\x87\x00\x9d\x01\x2b\x80\x02\x68\x01") {} else {
         fail("vp8.frame_size accepted bad start code")
     }
-    if let Error(InvalidDescriptor) = vp8.frame_size(
-        b"\xd0\x87\x00\x9d\x01\x2a\x00\x00\x68\x01") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp8.frame_size(b"\xd0\x87\x00\x9d\x01\x2a\x00\x00\x68\x01") {} else {
         fail("vp8.frame_size accepted zero width")
     }
     // Hand-built VP9 profile 0 keyframe with width_minus_1 = 0xffff (65536) and height_minus_1 = 15 (16).
@@ -37,20 +40,24 @@ fn media_bits_frame_size_vectors() -> Result[(), ()] {
         }
     }
     // Bad sync code, non-keyframe, profile 3 reserved_zero=1, and RGB in profile 0 must return Error.
-    if let Error(InvalidDescriptor) = vp9.frame_size(
-        b"\x82\x49\x83\x43\x0f\xff\xf0\x00\xf0") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp9.frame_size(b"\x82\x49\x83\x43\x0f\xff\xf0\x00\xf0") {} else {
         fail("vp9.frame_size accepted bad sync code")
     }
-    if let Error(InvalidDescriptor) = vp9.frame_size(
-        b"\x86\x49\x83\x42\x0f\xff\xf0\x00\xf0") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp9.frame_size(b"\x86\x49\x83\x42\x0f\xff\xf0\x00\xf0") {} else {
         fail("vp9.frame_size accepted inter-frame")
     }
-    if let Error(InvalidDescriptor) = vp9.frame_size(
-        b"\xb8\x49\x83\x42\x00\x00\x00\x00\x00") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp9.frame_size(b"\xb8\x49\x83\x42\x00\x00\x00\x00\x00") {} else {
         fail("vp9.frame_size accepted profile 3 with reserved_zero=1")
     }
-    if let Error(InvalidDescriptor) = vp9.frame_size(
-        b"\x82\x49\x83\x42\xe0\x00\x00\x00\x00") {} else {
+    if let Error(
+        InvalidDescriptor,
+    ) = vp9.frame_size(b"\x82\x49\x83\x42\xe0\x00\x00\x00\x00") {} else {
         fail("vp9.frame_size accepted CS_RGB in profile 0")
     }
     Ok(())

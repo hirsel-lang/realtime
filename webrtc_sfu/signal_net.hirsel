@@ -32,12 +32,15 @@ fn address_rule(dir: NetDirection, addr: Addr, hi: u16) -> Rule {
 
 fn invalid_rule(dir: NetDirection, ip: Ip, bits: u8, lo: u16, hi: u16) -> String {
     let mut text = string.from("invalid SFU Net rule: ")
-    string.push(mut text, match dir {
-        Listen => "Listen ",
-        Connect => "Connect ",
-        UdpBind => "UdpBind ",
-        UdpSend => "UdpSend ",
-    })
+    string.push(
+        mut text,
+        match dir {
+            Listen => "Listen ",
+            Connect => "Connect ",
+            UdpBind => "UdpBind ",
+            UdpSend => "UdpSend ",
+        },
+    )
     std.net.push_ip(mut text, ip)
     string.push(mut text, "/")
     string.push_u64(mut text, int.widen(bits))
@@ -60,12 +63,16 @@ pub fn narrow(e: Endpoints, n: Net) -> Result[Net, String] {
     list.push(mut rules, address_rule(Connect, room_address(listen), listen.port))
     list.push(mut rules, address_rule(UdpBind, media.bind, media_hi))
     list.push(mut rules, address_rule(UdpBind, turn.bind, turn_hi))
-    list.push(mut rules,
-        address_rule(Listen, Addr(ip: turn_tcp_ip, port: turn.bind.port), turn.bind.port))
+    list.push(
+        mut rules,
+        address_rule(Listen, Addr(ip: turn_tcp_ip, port: turn.bind.port), turn.bind.port),
+    )
     list.push(mut rules, address_rule(UdpSend, Addr(ip: V4(0, 0, 0, 0), port: 1), 65535))
     if let V6(..) = turn.bind.ip {
-        list.push(mut rules,
-            address_rule(UdpSend, Addr(ip: V6(0, 0, 0, 0, 0, 0, 0, 0), port: 1), 65535))
+        list.push(
+            mut rules,
+            address_rule(UdpSend, Addr(ip: V6(0, 0, 0, 0, 0, 0, 0, 0), port: 1), 65535),
+        )
     }
     match net.narrow(n, rules) {
         Ok(restricted) => Ok(restricted),

@@ -118,8 +118,13 @@ fn idle_after(r: Relay, from_ns: u64) -> u64 noalloc {
 
 /// Once per accepted stream, before its first from_client. local is the address the client
 /// connected to and source the client's (behind H1, the PROXY v2 destination and source).
-pub fn connected(mut r: Relay, conn: u64, local: Addr, source: Addr, now: Now) -> Result[(),
-    TurnError] {
+pub fn connected(
+    mut r: Relay,
+    conn: u64,
+    local: Addr,
+    source: Addr,
+    now: Now,
+) -> Result[(), TurnError] {
     advance(mut r, now.mono_ns)?
     if let Some(_) = conn_index(r, conn) {
         return Error(Config)
@@ -143,8 +148,18 @@ pub fn connected(mut r: Relay, conn: u64, local: Addr, source: Addr, now: Now) -
     let seq = r.conn_seq
     r.conn_seq += 1
     let idx = list.len(r.conns)
-    list.push(mut r.conns, Conn(id: conn, seq: seq, local: local, client: source, family: family,
-        prefix: prefix, idle_ns: idle))
+    list.push(
+        mut r.conns,
+        Conn(
+            id: conn,
+            seq: seq,
+            local: local,
+            client: source,
+            family: family,
+            prefix: prefix,
+            idle_ns: idle,
+        ),
+    )
     let _ = map.try_reserve(mut r.conn_by_id, 1)
     map.insert(mut r.conn_by_id, conn, idx)
     r.due_ns = order.min(r.due_ns, idle)
@@ -226,8 +241,14 @@ fn sweep_streams(mut r: Relay, now_ns: u64) -> u64 {
         let mut i = end + 1
         while i < n {
             let mut j = i
-            while j > end && (r.conns[j].idle_ns < r.conns[j - 1].idle_ns || (r.conns[j].idle_ns ==
-                r.conns[j - 1].idle_ns && r.conns[j].seq < r.conns[j - 1].seq)) {
+            while j > end
+                && (
+                    r.conns[j].idle_ns < r.conns[j - 1].idle_ns
+                        || (
+                            r.conns[j].idle_ns == r.conns[j - 1].idle_ns
+                                && r.conns[j].seq < r.conns[j - 1].seq
+                        )
+                ) {
                 list.swap(mut r.conns, j - 1, j)
                 j -= 1
             }

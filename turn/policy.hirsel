@@ -10,8 +10,16 @@ fn low32(x: u64) -> Ip noalloc {
 /// An IPv4-mapped address (::ffff:0:0/96) as its IPv4 address; any other as written.
 fn unmapped(ip: Ip) -> Ip noalloc {
     match ip {
-        V6(0, 0, 0, 0, 0, 0xffff, hi, lo) => V4(int.truncate(hi >> 8), int.truncate(hi),
-            int.truncate(lo >> 8), int.truncate(lo)),
+        V6(
+            0,
+            0,
+            0,
+            0,
+            0,
+            0xffff,
+            hi,
+            lo,
+        ) => V4(int.truncate(hi >> 8), int.truncate(hi), int.truncate(lo >> 8), int.truncate(lo)),
         _ => ip,
     }
 }
@@ -90,8 +98,9 @@ fn peer_allowed(r: Relay, peer: Addr) -> bool noalloc {
     let plain = unmapped(peer.ip)
     for i in 0u64 .. list.len(r.c.policy.allow) {
         let a = r.c.policy.allow[i]
-        if peer.port >= a.ports_lo && peer.port <= a.ports_hi && (holds(a.prefix, peer.ip) || holds(
-            a.prefix, plain)) {
+        if peer.port >= a.ports_lo
+            && peer.port <= a.ports_hi
+            && (holds(a.prefix, peer.ip) || holds(a.prefix, plain)) {
             return true
         }
     }

@@ -30,8 +30,11 @@ pub opaque type Identity {
 
 /// The DER certificate chain is leaf first. The pinned leaf must hold the P-256 key.
 /// DTLS 1.2 uses that key for ServerKeyExchange or client CertificateVerify.
-pub fn identity(take key: Secret, take chain: List[Bytes], r: Random) -> Result[Identity,
-    DtlsError] {
+pub fn identity(
+    take key: Secret,
+    take chain: List[Bytes],
+    r: Random,
+) -> Result[Identity, DtlsError] {
     if list.len(chain) == 0 {
         return Error(Config)
     }
@@ -65,8 +68,11 @@ pub fn identity(take key: Secret, take chain: List[Bytes], r: Random) -> Result[
         return Error(Config)
     }
     let leaf_len = list.len(chain[0])
-    Ok(Identity(key: take key, certificate_message: certificate_body(chain, size),
-        leaf_len: leaf_len))
+    Ok(Identity(
+        key: take key,
+        certificate_message: certificate_body(chain, size),
+        leaf_len: leaf_len,
+    ))
 }
 
 pub fn share_identity(i: Identity) -> Identity {
@@ -106,8 +112,10 @@ fn certificate_digest(certificate: Bytes, hash: HashFunc) -> Bytes {
 }
 
 pub fn fingerprint(i: Identity, h: HashFunc) -> Fingerprint {
-    Fingerprint(hash: h, digest: certificate_digest(list.slice(i.certificate_message, 6, 6 +
-        i.leaf_len), h))
+    Fingerprint(
+        hash: h,
+        digest: certificate_digest(list.slice(i.certificate_message, 6, 6 + i.leaf_len), h),
+    )
 }
 
 /// Append the RFC 8122 representation. A digest of the wrong length writes zero bytes.
@@ -148,8 +156,12 @@ fn fingerprint_digit(byte: u8) -> Option[u8] {
 
 pub fn parse_fingerprint(text: Bytes) -> Result[Fingerprint, DtlsError] {
     let length = list.len(text)
-    if length < 8 || int.to_ascii_lower(text[0]) != b's' || int.to_ascii_lower(text[1]) != b'h' ||
-        int.to_ascii_lower(text[2]) != b'a' || text[3] != b'-' || text[7] != b' ' {
+    if length < 8
+        || int.to_ascii_lower(text[0]) != b's'
+        || int.to_ascii_lower(text[1]) != b'h'
+        || int.to_ascii_lower(text[2]) != b'a'
+        || text[3] != b'-'
+        || text[7] != b' ' {
         return Error(Fingerprint)
     }
     let hash = match (text[4], text[5], text[6]) {
@@ -191,8 +203,11 @@ pub fn negotiate_setup(offer: Setup, answer: Setup) -> Result[schedule.Side, Dtl
     }
 }
 
-fn matches_fingerprint_hash(certificate: Bytes, fingerprints: List[Fingerprint], hash: HashFunc) ->
-    bool {
+fn matches_fingerprint_hash(
+    certificate: Bytes,
+    fingerprints: List[Fingerprint],
+    hash: HashFunc,
+) -> bool {
     let size = fingerprint_digest_len(hash)
     let mut digest: Option[Bytes] = None
     for pin in fingerprints {
@@ -217,7 +232,7 @@ pub fn matches_peer_fingerprint(certificate: Bytes, fingerprints: List[Fingerpri
         P384(_) => (),
         _ => return false,
     }
-    matches_fingerprint_hash(certificate, fingerprints, Sha256) || matches_fingerprint_hash(
-        certificate, fingerprints, Sha384) || matches_fingerprint_hash(certificate, fingerprints,
-        Sha512)
+    matches_fingerprint_hash(certificate, fingerprints, Sha256)
+        || matches_fingerprint_hash(certificate, fingerprints, Sha384)
+        || matches_fingerprint_hash(certificate, fingerprints, Sha512)
 }

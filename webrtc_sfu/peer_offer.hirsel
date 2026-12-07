@@ -15,8 +15,10 @@ pub fn binding_source(p: PeerSession, track: u16) -> Option[BindingSource] {
     if let Some((offered, desc)) = p.offered {
         version = offered
         let section: u64 = int.widen(p.tracks[i].section)
-        if p.reoffer_due && (section >= list.len(desc.sections) || !listed(
-            desc.sections[section].ssrcs, primary)) {
+        if p.reoffer_due
+            && (
+                section >= list.len(desc.sections) || !listed(desc.sections[section].ssrcs, primary)
+            ) {
             version += 1
         }
     }
@@ -55,8 +57,8 @@ pub fn ssrc_stale(p: PeerSession, track: u16) -> bool {
             return stale_in(sent.sections[si].ssrcs, p.tracks[i].ssrc)
         }
     }
-    si < list.len(p.agreed.sections) && stale_in(p.agreed.sections[si].local.ssrcs,
-        p.tracks[i].ssrc)
+    si < list.len(p.agreed.sections)
+        && stale_in(p.agreed.sections[si].local.ssrcs, p.tracks[i].ssrc)
 }
 
 fn stale_in(announced: List[u32], ssrc: u32) -> bool {
@@ -278,8 +280,12 @@ pub fn extend(mut p: PeerSession, text: Bytes, publish: bool) -> Result[OfferAns
 }
 
 /// Serialize the answer and expose the new sections to signaling after checking the grant.
-pub fn offer_answer(reply: sdp.Description, agreed: sdp.Negotiated, first: u64, publish: bool) ->
-    Result[OfferAnswer, PeerError] {
+pub fn offer_answer(
+    reply: sdp.Description,
+    agreed: sdp.Negotiated,
+    first: u64,
+    publish: bool,
+) -> Result[OfferAnswer, PeerError] {
     let mut sends: List[(u8, sdp.Media, sdp.Id)] = list.new()
     let mut recvs: List[u8] = list.new()
     for i in first .. list.len(agreed.sections) {
@@ -291,8 +297,10 @@ pub fn offer_answer(reply: sdp.Description, agreed: sdp.Negotiated, first: u64, 
             list.push(mut recvs, section.index)
         }
         if section.send {
-            list.push(mut sends,
-                (section.index, section.media, sdp.Id(name: section.mid, len: section.mid_len)))
+            list.push(
+                mut sends,
+                (section.index, section.media, sdp.Id(name: section.mid, len: section.mid_len)),
+            )
         }
     }
     let mut answer: Bytes = list.new()

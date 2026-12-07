@@ -90,8 +90,9 @@ pub fn send_log_heap(slots: u32) -> u64 noalloc {
 
 pub fn assign(mut s: SendLog, sent_ns: u64, size: u32) -> u16 {
     let index = s.next
-    s.ring[index % list.len(s.ring)] = Sent(tag: index + 1, sent_ns: sent_ns, size: size,
-        state: Unreported)
+    s.ring[
+        index % list.len(s.ring)
+    ] = Sent(tag: index + 1, sent_ns: sent_ns, size: size, state: Unreported)
     s.next += 1
     int.truncate(index)
 }
@@ -132,11 +133,14 @@ fn chunk(pkt: Bytes, mut at: u64, end: u64, left: u64) -> Result[Chunk, Error] n
         }
         let run: u64 = int.widen(word & 0x1fff)
         at += 2
-        return Ok(Run(s, if run < left {
-            run
-        } else {
-            left
-        }))
+        return Ok(Run(
+            s,
+            if run < left {
+                run
+            } else {
+                left
+            },
+        ))
     }
     let bits = if (word & 0x4000) != 0 {
         2u8
@@ -246,8 +250,13 @@ fn mark(mut s: SendLog, i: u64, arrived: Option[i64], mut out: List[Acked]) {
     list.push(mut out, Acked(index: i, sent_ns: r.sent_ns, size: r.size, arrived_us: arrived))
 }
 
-pub fn on_feedback(mut s: SendLog, mut out: List[Acked], pkt: Bytes, p: rtcp.Packet, max: u32) ->
-    Result[(), Error] {
+pub fn on_feedback(
+    mut s: SendLog,
+    mut out: List[Acked],
+    pkt: Bytes,
+    p: rtcp.Packet,
+    max: u32,
+) -> Result[(), Error] {
     let (from, count, deltas) = layout(pkt, p)?
     if count > int.widen(max) {
         return Error(Max)
@@ -444,11 +453,12 @@ fn choose(r: RecvLog, at: u64, limit: u64, prev: i64) -> Option[Plan] noalloc {
         }
         let sym: u16 = int.widen(s)
         let k: u16 = int.narrow(j)
-        word = word | if bits == 1 {
-            sym << (13 - k)
-        } else {
-            sym << (12 - 2 * k)
-        }
+        word = word
+            | if bits == 1 {
+                sym << (13 - k)
+            } else {
+                sym << (12 - 2 * k)
+            }
         q = next
         j += 1
     }
@@ -468,8 +478,13 @@ fn floor256(q: i64) -> i64 noalloc {
     }
 }
 
-pub fn write(mut r: RecvLog, mut out: Bytes, sender: u32, media: u32, max: u64) -> Result[(),
-    WriteError] noalloc {
+pub fn write(
+    mut r: RecvLog,
+    mut out: Bytes,
+    sender: u32,
+    media: u32,
+    max: u64,
+) -> Result[(), WriteError] noalloc {
     if !r.seen || r.next > r.highest {
         return Ok(())
     }
@@ -578,11 +593,13 @@ pub fn write(mut r: RecvLog, mut out: Bytes, sender: u32, media: u32, max: u64) 
                 to += 1
             } else {
                 // A large delta as a two's-complement 16-bit value.
-                let bits: u16 = int.narrow(if d < 0 {
-                    d + 65536
-                } else {
-                    d
-                })
+                let bits: u16 = int.narrow(
+                    if d < 0 {
+                        d + 65536
+                    } else {
+                        d
+                    },
+                )
                 list.set_word_be(mut out, to, bits)
                 to += 2
             }

@@ -3,26 +3,28 @@ pkg_v1.Package(
     version: "1.0.1",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
-    sources: [
-        ("depack.hirsel", "depack"),
-        ("jitter.hirsel", "jitter"),
-        ("sync.hirsel", "sync"),
-    ],
+    sources: [("depack.hirsel", "depack"), ("jitter.hirsel", "jitter"), ("sync.hirsel", "sync")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("bitpack", Published(
-            package: "hirsel.ai/bitpack",
-            major: 1,
-            root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/bitpack",
-                rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d",
-                reference: None,
-                dir: None,
+        (
+            "bitpack",
+            Published(
+                package: "hirsel.ai/bitpack",
+                major: 1,
+                root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/bitpack",
+                    rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [],
             ),
-            authority: [],
-        )),
-        ("media_bits", Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: [])),
+        ),
+        (
+            "media_bits",
+            Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: []),
+        ),
         ("rtp", Path(package: "hirsel.ai/rtp", major: 1, path: "../rtp", authority: [])),
     ],
     tests: Some(Tests(

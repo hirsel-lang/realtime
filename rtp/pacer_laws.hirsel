@@ -14,8 +14,9 @@ fn expect_next(mut p: pacer.Pacer[u64], now: u64, expected: pacer.Next[u64]) {
 }
 
 fn three_video(slots: u32) -> pacer.Pacer[u64] {
-    let mut p: pacer.Pacer[u64] = result.unwrap(
-        pacer.pacer(slots, 2.5, 100000000, 20, profile.DEFAULT))
+    let mut p: pacer.Pacer[
+        u64,
+    ] = result.unwrap(pacer.pacer(slots, 2.5, 100000000, 20, profile.DEFAULT))
     pacer.set_rate(mut p, 400000, 0)
     let mut i = 1u64
     while i <= 3 {
@@ -80,8 +81,9 @@ fn pacer_spacing() -> Result[(), ()] {
     expect_next(mut q, 12 * ms, Wait(22 * ms))
     expect_next(mut q, 22 * ms, Send(3))
     expect_next(mut q, 22 * ms, Idle)
-    let mut full: pacer.Pacer[u64] = result.unwrap(
-        pacer.pacer(2, 2.5, 100000000, 20, profile.DEFAULT))
+    let mut full: pacer.Pacer[
+        u64,
+    ] = result.unwrap(pacer.pacer(2, 2.5, 100000000, 20, profile.DEFAULT))
     pacer.set_rate(mut full, 400000, 0)
     result.unwrap(pacer.push(mut full, 7, Video, 1250, 0, 1u64))
     result.unwrap(pacer.push(mut full, 9, Audio, 250, 0, 2))
@@ -171,9 +173,20 @@ fn reclaimed_audio_sends_at_arrival() -> Result[(), ()] {
 }
 
 fn rtp_profile(input: Bytes) -> Result[profile.Profile, profile.Error] {
-    profile.read(input, std.data.Limits(input_bytes: 1024, depth: 8, nodes: 64, collection: 16,
-        decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0))
+    profile.read(
+        input,
+        std.data.Limits(
+            input_bytes: 1024,
+            depth: 8,
+            nodes: 64,
+            collection: 16,
+            decoded_bytes: 2048,
+            comparison_bytes: 2048,
+            diagnostics: 1,
+            validation_steps: 0,
+            validation_bytes: 0,
+        ),
+    )
 }
 
 /// bug: A profile can admit an inverted RED threshold or zero time, or accepted values can be ignored by the packet policies.
@@ -181,14 +194,20 @@ fn rtp_profile(input: Bytes) -> Result[profile.Profile, profile.Error] {
 @test
 fn rtp_operator_profile() -> Result[(), ()] {
     let rejected = [
-        (b"profile.Settings(pacer: Some(Pacing(max_debt_ns: Some(0))))",
-            "place.rtp.pacer.max_debt_ns"),
+        (
+            b"profile.Settings(pacer: Some(Pacing(max_debt_ns: Some(0))))",
+            "place.rtp.pacer.max_debt_ns",
+        ),
         (b"profile.Settings(red: Some(Red(rise_1: Some(13))))", "place.rtp.red.rise_1"),
         (b"profile.Settings(red: Some(Red(rise_2: Some(3))))", "place.rtp.red.rise_1"),
-        (b"profile.Settings(red: Some(Red(hold_1: Some(4), hold_2: Some(5))))",
-            "place.rtp.red.hold_1"),
-        (b"profile.Settings(red: Some(Red(hold_1: Some(3), hold_2: Some(2))))",
-            "place.rtp.red.hold_1"),
+        (
+            b"profile.Settings(red: Some(Red(hold_1: Some(4), hold_2: Some(5))))",
+            "place.rtp.red.hold_1",
+        ),
+        (
+            b"profile.Settings(red: Some(Red(hold_1: Some(3), hold_2: Some(2))))",
+            "place.rtp.red.hold_1",
+        ),
         (b"profile.Settings(red: Some(Red(hold_2: Some(14))))", "place.rtp.red.hold_2"),
         (b"profile.Settings(red: Some(Red(dwell_ns: Some(0))))", "place.rtp.red.dwell_ns"),
         (b"profile.Settings(fec: Some(Fec(slow_rtt_ns: Some(0))))", "place.rtp.fec.slow_rtt_ns"),
@@ -199,15 +218,19 @@ fn rtp_operator_profile() -> Result[(), ()] {
             _ => fail("an invalid RTP profile did not identify the failed bound"),
         }
     }
-    let selected = result.unwrap(rtp_profile(
-        b"profile.Settings(pacer: Some(Pacing(max_debt_ns: Some(1000000))), red: Some(Red(rise_1: Some(5), dwell_ns: Some(100))), fec: Some(Fec(slow_rtt_ns: Some(50000000))))"))
-    let short = result.unwrap(bound bytes 0 {
-        let p: Result[pacer.Pacer[u64], Capacity] = pacer.pacer(2, 2.5, 0, 20, selected)
-        match take p {
-            Error(_) => true,
-            _ => false,
-        }
-    })
+    let selected = result
+        .unwrap(rtp_profile(
+        b"profile.Settings(pacer: Some(Pacing(max_debt_ns: Some(1000000))), red: Some(Red(rise_1: Some(5), dwell_ns: Some(100))), fec: Some(Fec(slow_rtt_ns: Some(50000000))))",
+    ))
+    let short = result.unwrap(
+        bound bytes 0 {
+            let p: Result[pacer.Pacer[u64], Capacity] = pacer.pacer(2, 2.5, 0, 20, selected)
+            match take p {
+                Error(_) => true,
+                _ => false,
+            }
+        },
+    )
     if !short {
         fail("a pacer opened without funding its queue")
     }

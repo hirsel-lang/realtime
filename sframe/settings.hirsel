@@ -28,8 +28,14 @@ pub type Settings {
 }
 
 pub fn limits() -> Limits {
-    resolve_limits(Settings(frame_bytes: None, window: None, keys: None, ranges: None, jump: None,
-        kept_steps: None))
+    resolve_limits(Settings(
+        frame_bytes: None,
+        window: None,
+        keys: None,
+        ranges: None,
+        jump: None,
+        kept_steps: None,
+    ))
 }
 
 fn configured[T: plain](setting: Option[T], default_value: T) -> T {
@@ -40,10 +46,14 @@ fn configured[T: plain](setting: Option[T], default_value: T) -> T {
 }
 
 fn resolve_limits(settings: Settings) -> Limits {
-    Limits(frame_bytes: configured(settings.frame_bytes, 4194304),
-        window: configured(settings.window, 128), keys: configured(settings.keys, 16),
-        ranges: configured(settings.ranges, 256), jump: configured(settings.jump, 0),
-        kept_steps: configured(settings.kept_steps, 0))
+    Limits(
+        frame_bytes: configured(settings.frame_bytes, 4194304),
+        window: configured(settings.window, 128),
+        keys: configured(settings.keys, 16),
+        ranges: configured(settings.ranges, 256),
+        jump: configured(settings.jump, 0),
+        kept_steps: configured(settings.kept_steps, 0),
+    )
 }
 
 pub fn read_limits(input: Bytes, envelope: std.data.Limits) -> Result[Limits, std.data.Report] {

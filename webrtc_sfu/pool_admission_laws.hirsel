@@ -56,33 +56,51 @@ fn has_refusal(t: PoolSig, room: peer.RoomId, p: u32, expected: u32) -> bool {
 }
 
 fn role_embed() -> signal.Embed[signal.Signal] {
-    signal.Embed(wrap: fn(take s: signal.Signal) -> signal.Signal {
-        take s
-    }, unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
-        Some(take s)
-    }, admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
-        if j.caller.subject == b"publisher" {
-            return signal.PeerRights(publish: true)
-        }
-        if j.caller.subject == b"capped" {
-            for m in j.roster {
-                if m.rights.publish {
-                    return signal.PeerRights(publish: false)
-                }
+    signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
+            if j.caller.subject == b"publisher" {
+                return signal.PeerRights(publish: true)
             }
-            return signal.PeerRights(publish: true)
-        }
-        signal.PeerRights(publish: false)
-    })
+            if j.caller.subject == b"capped" {
+                for m in j.roster {
+                    if m.rights.publish {
+                        return signal.PeerRights(publish: false)
+                    }
+                }
+                return signal.PeerRights(publish: true)
+            }
+            signal.PeerRights(publish: false)
+        },
+    )
 }
 
 fn viewer_publish_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 39100)
-    let mut t = PoolSig(h: take fixture, p: signal.rooms(4, law_ledger(2, 4)), stalled: None,
-        answered: list.new(), pubs: list.new(), offers: list.new(), refused: list.new(),
-        fenced: list.new(), refused_out: 0)
-    let room = option.unwrap(signal.open_room(mut t.p, mut t.h.w.u0, signal.room_name(b"stage"),
-        revoke_limits(), role_embed()))
+    let mut t = PoolSig(
+        h: take fixture,
+        p: signal.rooms(4, law_ledger(2, 4)),
+        stalled: None,
+        answered: list.new(),
+        pubs: list.new(),
+        offers: list.new(),
+        refused: list.new(),
+        fenced: list.new(),
+        refused_out: 0,
+    )
+    let room = option
+        .unwrap(signal.open_room(
+        mut t.p,
+        mut t.h.w.u0,
+        signal.room_name(b"stage"),
+        revoke_limits(),
+        role_embed(),
+    ))
     signal.you_in(mut t.p, room, Some(YOU))
     // Peer 1 joins as a publisher; peer 2 joins as a read-only viewer.
     signal.enter(mut t.p, room, Part(inc_of(1), 2, Complete(None), true))
@@ -112,8 +130,10 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     if !has_refusal(t, room, 2, signal.REFUSED_PUBLISH_DENIED) {
         fail("viewer's publishing offer did not receive typed REFUSED_PUBLISH_DENIED")
     }
-    if answered_in(t, room, 2) || list.len(t.pubs) != 1 || both_free(t) != free_before ||
-        total_live(t) != live_before {
+    if answered_in(t, room, 2)
+        || list.len(t.pubs) != 1
+        || both_free(t) != free_before
+        || total_live(t) != live_before {
         fail("refused viewer publish was answered, published, or reserved ledger bytes")
     }
     // Peer 3 ("capped") joins after peer 1: Embed.admit inspects PeerJoin.roster, sees
@@ -164,8 +184,8 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     signal.enter(mut t.p, room, Joined(2, law_caller(b"viewer")))
     signal.enter(mut t.p, room, PartEnd)
     pool_idle(mut t)
-    if signal.room_rights(t.p, room, 1) != Some(signal.PeerRights(publish: true)) ||
-        signal.room_rights(t.p, room, 2) != Some(signal.PeerRights(publish: false)) {
+    if signal.room_rights(t.p, room, 1) != Some(signal.PeerRights(publish: true))
+        || signal.room_rights(t.p, room, 2) != Some(signal.PeerRights(publish: false)) {
         fail("signaling recovery did not preserve surviving seats' publish capabilities")
     }
     let PoolSig(h: take h, ..) = take t
@@ -207,8 +227,12 @@ fn count_occupied(reports: List[signal.PoolReport], from: u64, room: peer.RoomId
     n
 }
 
-fn count_empty(reports: List[signal.PoolReport], from: u64, room: peer.RoomId, min_idle_ns: u64) ->
-    u64 {
+fn count_empty(
+    reports: List[signal.PoolReport],
+    from: u64,
+    room: peer.RoomId,
+    min_idle_ns: u64,
+) -> u64 {
     let mut n = 0u64
     for i in from .. list.len(reports) {
         if let Empty(name: _, room: id, idle_ns: idle) = reports[i] {
@@ -224,10 +248,17 @@ fn count_empty(reports: List[signal.PoolReport], from: u64, room: peer.RoomId, m
 }
 
 fn empty_reclaim_run(net: Net, clock: Clock) waits {
-    let session = peer.PeerLimits(sections: 8, down_tracks: 4, rtx_bytes: 1048576,
-        pacer_packets: 64, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION)
+    let session = peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 1048576,
+        pacer_packets: 64,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let limits = revoke_limits()
     let cost = signal.room_cost(limits, session, law_client())
     let on0 = cost.replicated + cost.control + cost.bridge + cost.cascade
@@ -237,13 +268,20 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
     list.push(mut free, on0 + spare)
     list.push(mut free, on1 + spare)
     let fixture = hall(net, clock, 39200)
-    let mut t = PoolSig(h: take fixture,
-        p: signal.rooms(4, signal.ledger(take free, 4, session, law_client())), stalled: None,
-        answered: list.new(), pubs: list.new(), offers: list.new(), refused: list.new(),
-        fenced: list.new(), refused_out: 0)
+    let mut t = PoolSig(
+        h: take fixture,
+        p: signal.rooms(4, signal.ledger(take free, 4, session, law_client())),
+        stalled: None,
+        answered: list.new(),
+        pubs: list.new(),
+        offers: list.new(),
+        refused: list.new(),
+        fenced: list.new(),
+        refused_out: 0,
+    )
     let idle_ns = 300 * MS
-    let configured = result.unwrap(
-        pool_timing(b"signal.TimingSettings(empty_idle: Some(300000000))"))
+    let configured = result
+        .unwrap(pool_timing(b"signal.TimingSettings(empty_idle: Some(300000000))"))
     signal.empty_idle(mut t.p, configured.empty_idle_ns)
     let base = both_free(t)
     let name = signal.room_name(b"idle-room")
@@ -306,8 +344,9 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
         pool_tick(mut t)
         drain_reports(mut t, mut reports)
     }
-    if signal.room_peers(t.p, a) != Some(1) || count_empty(reports, mark3, a, idle_ns) != 0 ||
-        count_occupied(reports, mark3, a) != 0 {
+    if signal.room_peers(t.p, a) != Some(1)
+        || count_empty(reports, mark3, a, idle_ns) != 0
+        || count_occupied(reports, mark3, a) != 0 {
         fail("re-occupying within the grace period did not cancel Empty cleanly")
     }
     // Peer 3 leaves: after 250 ms (< 300 ms) still no Empty; after 350 ms exactly one Empty.
@@ -403,9 +442,20 @@ fn pool_empty_room_reclaimed(tasks: Tasks) -> Result[(), router.RouterError] wai
 }
 
 fn pool_timing(input: Bytes) -> Result[signal.ServiceTiming, signal.TimingReadError] {
-    signal.read_timing(input, std.data.Limits(input_bytes: 1024, depth: 8, nodes: 32,
-        collection: 16, decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1,
-        validation_steps: 0, validation_bytes: 0))
+    signal.read_timing(
+        input,
+        std.data.Limits(
+            input_bytes: 1024,
+            depth: 8,
+            nodes: 32,
+            collection: 16,
+            decoded_bytes: 2048,
+            comparison_bytes: 2048,
+            diagnostics: 1,
+            validation_steps: 0,
+            validation_bytes: 0,
+        ),
+    )
 }
 
 /// bug: Invalid intervals can stall recovery after a lost unit doorbell or delay rejoin past its configured backoff.
@@ -422,22 +472,46 @@ fn pool_timing_refusals() -> Result[(), ()] {
         (b"signal.TimingSettings(rejoin_min: Some(0))", "place.sfu.rejoin_min", false),
         (b"signal.TimingSettings(rejoin_max: Some(0))", "place.sfu.rejoin_max", false),
         (b"signal.TimingSettings(rejoin_min: Some(8000000001))", "place.sfu.rejoin_min", true),
-        (b"signal.TimingSettings(speaker_active_level: Some(80))", "place.sfu.speaker_active_level",
-            false),
-        (b"signal.TimingSettings(speaker_audible_level: Some(79))",
-            "place.sfu.speaker_audible_level", false),
-        (b"signal.TimingSettings(speaker_audible_level: Some(128))",
-            "place.sfu.speaker_audible_level", false),
-        (b"signal.TimingSettings(speaker_window_ms: Some(0))", "place.sfu.speaker_window_ms",
-            false),
-        (b"signal.TimingSettings(speaker_active_ms: Some(0))", "place.sfu.speaker_active_ms",
-            false),
-        (b"signal.TimingSettings(speaker_active_ms: Some(401))", "place.sfu.speaker_active_ms",
-            true),
-        (b"signal.TimingSettings(speaker_silent_ns: Some(0))", "place.sfu.speaker_silent_ns",
-            false),
-        (b"signal.TimingSettings(stream_stop_windows: Some(0))", "place.sfu.stream_stop_windows",
-            false),
+        (
+            b"signal.TimingSettings(speaker_active_level: Some(80))",
+            "place.sfu.speaker_active_level",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(speaker_audible_level: Some(79))",
+            "place.sfu.speaker_audible_level",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(speaker_audible_level: Some(128))",
+            "place.sfu.speaker_audible_level",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(speaker_window_ms: Some(0))",
+            "place.sfu.speaker_window_ms",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(speaker_active_ms: Some(0))",
+            "place.sfu.speaker_active_ms",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(speaker_active_ms: Some(401))",
+            "place.sfu.speaker_active_ms",
+            true,
+        ),
+        (
+            b"signal.TimingSettings(speaker_silent_ns: Some(0))",
+            "place.sfu.speaker_silent_ns",
+            false,
+        ),
+        (
+            b"signal.TimingSettings(stream_stop_windows: Some(0))",
+            "place.sfu.stream_stop_windows",
+            false,
+        ),
         (b"signal.TimingSettings(keyframe_min_ns: Some(0))", "place.sfu.keyframe_min_ns", false),
     ]
     for (input, expected, relation) in cases {

@@ -1,14 +1,21 @@
 /// Read available bytes from `stream` onto `buf`, growing on demand up to `max_cap`.
 /// Returns `(fin, reset_code)`.
-fn tx_read_more[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, mut buf: Bytes,
-    max_cap: u64) -> (bool, Option[u64]) {
+fn tx_read_more[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    mut buf: Bytes,
+    max_cap: u64,
+) -> (bool, Option[u64]) {
     loop {
         if list.len(buf) >= list.capacity(buf) {
             if list.len(buf) >= max_cap {
                 return (false, None)
             }
-            let target = order.min(max_cap,
-                order.max(int.saturating_mul(list.capacity(buf), 2), 1024))
+            let target = order.min(
+                max_cap,
+                order.max(int.saturating_mul(list.capacity(buf), 2), 1024),
+            )
             if target <= list.capacity(buf) {
                 return (false, None)
             }
@@ -90,8 +97,15 @@ fn abort_buffered[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, reli
     mark_tx_subgroup_dead(mut s, stream)
 }
 
-fn hold_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take data: Option[
-    OutData], fin: bool, deadline: Option[u64], reliable: u64) -> bool {
+fn hold_outgoing[D](
+    mut s: Session,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    take data: Option[OutData],
+    fin: bool,
+    deadline: Option[u64],
+    reliable: u64,
+) -> bool {
     let idx = out_index(s, stream)
     let payload_charge = match data {
         Some(Raw(b)) => rounded_bytes(list.capacity(b)) + CHUNK_RECORD,
@@ -111,14 +125,25 @@ fn hold_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take 
     let i = match idx {
         Some(n) => n,
         None => {
-            list.push(mut s.outgoing, Outgoing(stream: stream, chunks: list.new(), offset: 0,
-                fin: false, reliable: 0, charge: 0))
+            list.push(
+                mut s.outgoing,
+                Outgoing(
+                    stream: stream,
+                    chunks: list.new(),
+                    offset: 0,
+                    fin: false,
+                    reliable: 0,
+                    charge: 0,
+                ),
+            )
             list.len(s.outgoing) - 1
         },
     }
     if let Some(take chunk) = take data {
-        list.push(mut s.outgoing[i].chunks,
-            OutChunk(data: take chunk, deadline: deadline, charge: payload_charge))
+        list.push(
+            mut s.outgoing[i].chunks,
+            OutChunk(data: take chunk, deadline: deadline, charge: payload_charge),
+        )
     }
     if deadline != None {
         s.outgoing[i].reliable = reliable
@@ -129,13 +154,25 @@ fn hold_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take 
     true
 }
 
-fn enqueue_raw[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take data: Bytes,
-    fin: bool) {
+fn enqueue_raw[D](
+    mut s: Session,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    take data: Bytes,
+    fin: bool,
+) {
     let _ = enqueue_raw_timed(mut s, mut io, stream, take data, fin, None, 0)
 }
 
-fn enqueue_raw_timed[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, take data: Bytes,
-    fin: bool, obj_deadline: Option[u64], reliable: u64) -> bool {
+fn enqueue_raw_timed[D](
+    mut s: Session,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    take data: Bytes,
+    fin: bool,
+    obj_deadline: Option[u64],
+    reliable: u64,
+) -> bool {
     if out_index(s, stream) != None {
         let chunk: Option[OutData] = if list.len(data) == 0 {
             None
@@ -164,8 +201,15 @@ fn enqueue_raw_timed[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, t
 }
 
 /// True if the transport or MoQ's retry queue accepted the payload.
-fn enqueue_shared_timed[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool, obj_deadline: Option[u64], reliable: u64) -> bool {
+fn enqueue_shared_timed[D](
+    mut s: Session,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    take data: quic.PayloadSlice,
+    fin: bool,
+    obj_deadline: Option[u64],
+    reliable: u64,
+) -> bool {
     if out_index(s, stream) != None {
         let chunk: Option[OutData] = if quic.payload_len(data) == 0 {
             None
@@ -182,8 +226,15 @@ fn enqueue_shared_timed[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream
         Ok(n) if n == len => true,
         Ok(n) => {
             let suffix = option.unwrap(quic.payload_trim_front(take data, n))
-            hold_outgoing(mut s, mut io, stream, Some(SharedChunk(take suffix)), fin, obj_deadline,
-                reliable)
+            hold_outgoing(
+                mut s,
+                mut io,
+                stream,
+                Some(SharedChunk(take suffix)),
+                fin,
+                obj_deadline,
+                reliable,
+            )
         },
         Error(_) => false,
     }
@@ -222,8 +273,8 @@ fn flush_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> b
             },
             SharedChunk(p) => {
                 let left = quic.payload_len(p) - off
-                let suffix = option.unwrap(
-                    quic.payload_trim_range(quic.payload_share(p), off, left))
+                let suffix = option
+                    .unwrap(quic.payload_trim_range(quic.payload_share(p), off, left))
                 match tx_write_slice(s.link, mut io, stream, take suffix, fin) {
                     Ok(n) => Ok((n == left, off + n)),
                     Error(_) => Error(()),

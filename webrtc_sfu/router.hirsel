@@ -269,14 +269,30 @@ pub type Change: cross =
     | Open(room: peer.RoomId, limits: RoomLimits)
     | Close(room: peer.RoomId)
     | Admit(who: peer.Participant, home: u16)
-    | Publish(room: peer.RoomId, who: peer.Gen, section: u8, id: PublicationId, shape: Option[
-        Shape])
-    | PublishRemote(room: peer.RoomId, who: peer.Gen, section: u8, id: PublicationId, shape: Shape,
-        via: u16)
+    | Publish(
+        room: peer.RoomId,
+        who: peer.Gen,
+        section: u8,
+        id: PublicationId,
+        shape: Option[Shape],
+    )
+    | PublishRemote(
+        room: peer.RoomId,
+        who: peer.Gen,
+        section: u8,
+        id: PublicationId,
+        shape: Shape,
+        via: u16,
+    )
     | Subscribe(room: peer.RoomId, who: peer.Gen, p: PublicationId, section: u8, target: Target)
     | Retarget(room: peer.RoomId, who: peer.Gen, p: PublicationId, target: Target)
-    | Rebind(room: peer.RoomId, who: peer.Gen, from: PublicationId, to: PublicationId,
-        target: Target)
+    | Rebind(
+        room: peer.RoomId,
+        who: peer.Gen,
+        from: PublicationId,
+        to: PublicationId,
+        target: Target,
+    )
     | Unsubscribe(room: peer.RoomId, who: peer.Gen, p: PublicationId)
     | Leave(room: peer.RoomId, who: peer.Gen)
     | Revoke(room: peer.RoomId, id: u64, epoch: u64)
@@ -302,8 +318,14 @@ pub type Control: cross =
     | Fault(room: peer.RoomId, unit: u16, error: RouterError)
     | BridgeOrder(room: peer.RoomId, serial: u64, frame_bytes: Option[u64])
     | BridgeAck(room: peer.RoomId, serial: u64, unit: u16, answer: Result[(), RouterError])
-    | CascadeOrder(room: peer.RoomId, serial: u64, attach: bool, name: Inline[u8, 32], home: bool,
-        term: u64)
+    | CascadeOrder(
+        room: peer.RoomId,
+        serial: u64,
+        attach: bool,
+        name: Inline[u8, 32],
+        home: bool,
+        term: u64,
+    )
     | CascadeAck(room: peer.RoomId, serial: u64, unit: u16, answer: Result[(), RouterError])
     | CascadePropose(change: Change)
 
@@ -331,21 +353,50 @@ pub type Control: cross =
 /// - `Offer`: the re-offer after a collision, its SDP in `packet`.
 /// - `Shut`: the home could not construct a required offer.
 pub type Carry: cross =
-    Media(room: peer.RoomId, publication: PublicationId, src: peer.Gen, m: peer.MediaIn,
-        handle: u64, fresh: bool, speaking: bool, rate: u64, dropped: u8)
-    | RemoteMedia(room: peer.RoomId, publication: PublicationId, src: peer.Gen, encoding: u8,
-        slice: quic.PayloadSlice)
+    Media(
+        room: peer.RoomId,
+        publication: PublicationId,
+        src: peer.Gen,
+        m: peer.MediaIn,
+        handle: u64,
+        fresh: bool,
+        speaking: bool,
+        rate: u64,
+        dropped: u8,
+    )
+    | RemoteMedia(
+        room: peer.RoomId,
+        publication: PublicationId,
+        src: peer.Gen,
+        encoding: u8,
+        slice: quic.PayloadSlice,
+    )
     | Wanted(room: peer.RoomId, publication: PublicationId, src: peer.Gen, unit: u16, mask: u8)
     | Demand(room: peer.RoomId, publication: PublicationId, src: peer.Gen, unit: u16, mask: u8)
     | Layers(room: peer.RoomId, publication: PublicationId, src: peer.Gen, mask: u8)
     | Score(room: peer.RoomId, publication: PublicationId, src: peer.Gen, score: i64, murmur: i64)
-    | Ask(room: peer.RoomId, publication: PublicationId, src: peer.Gen, dst: peer.Gen,
-        ask: peer.RepairAsk)
-    | Reply(room: peer.RoomId, publication: PublicationId, src: peer.Gen, dst: peer.Gen,
-        ask: peer.RepairAsk)
+    | Ask(
+        room: peer.RoomId,
+        publication: PublicationId,
+        src: peer.Gen,
+        dst: peer.Gen,
+        ask: peer.RepairAsk,
+    )
+    | Reply(
+        room: peer.RoomId,
+        publication: PublicationId,
+        src: peer.Gen,
+        dst: peer.Gen,
+        ask: peer.RepairAsk,
+    )
     | Key(room: peer.RoomId, publication: PublicationId, encoding: u8, why: rtp.loss.Why)
-    | Sender(room: peer.RoomId, publication: PublicationId, owner: peer.Gen, source: u32,
-        info: rtp.rtcp.SenderInfo)
+    | Sender(
+        room: peer.RoomId,
+        publication: PublicationId,
+        owner: peer.Gen,
+        source: u32,
+        info: rtp.rtcp.SenderInfo,
+    )
     | Offer(room: peer.RoomId, src: peer.Gen, version: u64)
     | Shut(room: peer.RoomId, src: peer.Gen)
 
@@ -433,16 +484,48 @@ pub fn router(r: Random, clock: Clock) -> Router {
 
 /// The router of media unit `unit` (RTC-5, at most 64 units).
 pub fn on_unit(r: Random, clock: Clock, unit: u16) -> Router {
-    Router(random: r, clock: clock, unit: unit, score_cascade: None, rooms: list.new(),
-        roster: list.new(), members: list.new(), publications: list.new(), downs: list.new(),
-        addresses: map.new(), next_address_order: 0, room_index: map.new(), seat_index: map.new(),
-        member_index: map.new(), publication_index: map.new(), source_index: map.new(),
-        down_index: map.new(), route_work: 0, next_publication: 1, next_handle: int.widen(unit),
-        counts: Counts(unrequested: 0, ring_misses: 0, unparsed: 0, unmapped: 0, refused: 0,
-        unknown: 0, stale: 0, over_open: 0), posts: list.new(), parked: list.new(),
-        empty: shared.new(list.new()), notices: list.new(), moved: false, rates: None,
-        opens: full(), pool: None, speaker: DEFAULT_SPEAKER,
-        keyframe_min_ns: DEFAULT_KEYFRAME_MIN_NS)
+    Router(
+        random: r,
+        clock: clock,
+        unit: unit,
+        score_cascade: None,
+        rooms: list.new(),
+        roster: list.new(),
+        members: list.new(),
+        publications: list.new(),
+        downs: list.new(),
+        addresses: map.new(),
+        next_address_order: 0,
+        room_index: map.new(),
+        seat_index: map.new(),
+        member_index: map.new(),
+        publication_index: map.new(),
+        source_index: map.new(),
+        down_index: map.new(),
+        route_work: 0,
+        next_publication: 1,
+        next_handle: int.widen(unit),
+        counts: Counts(
+            unrequested: 0,
+            ring_misses: 0,
+            unparsed: 0,
+            unmapped: 0,
+            refused: 0,
+            unknown: 0,
+            stale: 0,
+            over_open: 0,
+        ),
+        posts: list.new(),
+        parked: list.new(),
+        empty: shared.new(list.new()),
+        notices: list.new(),
+        moved: false,
+        rates: None,
+        opens: full(),
+        pool: None,
+        speaker: DEFAULT_SPEAKER,
+        keyframe_min_ns: DEFAULT_KEYFRAME_MIN_NS,
+    )
 }
 
 /// Route RTC-6 score changes to the configured cascade door.
@@ -502,8 +585,18 @@ pub fn park(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterE
         }
     }
     list.try_reserve(mut r.parked, 1) ?=> |c| Capacity(c)
-    list.push(mut r.parked, Member(who: who, session: take session, estimate: 0, want: 0,
-        bucket: full(), binding: None, tracks: None))
+    list.push(
+        mut r.parked,
+        Member(
+            who: who,
+            session: take session,
+            estimate: 0,
+            want: 0,
+            bucket: full(),
+            binding: None,
+            tracks: None,
+        ),
+    )
     Ok(())
 }
 
@@ -519,16 +612,31 @@ fn unpark(mut r: Router, who: peer.Participant) {
 }
 
 /// Subscribe `who` to a publication on its sending section `section`.
-pub fn subscribe(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, section: u8,
-    target: Target, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+pub fn subscribe(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    section: u8,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     add_down(mut r, room, who, p, section, target, now, mut out)?
     rebalance(mut r, now, mut out)
 }
 
 /// Point a down-track at a layer. A layer on another source asks the publisher for
 /// a keyframe of it (`Switch`), and the old source forwards until it arrives.
-pub fn set_target(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, target: Target,
-    now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+pub fn set_target(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     retarget(mut r, room, who, p, target, now, mut out)?
     rebalance(mut r, now, mut out)
 }
@@ -538,27 +646,48 @@ pub fn set_target(mut r: Router, room: peer.RoomId, who: peer.Gen, p: Publicatio
 /// `to`'s layer is pending until its keyframe, which is asked for at once, and
 /// `from` forwards until then. `to`'s codec must have a payload type on the track's
 /// section.
-pub fn rebind(mut r: Router, room: peer.RoomId, who: peer.Gen, from: PublicationId,
-    to: PublicationId, target: Target, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+pub fn rebind(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    from: PublicationId,
+    to: PublicationId,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     move_down(mut r, room, who, from, to, target, now, mut out)?
     rebalance(mut r, now, mut out)
 }
 
 /// Set the static playout delay `who`'s down-track of `p` writes (RTC-5), or stop it.
-pub fn set_playout(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, delay: Option[
-    peer.Delay]) -> Result[(), RouterError] {
+pub fn set_playout(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    delay: Option[peer.Delay],
+) -> Result[(), RouterError] {
     playout(mut r, room, who, p, delay)
 }
 
-pub fn unsubscribe(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId) -> Result[(),
-    RouterError] {
+pub fn unsubscribe(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+) -> Result[(), RouterError] {
     remove_down(mut r, room, who, p)
 }
 
 /// A participant leaves: its publications and down-tracks go, and its session is
 /// closed with a DTLS close_notify.
-pub fn leave(mut r: Router, room: peer.RoomId, who: peer.Gen, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+pub fn leave(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(si) = seat_at(r, room, who) else {
         return Error(NoParticipant)
     }
@@ -569,19 +698,32 @@ pub fn leave(mut r: Router, room: peer.RoomId, who: peer.Gen, mut out: peer.Outb
 /// Fence `id` at `epoch` and below (RTC-7 steps 1 to 3 on this unit, and step 2 on
 /// `out`): its sessions are erased without notice, every down-track it publishes or
 /// subscribes to goes, and a later join at or below the epoch is `Fenced`.
-pub fn revoke(mut r: Router, room: peer.RoomId, id: u64, epoch: u64, mut out: peer.Outbox) ->
-    Result[(), RouterError] {
+pub fn revoke(
+    mut r: Router,
+    room: peer.RoomId,
+    id: u64,
+    epoch: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     fence(mut r, room, id, epoch, mut out)
 }
 
 /// Stop routing media and repair for the whole room (RTC-7, Suspend); ingress stays up.
-pub fn suspend(mut r: Router, room: peer.RoomId, cause: Cause, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+pub fn suspend(
+    mut r: Router,
+    room: peer.RoomId,
+    cause: Cause,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     hold(mut r, room, cause_bit(cause), true, mut out)
 }
 
-pub fn resume(mut r: Router, room: peer.RoomId, cause: Cause, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+pub fn resume(
+    mut r: Router,
+    room: peer.RoomId,
+    cause: Cause,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     hold(mut r, room, cause_bit(cause), false, mut out)
 }
 
@@ -599,9 +741,25 @@ fn open(mut r: Router, room: peer.RoomId, limits: RoomLimits) -> Result[(), Rout
     list.try_reserve(mut r.rooms, 1) ?=> |c| Capacity(c)
     map.try_reserve(mut r.room_index, 1) ?=> |c| Capacity(c)
     map.insert(mut r.room_index, room, list.len(r.rooms))
-    list.push(mut r.rooms, Room(id: room, limits: limits, causes: 0, stale: 0, full: 0,
-        over_rate: 0, fences: take fences, publications: None, seats: 0, seats_by_unit: [0u64; 64],
-        heard: false, tick: 0, top: list.new(), lease: None))
+    list.push(
+        mut r.rooms,
+        Room(
+            id: room,
+            limits: limits,
+            causes: 0,
+            stale: 0,
+            full: 0,
+            over_rate: 0,
+            fences: take fences,
+            publications: None,
+            seats: 0,
+            seats_by_unit: [0u64; 64],
+            heard: false,
+            tick: 0,
+            top: list.new(),
+            lease: None,
+        ),
+    )
     Ok(())
 }
 
@@ -703,8 +861,15 @@ fn ring(rtx_bytes: u64) -> Result[Ring, RouterError] {
 
 // The home unit reads the shape from the agreement and reserves the ring; every
 // other unit takes the shape it was given and keeps no ring.
-fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8, id: PublicationId,
-    given: Option[Shape], fmtp: Option[Shared[Bytes]]) -> Result[Shape, RouterError] {
+fn add_publication(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    section: u8,
+    id: PublicationId,
+    given: Option[Shape],
+    fmtp: Option[Shared[Bytes]],
+) -> Result[Shape, RouterError] {
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
@@ -750,8 +915,11 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
         } else {
             shared.share(r.empty)
         }
-        (Shape(codec: f.codec, pli: f.pli, fir: f.fir, encodings: int.narrow(count)), take g,
-            take params)
+        (
+            Shape(codec: f.codec, pli: f.pli, fir: f.fir, encodings: int.narrow(count)),
+            take g,
+            take params,
+        )
     } else {
         let Some(sh) = given else {
             return Error(NoPublication)
@@ -767,12 +935,32 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
     for _ in 0u8 .. shape.encodings {
         // Every encoding starts published: the publisher sends all of them until a
         // mask says otherwise (RTC-6).
-        list.push(mut encodings, Encoding(ssrc: 0,
-            keyframes: rtp.loss.keyframes(shape.fir, r.keyframe_min_ns),
-            interval: r.keyframe_min_ns, vp9: media_bits.unit.vp9_layers(), svc: no_svc(), rate: 0,
-            counted: 0, planned: 0, idle: false, empty: 0, wanting: 0, demand: 0, on: true,
-            since: None, remote_seq: None, remote_ts: 0, structure: media_bits.dependency.empty(),
-            structure_frame: None, last: None, last_ts: 0, last_marker: false))
+        list.push(
+            mut encodings,
+            Encoding(
+                ssrc: 0,
+                keyframes: rtp.loss.keyframes(shape.fir, r.keyframe_min_ns),
+                interval: r.keyframe_min_ns,
+                vp9: media_bits.unit.vp9_layers(),
+                svc: no_svc(),
+                rate: 0,
+                counted: 0,
+                planned: 0,
+                idle: false,
+                empty: 0,
+                wanting: 0,
+                demand: 0,
+                on: true,
+                since: None,
+                remote_seq: None,
+                remote_ts: 0,
+                structure: media_bits.dependency.empty(),
+                structure_frame: None,
+                last: None,
+                last_ts: 0,
+                last_marker: false,
+            ),
+        )
     }
     let depth = if shape.codec == Opus {
         rtp.red.MAX_DISTANCE
@@ -780,11 +968,35 @@ fn add_publication(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8,
         0u8
     }
     let red = rtp.red.ring(depth) ?=> |c| Capacity(c)
-    append_publication(mut r, ri, Publication(id: id, owner: who, origin: Local, home: home,
-        room: room, section: section, codec: shape.codec, opus_fmtp: take opus_fmtp, pli: shape.pli,
-        fir: shape.fir, encodings: take encodings, ring: take held, red: take red, local: 0,
-        clock: clock, window: None, voice: quiet(), dropped: 0, orientation: None, routes: None,
-        room_next: None, active: [0u64; 4], resume: [0u64; 4]))?
+    append_publication(
+        mut r,
+        ri,
+        Publication(
+            id: id,
+            owner: who,
+            origin: Local,
+            home: home,
+            room: room,
+            section: section,
+            codec: shape.codec,
+            opus_fmtp: take opus_fmtp,
+            pli: shape.pli,
+            fir: shape.fir,
+            encodings: take encodings,
+            ring: take held,
+            red: take red,
+            local: 0,
+            clock: clock,
+            window: None,
+            voice: quiet(),
+            dropped: 0,
+            orientation: None,
+            routes: None,
+            room_next: None,
+            active: [0u64; 4],
+            resume: [0u64; 4],
+        ),
+    )?
     r.roster[si].publications += 1
     Ok(shape)
 }
@@ -869,8 +1081,16 @@ fn av1_target(structure: View[media_bits.dependency.Structure], s: u8, t: u8) ->
     None
 }
 
-fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, section: u8,
-    target: Target, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+fn add_down(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    section: u8,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
@@ -906,12 +1126,13 @@ fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, s
         host.random(r.random, mut b)
         let first_seq: u16 = list.word_be(b, 0)
         let first_ts: u32 = list.word_be(b, 2)
-        let track = peer.add_track(mut r.members[mi].session, section, first_seq,
-            first_ts) ?=> |take e| Peer(e)
-        let opus = r.publications[pi].codec == Opus && peer.set_opus_fmtp(mut r.members[mi].session,
-            track, r.publications[pi].opus_fmtp)
-        if opus || peer.unannounced(r.members[mi].session, track) || peer.ssrc_stale(
-            r.members[mi].session, track) {
+        let track = peer.add_track(mut r.members[mi].session, section, first_seq, first_ts)
+            ?=> |take e| Peer(e)
+        let opus = r.publications[pi].codec == Opus
+            && peer.set_opus_fmtp(mut r.members[mi].session, track, r.publications[pi].opus_fmtp)
+        if opus
+            || peer.unannounced(r.members[mi].session, track)
+            || peer.ssrc_stale(r.members[mi].session, track) {
             reoffer(mut r, room, who)
         }
         track
@@ -919,11 +1140,29 @@ fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, s
         0u16
     }
     let d = list.len(r.downs)
-    list.push(mut r.downs, Down(sub: who, home: home, room: room, publication: p, section: section,
-        track: track, target: Off, effective: Off, allocation: empty_round(), held: false,
-        sets: media_bits.unit.parameter_sets(), sets_source: None, previous: None,
-        chains: media_bits.unit.av1_chains(), next_chains: media_bits.unit.av1_chains(),
-        route: empty_route_links(), old_route: empty_route_links(), member_next: None))
+    list.push(
+        mut r.downs,
+        Down(
+            sub: who,
+            home: home,
+            room: room,
+            publication: p,
+            section: section,
+            track: track,
+            target: Off,
+            effective: Off,
+            allocation: empty_round(),
+            held: false,
+            sets: media_bits.unit.parameter_sets(),
+            sets_source: None,
+            previous: None,
+            chains: media_bits.unit.av1_chains(),
+            next_chains: media_bits.unit.av1_chains(),
+            route: empty_route_links(),
+            old_route: empty_route_links(),
+            member_next: None,
+        ),
+    )
     map.insert(mut r.down_index, (room, who, p), d)
     link_route(mut r, pi, RouteRef(down: d, previous: false))
     link_member_track(mut r, d)
@@ -931,8 +1170,15 @@ fn add_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, s
     retarget(mut r, room, who, p, target, now, mut out)
 }
 
-fn retarget(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, target: Target,
-    now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+fn retarget(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     if suspended(r, room) {
         return Error(Suspended)
     }
@@ -1009,8 +1255,16 @@ fn remap(mut r: Router, pi: u64, encoding: u8) {
     }
 }
 
-fn move_down(mut r: Router, room: peer.RoomId, who: peer.Gen, from: PublicationId,
-    to: PublicationId, target: Target, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
+fn move_down(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    from: PublicationId,
+    to: PublicationId,
+    target: Target,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(di) = down_at(r, room, who, from) else {
         return Error(NoPublication)
     }
@@ -1066,8 +1320,11 @@ fn move_down(mut r: Router, room: peer.RoomId, who: peer.Gen, from: PublicationI
     }
     if r.publications[pi].codec == Opus {
         if let Some(mi) = member_at(r, room, who) {
-            if peer.set_opus_fmtp(mut r.members[mi].session, r.downs[di].track,
-                r.publications[pi].opus_fmtp) {
+            if peer.set_opus_fmtp(
+                mut r.members[mi].session,
+                r.downs[di].track,
+                r.publications[pi].opus_fmtp,
+            ) {
                 reoffer(mut r, room, who)
             }
         }
@@ -1105,8 +1362,12 @@ fn end_down(mut r: Router, d: u64) {
     r.moved = true
 }
 
-fn remove_down(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId) -> Result[(),
-    RouterError] {
+fn remove_down(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+) -> Result[(), RouterError] {
     let Some(di) = down_at(r, room, who, p) else {
         return Error(NoPublication)
     }

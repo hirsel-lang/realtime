@@ -370,8 +370,12 @@ fn put_fields(fields: List[Bytes], mut out: Bytes) -> Result[(), WireError] {
 
 /// A Track Name after its namespace: at least one byte (moqt-23 §2.4.1) unless `empty_ok`, the
 /// Redirect target of a namespace-scoped request, and the Full Track Name at most 4096 bytes.
-fn track_name(input: Bytes, mut c: Cursor, take ns: Namespace, empty_ok: bool) -> Result[TrackName,
-    WireError] {
+fn track_name(
+    input: Bytes,
+    mut c: Cursor,
+    take ns: Namespace,
+    empty_ok: bool,
+) -> Result[TrackName, WireError] {
     let len = vi(input, mut c)?
     if len == 0 && !empty_ok {
         return Error(ProtocolViolation)

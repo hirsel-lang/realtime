@@ -30,13 +30,23 @@ pub type LinkOps[D] {
     open: fn(mut D, LinkId, bool) -> Result[LinkStream, MoqError],
     read: fn(mut D, LinkId, LinkStream, mut Bytes) -> Result[(u64, bool), LinkReadError],
     write: fn(mut D, LinkId, LinkStream, Bytes, bool) -> Result[u64, MoqError],
-    write_slice: fn(mut D, LinkId, LinkStream, take quic.PayloadSlice, bool) -> Result[u64,
-        MoqError],
+    write_slice: fn(
+        mut D,
+        LinkId,
+        LinkStream,
+        take quic.PayloadSlice,
+        bool,
+    ) -> Result[u64, MoqError],
     reset: fn(mut D, LinkId, LinkStream, u64, u64) -> Result[(), MoqError],
     stop: fn(mut D, LinkId, LinkStream, u64) -> Result[(), MoqError],
     priority: fn(mut D, LinkId, LinkStream, quic.Priority) -> Result[(), MoqError],
-    send_datagram: fn(mut D, LinkId, take quic.FramedSlice, quic.Priority, u64) -> Result[(),
-        MoqError],
+    send_datagram: fn(
+        mut D,
+        LinkId,
+        take quic.FramedSlice,
+        quic.Priority,
+        u64,
+    ) -> Result[(), MoqError],
     drop_datagrams: fn(mut D, LinkId, u64) -> u64,
     close: fn(mut D, LinkId, u64, Bytes),
 }
@@ -49,8 +59,14 @@ pub type LinkIo[D] {
 /// Bind a session to a driver registration and capture its SETUP address rule.
 /// The limits are checked and `session_bytes(limits)` is compared with the
 /// caller's grant before any session state exists (MOQ-7).
-pub fn link_session[D](io: LinkIo[D], link: LinkId, side: schedule.Side, role: Role, limits: Limits,
-    grant: u64) -> Result[Session, OpenError] {
+pub fn link_session[D](
+    io: LinkIo[D],
+    link: LinkId,
+    side: schedule.Side,
+    role: Role,
+    limits: Limits,
+    grant: u64,
+) -> Result[Session, OpenError] {
     check_limits(limits) ?=> |take key| Setting(take key)
     let price = session_bytes(limits)
     if price > grant {
@@ -68,20 +84,34 @@ fn tx_open[D](link: LinkId, mut io: LinkIo[D], bidi: bool) -> Result[LinkStream,
     op(mut io.driver, link, bidi)
 }
 
-fn tx_read[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, mut into: Bytes) -> Result[(u64,
-    bool), LinkReadError] {
+fn tx_read[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    mut into: Bytes,
+) -> Result[(u64, bool), LinkReadError] {
     let op = io.ops.read
     op(mut io.driver, link, stream, mut into)
 }
 
-fn tx_write[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, data: Bytes, fin: bool) ->
-    Result[u64, MoqError] {
+fn tx_write[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    data: Bytes,
+    fin: bool,
+) -> Result[u64, MoqError] {
     let op = io.ops.write
     op(mut io.driver, link, stream, data, fin)
 }
 
-fn tx_write_slice[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream,
-    take data: quic.PayloadSlice, fin: bool) -> Result[u64, MoqError] {
+fn tx_write_slice[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    take data: quic.PayloadSlice,
+    fin: bool,
+) -> Result[u64, MoqError] {
     let op = io.ops.write_slice
     op(mut io.driver, link, stream, take data, fin)
 }
@@ -103,8 +133,13 @@ fn tx_priority[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream, p: quic.P
     let _ = op(mut io.driver, link, stream, p)
 }
 
-fn tx_send_datagram[D](link: LinkId, mut io: LinkIo[D], take data: quic.FramedSlice,
-    p: quic.Priority, tag: u64) -> Result[(), MoqError] {
+fn tx_send_datagram[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    take data: quic.FramedSlice,
+    p: quic.Priority,
+    tag: u64,
+) -> Result[(), MoqError] {
     let op = io.ops.send_datagram
     op(mut io.driver, link, take data, p, tag)
 }

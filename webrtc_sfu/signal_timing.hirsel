@@ -10,10 +10,15 @@ pub type ServiceTiming: key {
     keyframe_min_ns: u64
 }
 
-pub const DEFAULT_TIMING: ServiceTiming = ServiceTiming(udp: units.DEFAULT_TIMING,
-    active_tick_ns: 5000000, rejoin_initial_ns: 1000000000, rejoin_max_ns: 8000000000,
-    empty_idle_ns: 30000000000, speaker: router.DEFAULT_SPEAKER,
-    keyframe_min_ns: router.DEFAULT_KEYFRAME_MIN_NS)
+pub const DEFAULT_TIMING: ServiceTiming = ServiceTiming(
+    udp: units.DEFAULT_TIMING,
+    active_tick_ns: 5000000,
+    rejoin_initial_ns: 1000000000,
+    rejoin_max_ns: 8000000000,
+    empty_idle_ns: 30000000000,
+    speaker: router.DEFAULT_SPEAKER,
+    keyframe_min_ns: router.DEFAULT_KEYFRAME_MIN_NS,
+)
 
 pub type TimingSettings {
     /// Defaults to 50,000,000 nanoseconds. Refuses zero or a value above 50,000,000.
@@ -104,21 +109,26 @@ fn timing_value(value: Option[u64], default_value: u64) -> u64 {
     }
 }
 
-pub fn read_timing(input: Bytes, envelope: std.data.Limits) -> Result[ServiceTiming,
-    TimingReadError] {
+pub fn read_timing(
+    input: Bytes,
+    envelope: std.data.Limits,
+) -> Result[ServiceTiming, TimingReadError] {
     let witness: std.data.Witness[TimingSettings] = std.data.witness("signal")
     let settings = std.data.decode(witness, input, envelope) ?=> |take e| Data(take e)
     let d = DEFAULT_TIMING
-    let timing = ServiceTiming(udp: units.Timing(
-        idle_poll_ns: timing_value(settings.idle_poll, d.udp.idle_poll_ns),
-        media_send_ns: timing_value(settings.media_send, d.udp.media_send_ns),
-        control_send_ns: timing_value(settings.control_send, d.udp.control_send_ns)),
+    let timing = ServiceTiming(
+        udp: units.Timing(
+            idle_poll_ns: timing_value(settings.idle_poll, d.udp.idle_poll_ns),
+            media_send_ns: timing_value(settings.media_send, d.udp.media_send_ns),
+            control_send_ns: timing_value(settings.control_send, d.udp.control_send_ns),
+        ),
         active_tick_ns: timing_value(settings.active_tick, d.active_tick_ns),
         rejoin_initial_ns: timing_value(settings.rejoin_min, d.rejoin_initial_ns),
         rejoin_max_ns: timing_value(settings.rejoin_max, d.rejoin_max_ns),
         empty_idle_ns: timing_value(settings.empty_idle, d.empty_idle_ns),
         speaker: speaker_value(settings),
-        keyframe_min_ns: timing_value(settings.keyframe_min_ns, d.keyframe_min_ns))
+        keyframe_min_ns: timing_value(settings.keyframe_min_ns, d.keyframe_min_ns),
+    )
     check_timing(timing) ?=> |take e| InvalidTiming(take e)
     Ok(timing)
 }

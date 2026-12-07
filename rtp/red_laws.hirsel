@@ -80,8 +80,14 @@ fn red_parse() -> Result[(), ()] {
     }
     expect_block(blocks[0], 7, 320, 8, 14, "the LPC block")
     expect_block(blocks[1], 5, 0, 22, 6, "the DVI4 primary")
-    expect_block(result.unwrap(red.primary(rfc, 3, list.len(rfc) - 3)), 5, 0, 22, 6,
-        "primary alone")
+    expect_block(
+        result.unwrap(red.primary(rfc, 3, list.len(rfc) - 3)),
+        5,
+        0,
+        22,
+        6,
+        "primary alone",
+    )
     let chain = opus_chain()
     list.clear(mut blocks)
     result.unwrap(red.parse(mut blocks, chain, 0, list.len(chain), 4))
@@ -108,8 +114,11 @@ fn red_parse() -> Result[(), ()] {
     red_refused(b"\xef\x1e\x00\x03", Short, "no final header")
     red_refused(b"\xef\x1e\x00\x03\xef\x0f\x01\x2c", Short, "two headers and no final one")
     red_refused(b"\xef\x1e\x00\x03\x6fab", Overrun, "a 3-byte block in 2 bytes")
-    red_refused(b"\xef\x1e\x00\x03\xef\x0f\x01\x2c\x6fabc", Overrun,
-        "the chain cut after its first block")
+    red_refused(
+        b"\xef\x1e\x00\x03\xef\x0f\x01\x2c\x6fabc",
+        Overrun,
+        "the chain cut after its first block",
+    )
     Ok(())
 }
 
@@ -117,11 +126,28 @@ fn red_keep(mut r: red.Ring, index: u64, ts: u32, take data: Bytes) {
     red.keep(mut r, index, ts, data, 0, list.len(data))
 }
 
-fn red_written(r: red.Ring, index: u64, ts: u32, take primary: Bytes, distance: u8, since: u64) ->
-    Bytes {
+fn red_written(
+    r: red.Ring,
+    index: u64,
+    ts: u32,
+    take primary: Bytes,
+    distance: u8,
+    since: u64,
+) -> Bytes {
     let mut out: Bytes = list.with_capacity(1500)
-    result.unwrap(
-        red.write(mut out, 111, r, index, ts, primary, 0, list.len(primary), distance, since))
+    result
+        .unwrap(red.write(
+        mut out,
+        111,
+        r,
+        index,
+        ts,
+        primary,
+        0,
+        list.len(primary),
+        distance,
+        since,
+    ))
     out
 }
 
@@ -142,43 +168,71 @@ fn red_write_round_trip() -> Result[(), ()] {
     red_same(two, b"\xef\x1e\x00\x03\xef\x0f\x00\x02\x6fabcdePRIME", "distance 2")
     let mut blocks: List[red.Block] = list.with_capacity(4)
     result.unwrap(red.parse(mut blocks, two, 0, list.len(two), 4))
-    if list.len(blocks) != 3 || list.slice(two, blocks[0].at, blocks[0].at + blocks[0].len) !=
-        b"abc" || list.slice(two, blocks[1].at, blocks[1].at + blocks[1].len) != b"de" ||
-        list.slice(two, blocks[2].at, blocks[2].at + blocks[2].len) != b"PRIME" {
+    if list.len(blocks) != 3
+        || list.slice(two, blocks[0].at, blocks[0].at + blocks[0].len) != b"abc"
+        || list.slice(two, blocks[1].at, blocks[1].at + blocks[1].len) != b"de"
+        || list.slice(two, blocks[2].at, blocks[2].at + blocks[2].len) != b"PRIME" {
         fail("parse reads back what write wrote")
     }
     red_same(red_written(r, 9, 2920, b"PRIME", 1, 0), b"\xef\x0f\x00\x02\x6fdePRIME", "distance 1")
-    red_same(red_written(r, 9, 2920, b"PRIME", 0, 0), b"\x6fPRIME",
-        "distance 0 is the primary alone")
-    red_same(red_written(r, 9, 2920, b"PRIME", 2, 8), b"\xef\x0f\x00\x02\x6fdePRIME",
-        "nothing before the switch")
-    red_same(red_written(r, 10, 3880, b"X", 2, 0), b"\xef\x1e\x00\x02\x6fdeX",
-        "index 8 is two back, 9 was never kept")
+    red_same(
+        red_written(r, 9, 2920, b"PRIME", 0, 0),
+        b"\x6fPRIME",
+        "distance 0 is the primary alone",
+    )
+    red_same(
+        red_written(r, 9, 2920, b"PRIME", 2, 8),
+        b"\xef\x0f\x00\x02\x6fdePRIME",
+        "nothing before the switch",
+    )
+    red_same(
+        red_written(r, 10, 3880, b"X", 2, 0),
+        b"\xef\x1e\x00\x02\x6fdeX",
+        "index 8 is two back, 9 was never kept",
+    )
     // A ring of depth 2 keeps 9 over 7: index 7 is gone.
     red_keep(mut r, 9, 2920, b"PRIME")
-    red_same(red_written(r, 11, 4840, b"Y", 2, 0), b"\xef\x1e\x00\x05\x6fPRIMEY",
-        "only 9 is in the ring for 11")
+    red_same(
+        red_written(r, 11, 4840, b"Y", 2, 0),
+        b"\xef\x1e\x00\x05\x6fPRIMEY",
+        "only 9 is in the ring for 11",
+    )
     // Too long, too old: no block.
     let mut long: Bytes = list.with_capacity(1024)
     list.fill(mut long, 1024, 1u8)
     red_keep(mut r, 20, 100000, take long)
     red_keep(mut r, 21, 100960, b"q")
-    red_same(red_written(r, 22, 117344, b"Z", 2, 0), b"\x6fZ",
-        "1,024 bytes and 16,384 ticks fit no header")
-    red_same(red_written(r, 22, 117343, b"Z", 2, 0), b"\xef\xff\xfc\x01\x6fqZ",
-        "16,383 ticks back fits")
+    red_same(
+        red_written(r, 22, 117344, b"Z", 2, 0),
+        b"\x6fZ",
+        "1,024 bytes and 16,384 ticks fit no header",
+    )
+    red_same(
+        red_written(r, 22, 117343, b"Z", 2, 0),
+        b"\xef\xff\xfc\x01\x6fqZ",
+        "16,383 ticks back fits",
+    )
     // Backwards timestamp (P0-2): offset wraps above MAX_OFFSET, so the block is left out.
     let mut rw = result.unwrap(red.ring(2))
     red_keep(mut rw, 7, 1000, b"abc")
-    red_same(red_written(rw, 8, 500, b"PRIME", 1, 0), b"\x6fPRIME",
-        "backwards timestamp leaves the block out")
+    red_same(
+        red_written(rw, 8, 500, b"PRIME", 1, 0),
+        b"\x6fPRIME",
+        "backwards timestamp leaves the block out",
+    )
     // Normal Opus u32 timestamp wrap at 2^32 (P0-2): 960 ticks across 0 carries the block; 65536 ticks does not.
     red_keep(mut rw, 7, 0xfffffc40, b"de")
-    red_same(red_written(rw, 8, 0x00000000, b"PRIME", 1, 0), b"\xef\x0f\x00\x02\x6fdePRIME",
-        "960-tick wrap carries offset 960")
+    red_same(
+        red_written(rw, 8, 0x00000000, b"PRIME", 1, 0),
+        b"\xef\x0f\x00\x02\x6fdePRIME",
+        "960-tick wrap carries offset 960",
+    )
     red_keep(mut rw, 7, 0xffff0000, b"de")
-    red_same(red_written(rw, 8, 0x00000000, b"PRIME", 1, 0), b"\x6fPRIME",
-        "out-of-range wrap leaves the block out")
+    red_same(
+        red_written(rw, 8, 0x00000000, b"PRIME", 1, 0),
+        b"\x6fPRIME",
+        "out-of-range wrap leaves the block out",
+    )
     // No room: nothing appended.
     let mut tight: Bytes = list.with_capacity(6)
     list.push(mut tight, 9u8)
@@ -220,50 +274,56 @@ fn red_boundary_u64(mut src: std.prop.Source) -> u64 {
 fn red_wire_gen() -> std.prop.Gen[Bytes] {
     let mut arms: List[std.prop.Gen[Bytes]] = list.new()
     list.push(mut arms, std.prop.bytes_of(0, 256))
-    list.push(mut arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let mut out: Bytes = list.new()
-        let headers = std.prop.below(mut src, 4)
-        let mut body_len = 0u64
-        for _ in 0u64 .. headers {
-            let pt: u8 = int.narrow(std.prop.below(mut src, 128))
-            let off: u16 = match std.prop.below(mut src, 5) {
-                0 => 0u16,
-                1 => 1u16,
-                2 => 960u16,
-                3 => 16383u16,
-                _ => int.narrow(std.prop.below(mut src, 16384)),
-            }
-            let blen: u16 = match std.prop.below(mut src, 5) {
-                0 => 0u16,
-                1 => 1023u16,
-                _ => int.narrow(std.prop.below(mut src, 24)),
-            }
-            list.push(mut out, 0x80u8 | pt)
-            list.push(mut out, int.truncate(off >> 6))
-            let hi_len: u8 = int.truncate(blen >> 8)
-            let lo_off: u8 = int.truncate((off & 0x3fu16) << 2)
-            list.push(mut out, lo_off | hi_len)
-            list.push(mut out, int.truncate(blen & 0xffu16))
-            body_len += int.widen(blen)
-        }
-        let primary_pt: u8 = int.narrow(std.prop.below(mut src, 128))
-        list.push(mut out, primary_pt)
-        let extra = std.prop.below(mut src, 16)
-        let actual = if std.prop.weighted(mut src, 1, 3) && body_len > 0 {
-            // Length one past the buffer (or exact minus 1).
-            order.min(body_len - 1, 128)
-        } else {
-            order.min(body_len + extra, 192)
-        }
-        for _ in 0u64 .. actual {
-            list.push(mut out, int.narrow(std.prop.below(mut src, 256)))
-        }
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "red_wire(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let headers = std.prop.below(mut src, 4)
+                let mut body_len = 0u64
+                for _ in 0u64 .. headers {
+                    let pt: u8 = int.narrow(std.prop.below(mut src, 128))
+                    let off: u16 = match std.prop.below(mut src, 5) {
+                        0 => 0u16,
+                        1 => 1u16,
+                        2 => 960u16,
+                        3 => 16383u16,
+                        _ => int.narrow(std.prop.below(mut src, 16384)),
+                    }
+                    let blen: u16 = match std.prop.below(mut src, 5) {
+                        0 => 0u16,
+                        1 => 1023u16,
+                        _ => int.narrow(std.prop.below(mut src, 24)),
+                    }
+                    list.push(mut out, 0x80u8 | pt)
+                    list.push(mut out, int.truncate(off >> 6))
+                    let hi_len: u8 = int.truncate(blen >> 8)
+                    let lo_off: u8 = int.truncate((off & 0x3fu16) << 2)
+                    list.push(mut out, lo_off | hi_len)
+                    list.push(mut out, int.truncate(blen & 0xffu16))
+                    body_len += int.widen(blen)
+                }
+                let primary_pt: u8 = int.narrow(std.prop.below(mut src, 128))
+                list.push(mut out, primary_pt)
+                let extra = std.prop.below(mut src, 16)
+                let actual = if std.prop.weighted(mut src, 1, 3) && body_len > 0 {
+                    // Length one past the buffer (or exact minus 1).
+                    order.min(body_len - 1, 128)
+                } else {
+                    order.min(body_len + extra, 192)
+                }
+                for _ in 0u64 .. actual {
+                    list.push(mut out, int.narrow(std.prop.below(mut src, 256)))
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "red_wire(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     std.prop.one_of(take arms)
 }
 
@@ -301,8 +361,10 @@ fn red_decode_total_law(pkt: Bytes) -> Result[(), String] {
                 return Error(string.from("parse returned Ok with 0 blocks"))
             }
             let last = blocks[list.len(blocks) - 1]
-            if last.pt != pri.pt || last.offset != pri.offset || last.at != pri.at || last.len !=
-                pri.len {
+            if last.pt != pri.pt
+                || last.offset != pri.offset
+                || last.at != pri.at
+                || last.len != pri.len {
                 return Error(string.from("primary disagreed with parse's last block"))
             }
             let re = red_reencode(pkt, blocks)
@@ -333,25 +395,37 @@ type RedWriteDraw {
 }
 
 fn red_write_gen() -> std.prop.Gen[RedWriteDraw] {
-    std.prop.make(fn(mut src: std.prop.Source) -> RedWriteDraw {
-        let index = red_boundary_u64(mut src)
-        let ts = red_boundary_u32(mut src)
-        let ts1 = red_boundary_u32(mut src)
-        let ts2 = red_boundary_u32(mut src)
-        let distance: u8 = int.narrow(std.prop.below(mut src, 5))
-        let since = if std.prop.weighted(mut src, 1, 2) {
-            0u64
-        } else {
-            red_boundary_u64(mut src)
-        }
-        let primary = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
-        let prev1 = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
-        let prev2 = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
-        RedWriteDraw(index, ts, ts1, ts2, distance, since, primary: take primary, prev1: take prev1,
-            prev2: take prev2)
-    }, fn(d: RedWriteDraw, mut out: String) {
-        string.push(mut out, "RedWrite(idx=\(d.index), ts=\(d.ts), ts1=\(d.ts1))")
-    })
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> RedWriteDraw {
+            let index = red_boundary_u64(mut src)
+            let ts = red_boundary_u32(mut src)
+            let ts1 = red_boundary_u32(mut src)
+            let ts2 = red_boundary_u32(mut src)
+            let distance: u8 = int.narrow(std.prop.below(mut src, 5))
+            let since = if std.prop.weighted(mut src, 1, 2) {
+                0u64
+            } else {
+                red_boundary_u64(mut src)
+            }
+            let primary = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+            let prev1 = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+            let prev2 = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+            RedWriteDraw(
+                index,
+                ts,
+                ts1,
+                ts2,
+                distance,
+                since,
+                primary: take primary,
+                prev1: take prev1,
+                prev2: take prev2,
+            )
+        },
+        fn(d: RedWriteDraw, mut out: String) {
+            string.push(mut out, "RedWrite(idx=\(d.index), ts=\(d.ts), ts1=\(d.ts1))")
+        },
+    )
 }
 
 fn red_write_total_law(d: RedWriteDraw) -> Result[(), String] {
@@ -363,8 +437,20 @@ fn red_write_total_law(d: RedWriteDraw) -> Result[(), String] {
         red.keep(mut r, d.index - 1, d.ts1, d.prev1, 0, list.len(d.prev1))
     }
     let mut out: Bytes = list.with_capacity(2048)
-    if let Error(_) = red.write(mut out, 111, r, d.index, d.ts, d.primary, 0, list.len(d.primary),
-        d.distance, d.since) {
+    if let Error(
+        _,
+    ) = red.write(
+        mut out,
+        111,
+        r,
+        d.index,
+        d.ts,
+        d.primary,
+        0,
+        list.len(d.primary),
+        d.distance,
+        d.since,
+    ) {
         return Error(string.from("red.write refused valid capacity"))
     }
     let n = list.len(out)

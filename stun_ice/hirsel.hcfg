@@ -11,5 +11,10 @@ pkg_v1.Package(
         ("ice_checks.hirsel", "stun_ice"),
     ],
     dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
-    tests: Some(Tests(sources: [("laws.hirsel", "laws")], root_limit: Some(16777216), grants: [Tasks], runs: [])),
+    tests: Some(Tests(
+        sources: [("laws.hirsel", "laws")],
+        root_limit: Some(16777216),
+        grants: [Tasks],
+        runs: [],
+    )),
 )

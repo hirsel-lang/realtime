@@ -68,7 +68,8 @@ pub const DEFAULT: Profile = Profile(
     probe: ProbeTiming(start_ns: 2000000000, packets: 5, min_ns: 15000000, life_ns: 1000000000),
     max_debt_ns: 500000000,
     red: RedThresholds(rise_1: 3, rise_2: 13, hold_1: 1, hold_2: 3, dwell_ns: 2000000000),
-    slow_rtt_ns: 100000000)
+    slow_rtt_ns: 100000000,
+)
 
 pub type Error = Data(std.data.Report) | Bound(String)
 
@@ -82,10 +83,13 @@ fn value[T: plain](selected: Option[T], default_value: T) -> T {
 pub fn resolve(settings: Settings) -> Result[Profile, Error] {
     let mut chosen = DEFAULT
     if let Some(b) = settings.bwe {
-        chosen.probe = ProbeTiming(start_ns: value(b.start_ns, chosen.probe.start_ns),
+        chosen
+            .probe = ProbeTiming(
+            start_ns: value(b.start_ns, chosen.probe.start_ns),
             packets: value(b.probe_packets, chosen.probe.packets),
             min_ns: value(b.probe_min_ns, chosen.probe.min_ns),
-            life_ns: value(b.probe_life_ns, chosen.probe.life_ns))
+            life_ns: value(b.probe_life_ns, chosen.probe.life_ns),
+        )
         if chosen.probe.packets == 0 {
             return Error(Bound(string.from("place.rtp.bwe.probe_packets")))
         }
@@ -100,11 +104,14 @@ pub fn resolve(settings: Settings) -> Result[Profile, Error] {
         chosen.max_debt_ns = value(pacer.max_debt_ns, chosen.max_debt_ns)
     }
     if let Some(red) = settings.red {
-        chosen.red = RedThresholds(rise_1: value(red.rise_1, chosen.red.rise_1),
+        chosen
+            .red = RedThresholds(
+            rise_1: value(red.rise_1, chosen.red.rise_1),
             rise_2: value(red.rise_2, chosen.red.rise_2),
             hold_1: value(red.hold_1, chosen.red.hold_1),
             hold_2: value(red.hold_2, chosen.red.hold_2),
-            dwell_ns: value(red.dwell_ns, chosen.red.dwell_ns))
+            dwell_ns: value(red.dwell_ns, chosen.red.dwell_ns),
+        )
     }
     if let Some(fec) = settings.fec {
         chosen.slow_rtt_ns = value(fec.slow_rtt_ns, chosen.slow_rtt_ns)

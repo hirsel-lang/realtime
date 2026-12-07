@@ -17,8 +17,13 @@ pub type PoolBounds: key {
 pub fn pool_bounds(units: u64, rooms: u64, sessions: u64, session: peer.PeerLimits) -> PoolBounds {
     let by_rooms = int.saturating_mul(rooms, 65535u64)
     let by_units = int.saturating_mul(units, sessions)
-    PoolBounds(rooms: rooms, seats: order.min(by_rooms, by_units), sessions: sessions,
-        publications: int.widen(session.sections), downs: int.widen(session.down_tracks))
+    PoolBounds(
+        rooms: rooms,
+        seats: order.min(by_rooms, by_units),
+        sessions: sessions,
+        publications: int.widen(session.sections),
+        downs: int.widen(session.down_tracks),
+    )
 }
 
 /// What `reserve_pool` allocates: every pool-wide row list at its bound. A seat has at
@@ -35,13 +40,19 @@ pub fn pool_bytes(b: PoolBounds) -> Option[u64] {
     sum = int.checked_add(sum, index_charge(bytes[Addr], bytes[AddressRoute], b.sessions)?)?
     sum = int.checked_add(sum, index_charge(bytes[peer.RoomId], bytes[u64], b.rooms)?)?
     sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64], b.seats)?)?
-    sum = int.checked_add(sum,
-        index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64], b.sessions)?)?
-    sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, PublicationId)], bytes[u64],
-        pubs)?)?
+    sum = int.checked_add(
+        sum,
+        index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64], b.sessions)?,
+    )?
+    sum = int.checked_add(
+        sum,
+        index_charge(bytes[(peer.RoomId, PublicationId)], bytes[u64], pubs)?,
+    )?
     sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen, u8)], bytes[u64], pubs)?)?
-    sum = int.checked_add(sum,
-        index_charge(bytes[(peer.RoomId, peer.Gen, PublicationId)], bytes[u64], downs)?)?
+    sum = int.checked_add(
+        sum,
+        index_charge(bytes[(peer.RoomId, peer.Gen, PublicationId)], bytes[u64], downs)?,
+    )?
     sum = int.checked_add(sum, charge.seq(bytes[Publication], pubs)?)?
     int.checked_add(sum, charge.seq(bytes[Down], downs)?)
 }
@@ -98,11 +109,13 @@ fn size_index[K: key, V](mut index: Map[K, V], n: u64) {
 // `xs` moved into a list of exactly `n` capacity, or of its length if longer.
 fn sized[T](take xs: List[T], n: u64) -> List[T] {
     let len = list.len(xs)
-    let mut all: List[T] = list.with_capacity(if len > n {
-        len
-    } else {
-        n
-    })
+    let mut all: List[T] = list.with_capacity(
+        if len > n {
+            len
+        } else {
+            n
+        },
+    )
     for take x in take xs {
         list.push(mut all, take x)
     }
@@ -117,10 +130,11 @@ pub fn room_replicated(limits: RoomLimits) -> u64 {
     let ids: u64 = int.widen(limits.ids)
     let participants: u64 = int.widen(limits.participants)
     let rows = participants * int.widen(limits.publications)
-    let publication = cost_seq(bytes[Encoding], ENCODINGS_MAX) + rtp.red.ring_heap(
-        rtp.red.MAX_DISTANCE)
-    option.unwrap(index_charge(bytes[u64], bytes[Option[u64]], ids)) + cost_seq(bytes[u64], TOP) +
-        rows * publication
+    let publication = cost_seq(bytes[Encoding], ENCODINGS_MAX)
+        + rtp.red.ring_heap(rtp.red.MAX_DISTANCE)
+    option.unwrap(index_charge(bytes[u64], bytes[Option[u64]], ids))
+        + cost_seq(bytes[u64], TOP)
+        + rows * publication
 }
 
 /// What one admitted participant adds on its home unit beyond its session's heap
@@ -132,7 +146,8 @@ pub fn member_bytes(limits: RoomLimits, session: peer.PeerLimits) -> u64 {
     let slots = int.saturating_mul(n, cost_seq(1, RING_SLOT))
     let rtx_ring = int.saturating_add(
         int.saturating_add(saturated(charge.seq(bytes[Bytes], n)), slots),
-        saturated(charge.seq(bytes[u64], n)))
+        saturated(charge.seq(bytes[u64], n)),
+    )
     int.saturating_mul(int.widen(limits.publications), rtx_ring)
 }
 

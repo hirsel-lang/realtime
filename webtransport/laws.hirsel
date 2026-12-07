@@ -32,8 +32,8 @@ fn codepoints_match_draft() -> Result[(), ()] {
     if let Some(_) = wt_wire.application_code_of(0x52e4a40fa8f9) {
         fail("a reserved HTTP/3 code mapped to an application code")
     }
-    if wt_wire.application_code_of(0x52e4a40fa8fa) != Some(30u32) || wt_wire.application_code_of(
-        0x52e5ac983162) != Some(0xffffffffu32) {
+    if wt_wire.application_code_of(0x52e4a40fa8fa) != Some(30u32)
+        || wt_wire.application_code_of(0x52e5ac983162) != Some(0xffffffffu32) {
         fail("the inverse of draft-17 Figure 4")
     }
     let l = limits(1024, 4, false)
@@ -45,8 +45,8 @@ fn codepoints_match_draft() -> Result[(), ()] {
     let _ = result.unwrap(quic.read(mut client.q, c, id, mut control))
     let head = option.unwrap(h3.wire.read_head(control, 1, list.len(control)))
     same(head.kind, 0x04, "the control stream starts with SETTINGS")
-    let settings = result.unwrap(h3.wire.read_settings(control, 1 + head.head, 1 + head.head +
-        head.len))
+    let settings = result
+        .unwrap(h3.wire.read_settings(control, 1 + head.head, 1 + head.head + head.len))
     if h3.wire.setting(settings, 0x01) != Some(0u64) {
         fail("SETTINGS explicitly advertises zero QPACK table capacity")
     }
@@ -112,8 +112,11 @@ fn qpack_static_vectors() -> Result[(), ()] {
     static_row(31, b"accept-encoding", b"gzip, deflate, br")
     static_row(58, b"strict-transport-security", b"max-age=31536000; includesubdomains; preload")
     static_row(72, b"accept-language", b"")
-    static_row(85, b"content-security-policy",
-        b"script-src 'none'; object-src 'none'; base-uri 'none'")
+    static_row(
+        85,
+        b"content-security-policy",
+        b"script-src 'none'; object-src 'none'; base-uri 'none'",
+    )
     static_row(90, b"origin", b"")
     static_row(98, b"x-frame-options", b"sameorigin")
     // Appendix B.1 sends /index.html raw; our encoder Huffman-codes it (8 < 11 bytes), so
@@ -136,8 +139,12 @@ fn qpack_static_vectors() -> Result[(), ()] {
     list.push(mut connect, field(b":authority", b"example.com"))
     list.push(mut connect, field(b":path", b"/moq"))
     list.push(mut connect, field(b"origin", b"https://example.com"))
-    encodes(connect, hex(
-        b"0000cf2f00b95d8749c87a3f8bf058d360ea4567b12b4ecfd750882f91d35d055c87a751836293f65f4b8e9d29ad171860be474d7415721e9f"))
+    encodes(
+        connect,
+        hex(
+            b"0000cf2f00b95d8749c87a3f8bf058d360ea4567b12b4ecfd750882f91d35d055c87a751836293f65f4b8e9d29ad171860be474d7415721e9f",
+        ),
+    )
     // :status 200, 404 and 403 are indices 25, 27 and 68; 68 passes the 6-bit prefix: ff 05.
     let mut statuses: List[h3.qpack.Field] = list.new()
     list.push(mut statuses, field(b":status", b"200"))
@@ -158,8 +165,11 @@ fn qpack_static_vectors() -> Result[(), ()] {
     // Encoder stream: only Set Dynamic Table Capacity 0 (0x20); capacity 1 (0x21) and an
     // insert with static name reference (c0 00) are QPACK_ENCODER_STREAM_ERROR (§4.3).
     let mut decoder = result.unwrap(h3.qpack.decoder(0, 0))
-    same(result.unwrap(h3.qpack.receive_encoder(mut decoder, hex(b"2020"))), 2,
-        "capacity 0 accepted")
+    same(
+        result.unwrap(h3.qpack.receive_encoder(mut decoder, hex(b"2020"))),
+        2,
+        "capacity 0 accepted",
+    )
     if let Error(EncoderStream) = h3.qpack.receive_encoder(mut decoder, hex(b"21")) {} else {
         fail("Set Dynamic Table Capacity 1 accepted")
     }
@@ -170,8 +180,11 @@ fn qpack_static_vectors() -> Result[(), ()] {
     // Acknowledgment (1, §4.4.1) or Insert Count Increment (00, §4.4.3) is an error.
     let mut encoder = result.unwrap(h3.qpack.encoder(0, 0, 0, 0))
     same(result.unwrap(h3.qpack.receive_decoder(mut encoder, hex(b"44"))), 1, "stream cancellation")
-    same(result.unwrap(h3.qpack.receive_decoder(mut encoder, hex(b"447f"))), 1,
-        "partial cancellation waits")
+    same(
+        result.unwrap(h3.qpack.receive_decoder(mut encoder, hex(b"447f"))),
+        1,
+        "partial cancellation waits",
+    )
     if let Error(DecoderStream) = h3.qpack.receive_decoder(mut encoder, hex(b"84")) {} else {
         fail("a Section Acknowledgment accepted")
     }
@@ -196,8 +209,9 @@ fn huffman_vector(plain: Bytes, coded: Bytes) {
 
 fn huffman_refused(coded: Bytes) {
     let mut back: Bytes = list.new()
-    if let Error(Malformed) = h3.field_coding.huffman_decode(coded, 0, list.len(coded), 1024,
-        mut back) {} else {
+    if let Error(
+        Malformed,
+    ) = h3.field_coding.huffman_decode(coded, 0, list.len(coded), 1024, mut back) {} else {
         fail("a malformed Huffman string decoded")
     }
 }
@@ -226,11 +240,17 @@ fn huffman_round_trip_and_vectors() -> Result[(), ()] {
     huffman_vector(b"307", hex(b"640eff"))
     huffman_vector(b"private", hex(b"aec3771a4b"))
     huffman_vector(b"gzip", hex(b"9bd9ab"))
-    huffman_vector(b"Mon, 21 Oct 2013 20:13:21 GMT",
-        hex(b"d07abe941054d444a8200595040b8166e082a62d1bff"))
+    huffman_vector(
+        b"Mon, 21 Oct 2013 20:13:21 GMT",
+        hex(b"d07abe941054d444a8200595040b8166e082a62d1bff"),
+    )
     huffman_vector(b"https://www.example.com", hex(b"9d29ad171863c78f0b97c8e9ae82ae43d3"))
-    huffman_vector(b"foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1", hex(
-        b"94e7821dd7f2e6c7b335dfdfcd5b3960d5af27087f3672c1ab270fb5291f9587316065c003ed4ee5b1063d5007"))
+    huffman_vector(
+        b"foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1",
+        hex(
+            b"94e7821dd7f2e6c7b335dfdfcd5b3960d5af27087f3672c1ab270fb5291f9587316065c003ed4ee5b1063d5007",
+        ),
+    )
     // Every byte string of length 0 to 3.
     let mut coded: Bytes = list.with_capacity(16)
     let mut back: Bytes = list.with_capacity(4)
@@ -258,8 +278,15 @@ fn huffman_round_trip_and_vectors() -> Result[(), ()] {
     huffman_refused(hex(b"18"))
     // A decode that would pass its limit stops there.
     let mut short: Bytes = list.new()
-    if let Error(TooLong) = h3.field_coding.huffman_decode(hex(b"f1e3c2e5f23a6ba0ab90f4ff"), 0, 12,
-        14, mut short) {} else {
+    if let Error(
+        TooLong,
+    ) = h3.field_coding.huffman_decode(
+        hex(b"f1e3c2e5f23a6ba0ab90f4ff"),
+        0,
+        12,
+        14,
+        mut short,
+    ) {} else {
         fail("a Huffman decode ran past its limit")
     }
     same(list.len(short), 14, "the decode stopped at its limit")
@@ -281,51 +308,69 @@ fn wt_wire_gen() -> std.prop.Gen[Bytes] {
     let mut arms: List[std.prop.Gen[Bytes]] = list.new()
     list.push(mut arms, std.prop.bytes_of(0, 256))
     // Varint pairs (frame and capsule heads, SETTINGS pairs) at 0, 2^62-1 and one past the rest.
-    list.push(mut arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let mut out: Bytes = list.new()
-        let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
-        for _ in 0u64 .. 2 * std.prop.below(mut src, 4) {
-            wt_push_varint(mut src, list.len(tail), mut out)
-        }
-        list.append(mut out, tail)
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "wt_varints(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+                for _ in 0u64 .. 2 * std.prop.below(mut src, 4) {
+                    wt_push_varint(mut src, list.len(tail), mut out)
+                }
+                list.append(mut out, tail)
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "wt_varints(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     // QPACK sections: prefix 00 00, then field lines with prefixed integers at their
     // continuation edge and string lengths one past the rest.
-    list.push(mut arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let mut out: Bytes = list.new()
-        list.push(mut out, 0u8)
-        list.push(mut out, 0u8)
-        for _ in 0u64 .. std.prop.below(mut src, 4) {
-            match std.prop.below(mut src, 4) {
-                0 => list.push(mut out, 0xc0u8 | int.narrow(std.prop.below(mut src, 64))),
-                1 => list.append(mut out, b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"),
-                2 => {
-                    list.push(mut out, 0x50u8 | int.narrow(std.prop.below(mut src, 16)))
-                    let n = std.prop.below(mut src, 8)
-                    list.push(mut out, int.narrow(std.prop.below(mut src, 2) * 0x80 + n +
-                        std.prop.below(mut src, 2)))
-                    for _ in 0u64 .. n {
-                        list.push(mut out, int.truncate(std.prop.word(mut src)))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                list.push(mut out, 0u8)
+                list.push(mut out, 0u8)
+                for _ in 0u64 .. std.prop.below(mut src, 4) {
+                    match std.prop.below(mut src, 4) {
+                        0 => list.push(mut out, 0xc0u8 | int.narrow(std.prop.below(mut src, 64))),
+                        1 => list.append(mut out, b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"),
+                        2 => {
+                            list.push(mut out, 0x50u8 | int.narrow(std.prop.below(mut src, 16)))
+                            let n = std.prop.below(mut src, 8)
+                            list.push(
+                                mut out,
+                                int.narrow(
+                                    std.prop.below(mut src, 2) * 0x80
+                                        + n
+                                        + std.prop.below(mut src, 2),
+                                ),
+                            )
+                            for _ in 0u64 .. n {
+                                list.push(mut out, int.truncate(std.prop.word(mut src)))
+                            }
+                        },
+                        _ => {
+                            list.push(mut out, 0x20u8 | int.narrow(std.prop.below(mut src, 16)))
+                            let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 12))
+                            list.append(mut out, tail)
+                        },
                     }
-                },
-                _ => {
-                    list.push(mut out, 0x20u8 | int.narrow(std.prop.below(mut src, 16)))
-                    let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 12))
-                    list.append(mut out, tail)
-                },
-            }
-        }
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "qpack_section(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "qpack_section(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     std.prop.one_of(take arms)
 }
 
@@ -642,8 +687,12 @@ fn reviewed_qpack() -> Result[(), ()] {
             let partials = reviewed_count(string.slice(schedules, colon + 1, stop))
             let (first, shown, steps) = reviewed_qpack_case(selector, raw, ends)
             let (second, replayed, again) = reviewed_qpack_case(selector, raw, ends)
-            if first != second || shown != replayed || steps != again || reviewed_qpack_name(
-                first) != class || shown != projection || steps != partials {
+            if first != second
+                || shown != replayed
+                || steps != again
+                || reviewed_qpack_name(first) != class
+                || shown != projection
+                || steps != partials {
                 fail(string.from(id))
             }
             s = stop + 1

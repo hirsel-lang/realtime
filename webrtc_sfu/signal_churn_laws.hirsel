@@ -12,11 +12,13 @@ const SUBSCRIBER: u32 = 1
 const CHURN_ROUNDS: u32 = 6
 
 fn fail_on(d: Departure, take what: String) -> Never {
-    let mut m = string.from(match d {
-        Leaves => "(left) ",
-        Dropped => "(lost from the snapshot) ",
-        Refuses => "(refused re-offer) ",
-    })
+    let mut m = string.from(
+        match d {
+            Leaves => "(left) ",
+            Dropped => "(lost from the snapshot) ",
+            Refuses => "(refused re-offer) ",
+        },
+    )
     string.push(mut m, what)
     fail(take m)
 }
@@ -167,8 +169,8 @@ fn churn_run(net: Net, clock: Clock) waits {
         let late = list.len(r.refused)
         say_as(mut r, SUBSCRIBER, Unsubscribe(id))
         until_idle(mut r)
-        if list.len(r.refused) != late + 1 || r.refused[late] != (SUBSCRIBER, signal.code(
-            NoPublication), ForUnsubscribe(id)) {
+        if list.len(r.refused) != late + 1
+            || r.refused[late] != (SUBSCRIBER, signal.code(NoPublication), ForUnsubscribe(id)) {
             fail_on(d, "the departed publication did not receive its correlated refusal")
         }
         if d == Refuses {
@@ -341,8 +343,11 @@ fn subscribed_reports_reused_section(tasks: Tasks) -> Result[(), router.RouterEr
         } else {
             b"c"
         }
-        if to != SUBSCRIBER || id != expected || k != section || mid != expected_mid ||
-            generation != epoch {
+        if to != SUBSCRIBER
+            || id != expected
+            || k != section
+            || mid != expected_mid
+            || generation != epoch {
             fail("acknowledgment named the wrong publication, section, MID or generation")
         }
     }
@@ -452,24 +457,31 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
     let mut numbers: List[u16] = list.new()
     for i in before .. list.len(r.h.seen) {
         let packet = r.h.seen[i]
-        if packet.kind == KIND_RTP && packet.to == addr_of(3) && packet.ssrc == primary &&
-            packet.mark == mark_for(2) {
+        if packet.kind == KIND_RTP
+            && packet.to == addr_of(3)
+            && packet.ssrc == primary
+            && packet.mark == mark_for(2) {
             list.push(mut numbers, packet.seq)
         }
     }
-    if list.len(numbers) != 2 || numbers[1] != int.wrapping_add(numbers[0], 1u16) || !reaches_from(
-        r.h, before, 1, other, 2) {
+    if list.len(numbers) != 2
+        || numbers[1] != int.wrapping_add(numbers[0], 1u16)
+        || !reaches_from(r.h, before, 1, other, 2) {
         fail("both receivers must have received the original stream")
     }
     say_as(mut r, 3, Target(old, base_layer()))
     say_as(mut r, 3, Unsubscribe(old))
     until_idle(mut r)
-    if list.len(r.targeted) != 1 || r.targeted[0] != (3u32, old) || list.len(r.stopped) != 1 ||
-        list.len(r.refused) != 0 {
+    if list.len(r.targeted) != 1
+        || r.targeted[0] != (3u32, old)
+        || list.len(r.stopped) != 1
+        || list.len(r.refused) != 0 {
         fail("target and unsubscribe each require one answer")
     }
-    let requests: Inline[signal.Signal, 4] = [Offer(1, b""), Subscribe(old, base_layer()), Target(
-        old, base_layer()), Unsubscribe(old)]
+    let requests: Inline[
+        signal.Signal,
+        4,
+    ] = [Offer(1, b""), Subscribe(old, base_layer()), Target(old, base_layer()), Unsubscribe(old)]
     for request in requests {
         if outcome_count(r, 3, request) != 1 {
             fail("an accepted request needs exactly one matching outcome")
@@ -480,8 +492,12 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
     let Some(rtx_stop) = stop.rtx else {
         fail("missing RTX stop")
     }
-    if to != 3 || id != old || stop.primary.ssrc != primary || stop.primary.index != Some(first +
-        1) || Some(rtx_stop.ssrc) != repair || stop.fec != None {
+    if to != 3
+        || id != old
+        || stop.primary.ssrc != primary
+        || stop.primary.index != Some(first + 1)
+        || Some(rtx_stop.ssrc) != repair
+        || stop.fec != None {
         fail("the withdrawal named the wrong stream or packet bound")
     }
     let after = list.len(r.h.seen)
@@ -497,8 +513,10 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
     let offers = list.len(r.offers)
     until_idle(mut r)
     settle_offers(mut r, offers)
-    if list.len(r.refused) != 1 || r.refused[0] != (3u32, signal.code(NoPublication),
-        ForUnsubscribe(old)) || list.len(r.stopped) != 1 || list.len(r.subscribed) != 3 {
+    if list.len(r.refused) != 1
+        || r.refused[0] != (3u32, signal.code(NoPublication), ForUnsubscribe(old))
+        || list.len(r.stopped) != 1
+        || list.len(r.subscribed) != 3 {
         fail("an unknown subscription gets exactly its own refusal")
     }
     let gen = seat_of_peer(r, 3).gen
@@ -515,8 +533,13 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
         } else {
             3u64
         }
-        if p != 3 || publication != expected || section != 1 || mid != b"c" || generation !=
-            epoch || source.version != version || (i == 2 && source.primary == primary) {
+        if p != 3
+            || publication != expected
+            || section != 1
+            || mid != b"c"
+            || generation != epoch
+            || source.version != version
+            || (i == 2 && source.primary == primary) {
             fail("the reused MID did not bind the new publication and offer version")
         }
         let mut matched = false
@@ -525,8 +548,9 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
                 let mut desc = sdp.description()
                 result.unwrap(sdp.parse(text, mut desc))
                 let pair = desc.sections[1].rtx_pairs[0]
-                matched = desc.origin_version == version && source.primary == pair.0 &&
-                    source.rtx == Some(pair.1)
+                matched = desc.origin_version == version
+                    && source.primary == pair.0
+                    && source.rtx == Some(pair.1)
             }
         }
         if !matched {
@@ -553,18 +577,27 @@ fn live_offer_adds_receive_section(tasks: Tasks) -> Result[(), router.RouterErro
     say_as(mut r, 1, Offer(2, browser_answer(1)))
     say_as(mut r, 1, Offer(2, browser_answer(1)))
     until_idle(mut r)
-    if list.len(r.members) != 1 || list.len(r.answers) != 2 || list.len(r.pubs) != 1 || list.len(
-        r.refused) != 0 || list.len(r.fenced) != 0 {
+    if list.len(r.members) != 1
+        || list.len(r.answers) != 2
+        || list.len(r.pubs) != 1
+        || list.len(r.refused) != 0
+        || list.len(r.fenced) != 0 {
         fail("live extension did not settle once")
     }
     let original: (u32, u64, Bytes) = clone(r.answers[1])
     let (to, version, take answer) = take original
     let mut d = sdp.description()
     result.unwrap(sdp.parse(answer, mut d))
-    if to != 1 || version != 2 || d.origin_version != 2 || list.len(d.sections) != 3 ||
-        d.sections[0].mid[0] != b'a' || d.sections[1].mid[0] != b'c' || d.sections[2].mid[0] !=
-        b'd' || d.sections[2].mid_len != 1 || d.sections[2].media != Video || d.sections[2].dir !=
-        SendOnly {
+    if to != 1
+        || version != 2
+        || d.origin_version != 2
+        || list.len(d.sections) != 3
+        || d.sections[0].mid[0] != b'a'
+        || d.sections[1].mid[0] != b'c'
+        || d.sections[2].mid[0] != b'd'
+        || d.sections[2].mid_len != 1
+        || d.sections[2].media != Video
+        || d.sections[2].dir != SendOnly {
         fail("the live answer did not append sendonly video on MID d at origin version 2")
     }
     say_as(mut r, 1, Offer(2, browser_answer(1)))

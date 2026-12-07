@@ -2,25 +2,57 @@
 /// oracle: CONC-17 charges each worker two 64-slot connections. Each costs 64 plus slots times item size plus content. The selected roster has zero content and one maximum offer plus ICE needs 32,032 bytes.
 @test
 fn funded_signal_pool() -> Result[(), ()] {
-    let envelope = std.data.Limits(input_bytes: 512, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let f = result.unwrap(read_funding(
+    let envelope = std.data.Limits(
+        input_bytes: 512,
+        depth: 8,
+        nodes: 32,
+        collection: 16,
+        decoded_bytes: 2048,
+        comparison_bytes: 2048,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let f = result
+        .unwrap(read_funding(
         b"signal.FundingSettings(roster_bytes: Some(0), builds_bytes: Some(32032), hello_bytes: Some(0), finished_bytes: Some(64000), inflight: Some(3))",
-        envelope))
-    let session = peer.PeerLimits(sections: 2, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
+        envelope,
+    ))
+    let session = peer.PeerLimits(
+        sections: 2,
+        down_tracks: 1,
+        rtx_bytes: 1500,
+        pacer_packets: 8,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let queues = units.DEFAULT_MEDIA_QUEUES
-    let mut limits = PoolLimits(units: 2, unit_bytes: 0, rooms: 1, sessions: 2, funding: f,
-        media_take: 4, room_pps: 10, open_pps: None)
+    let mut limits = PoolLimits(
+        units: 2,
+        unit_bytes: 0,
+        rooms: 1,
+        sessions: 2,
+        funding: f,
+        media_take: 4,
+        room_pps: 10,
+        open_pps: None,
+    )
     let plane = units.Plane(inflight: 3, rooms: 1, media_take: 4)
     let bounds = router.pool_bounds(2, 1, 2, session)
-    let worker = units.fixed_bytes(1, 2, plane, queues, bounds) + 128 + 64 * bytes[Sibling] + 64 *
-        bytes[Build] + 32032
-    let entry = units.fixed_bytes(0, 2, plane, queues, bounds) + 128 + 64 * bytes[Result[Hello,
-        ServeError]] + 1024 * bytes[Finished] + 64000 + option.unwrap(
-        charge.channel(bytes[peer.RoomId], 2))
+    let worker = units.fixed_bytes(1, 2, plane, queues, bounds)
+        + 128
+        + 64 * bytes[Sibling]
+        + 64 * bytes[Build]
+        + 32032
+    let entry = units.fixed_bytes(0, 2, plane, queues, bounds)
+        + 128
+        + 64 * bytes[Result[Hello, ServeError]]
+        + 1024 * bytes[Finished]
+        + 64000
+        + option.unwrap(charge.channel(bytes[peer.RoomId], 2))
     limits.unit_bytes = worker - 1
     match reserve_unit(1, limits, session, queues) {
         Error(Router(Capacity(c))) if c.requested == worker && c.available == worker - 1 => {},
@@ -46,8 +78,11 @@ fn funded_signal_pool() -> Result[(), ()] {
     bad.builds_bytes = 1099511627776
     funding_refused(bad, "place.sfu.builds_bytes")
     bad = f
-    bad.finished_bytes = 32000 + option.unwrap(charge.seq(1, 2)) + option.unwrap(charge.seq(bytes[(
-        u8, sdp.Media, sdp.Id)], 2)) - 1
+    bad
+        .finished_bytes = 32000
+        + option.unwrap(charge.seq(1, 2))
+        + option.unwrap(charge.seq(bytes[(u8, sdp.Media, sdp.Id)], 2)) -
+        1
     funding_refused(bad, "place.sfu.finished_bytes")
     bad.finished_bytes = 1099511627776
     funding_refused(bad, "place.sfu.finished_bytes")
@@ -73,16 +108,32 @@ fn funding_refused(f: Funding, name: String) {
 /// oracle: At width two the client costs one 4,096-byte task with a RoomHandle result, two channels each with two typed slots, one note channel with one u64 slot, and two adapter output slots. A third message is dropped while the first two retain order.
 @test
 fn funded_room_client() -> Result[(), ()] {
-    let envelope = std.data.Limits(input_bytes: 256, depth: 6, nodes: 24, collection: 8,
-        decoded_bytes: 1024, comparison_bytes: 1024, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let f = result.unwrap(read_funding(
-        b"signal.FundingSettings(room_client_bytes: Some(4096), room_out: Some(2))", envelope))
+    let envelope = std.data.Limits(
+        input_bytes: 256,
+        depth: 6,
+        nodes: 24,
+        collection: 8,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let f = result
+        .unwrap(read_funding(
+        b"signal.FundingSettings(room_client_bytes: Some(4096), room_out: Some(2))",
+        envelope,
+    ))
     let message: Option[u8] = None
     let client = result.unwrap(client_reservation(f, (None : Option[()]), message))
-    let expected = 288 + bytes[runner.RoomHandle] + 4096 + 192 + 2 * bytes[Entry[(), u8]] + 2 *
-        bytes[Outgoing[(), u8]] + bytes[u64] + option.unwrap(
-        charge.seq(bytes[runner.room_client.RoomOut[(), u8]], 2))
+    let expected = 288
+        + bytes[runner.RoomHandle]
+        + 4096
+        + 192
+        + 2 * bytes[Entry[(), u8]]
+        + 2 * bytes[Outgoing[(), u8]]
+        + bytes[u64]
+        + option.unwrap(charge.seq(bytes[runner.room_client.RoomOut[(), u8]], 2))
     if client.price != expected {
         fail("wrong room task and channel reservation")
     }
@@ -106,11 +157,26 @@ fn funded_room_client() -> Result[(), ()] {
     funding_refused(bad, "place.sfu.room_client_bytes")
     bad.room_client_bytes = 0xffffffffffffffff
     funding_refused(bad, "place.sfu.room_client_bytes")
-    let room = router.RoomLimits(participants: 1, ids: 1, publications: 1, down_tracks: 1,
-        audio_forward: 0, pause_delay_ms: 5000, pause: false)
-    let session = peer.PeerLimits(sections: 2, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
+    let room = router.RoomLimits(
+        participants: 1,
+        ids: 1,
+        publications: 1,
+        down_tracks: 1,
+        audio_forward: 0,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
+    let session = peer.PeerLimits(
+        sections: 2,
+        down_tracks: 1,
+        rtx_bytes: 1500,
+        pacer_packets: 8,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let cost = room_cost(room, session, client)
     let need = cost.replicated + cost.per_session + control_bytes(room) + expected
     let mut free: List[u64] = list.new()

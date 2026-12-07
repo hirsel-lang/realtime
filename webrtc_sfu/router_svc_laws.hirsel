@@ -24,11 +24,23 @@ fn svc_plan(plain: Bytes, kbps: u16, dd: Bytes) -> Bytes {
 }
 
 fn svc_leg(mut r: router.Router, id: u64, bps: u64, offer: Bytes) -> Watched {
-    let limits = peer.PeerLimits(sections: 8, down_tracks: 4, rtx_bytes: 1048576, pacer_packets: 64,
-        start_bps: bps, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
-    Watched(c: admit_limits(mut r, 4060 + id, offer, id, limits), vp8: false, dd: 3,
-        t: nothing_taken())
+    let limits = peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 1048576,
+        pacer_packets: 64,
+        start_bps: bps,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
+    Watched(
+        c: admit_limits(mut r, 4060 + id, offer, id, limits),
+        vp8: false,
+        dd: 3,
+        t: nothing_taken(),
+    )
 }
 
 // Follow the references on the subscriber's own wire, including translated frame numbers.
@@ -38,8 +50,9 @@ fn svc_closed(l: Taken) {
     for dd in l.dds {
         let frame = result.unwrap(media_bits.dependency.parse(dd, mut structure))
         let mut refs = frame.references
-        while let Some(delta) = result.unwrap(
-            media_bits.dependency.next_reference(dd, view structure, mut refs)) {
+        while let Some(
+            delta,
+        ) = result.unwrap(media_bits.dependency.next_reference(dd, view structure, mut refs)) {
             let want = int.wrapping_sub(frame.number, int.narrow(delta))
             let mut found = false
             for earlier in seen {
@@ -222,8 +235,16 @@ fn svc_measures_the_forwarded_vp9_layers() -> Result[(), router.RouterError] {
     leg.dd = 0
     let pv = router.publish(mut r, room, p.who, 0)?
     let start = 10 * MS
-    router.subscribe(mut r, room, leg.c.who, pv, 0, Layer(encoding: 0, spatial: 2, temporal: 0),
-        start, mut out)?
+    router.subscribe(
+        mut r,
+        room,
+        leg.c.who,
+        pv,
+        0,
+        Layer(encoding: 0, spatial: 2, temporal: 0),
+        start,
+        mut out,
+    )?
     let packets = vectors.vp9_l3t3()
     for k in 0u64 .. list.len(packets) {
         let packet = if k == 0 {
@@ -260,8 +281,11 @@ fn svc_measures_the_forwarded_vp9_layers() -> Result[(), router.RouterError] {
         if epoch == 2 {
             svc_bodies(leg.t, b"\x00", "a stale rate and a fresh structure select the planned base")
         } else {
-            svc_bodies(leg.t, b"\x00\x01\x02\x03\x04\x05\x06",
-                "fresh measured S2T0 or the whole-encoding fallback")
+            svc_bodies(
+                leg.t,
+                b"\x00\x01\x02\x03\x04\x05\x06",
+                "fresh measured S2T0 or the whole-encoding fallback",
+            )
         }
     }
     Ok(())

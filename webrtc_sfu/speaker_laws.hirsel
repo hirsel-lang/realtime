@@ -33,8 +33,13 @@ fn voiced(mut cs: srtp.Session, n: u64, level: u8, v: bool) -> Bytes {
     let mut w = rtp.ext.writer()
     result.unwrap(rtp.ext.put(mut w, m, Mid, b"a", 0, 1))
     result.unwrap(rtp.ext.put_level(mut w, m, v, level))
-    let f = rtp.header.Fields(marker: false, pt: 111, seq: int.truncate(n), ts: int.truncate(960 *
-        n), ssrc: MEDIA_SSRC)
+    let f = rtp.header.Fields(
+        marker: false,
+        pt: 111,
+        seq: int.truncate(n),
+        ts: int.truncate(960 * n),
+        ssrc: MEDIA_SSRC,
+    )
     let mut b: Bytes = list.with_capacity(1500)
     let _ = result.unwrap(rtp.header.write(mut b, f, view w))
     list.append(mut b, b"\xfc\xff\xfe")
@@ -43,8 +48,15 @@ fn voiced(mut cs: srtp.Session, n: u64, level: u8, v: bool) -> Bytes {
 }
 
 fn speaker_limits(n: u8) -> router.RoomLimits {
-    router.RoomLimits(participants: 16, ids: 16, publications: 8, down_tracks: 8, audio_forward: n,
-        pause_delay_ms: 5000, pause: false)
+    router.RoomLimits(
+        participants: 16,
+        ids: 16,
+        publications: 8,
+        down_tracks: 8,
+        audio_forward: n,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
 }
 
 // Round `k` of 20 ms packets falls at 10 ms + 20 ms k.
@@ -52,8 +64,12 @@ fn round_at(k: u64) -> u64 {
     10 * MS + 20 * MS * k
 }
 
-fn scores_are(r: router.Router, ps: List[router.PublicationId], want: Inline[i64, 4],
-    take what: String) {
+fn scores_are(
+    r: router.Router,
+    ps: List[router.PublicationId],
+    want: Inline[i64, 4],
+    take what: String,
+) {
     for i in 0u64 .. 4u64 {
         if router.speaker_score(r, room_id(), ps[i]) != Some(want[i]) {
             fail(take what)
@@ -84,22 +100,28 @@ fn w12_packet(p: u64, k: u64) -> Option[(u64, u8)] {
         return Some((k, 10))
     }
     if p == 1 {
-        return Some((k, if k >= 1 && k <= 8 {
-            20u8
-        } else {
-            50u8
-        }))
+        return Some((
+            k,
+            if k >= 1 && k <= 8 {
+                20u8
+            } else {
+                50u8
+            },
+        ))
     }
     let (loud, n) = if p == 2 {
         (24u8, 9u64)
     } else {
         (29u8, 16u64)
     }
-    Some((k, if k >= 1 && place(k) <= n {
-        loud
-    } else {
-        60u8
-    }))
+    Some((
+        k,
+        if k >= 1 && place(k) <= n {
+            loud
+        } else {
+            60u8
+        },
+    ))
 }
 
 /// bug: count a reordered packet's level or duration, apply the 40 % rule as strictly greater, skip the reset to 0 below it, smooth with a rounding other than floor, keep a score past 800 ms of silence, rank a Q16 tie by publication instead of participant, or raise `Speakers` when the top 8 did not change.
@@ -160,8 +182,12 @@ fn active_speaker_scores() -> Result[(), router.RouterError] {
             scores_are(r, ps, [13816i64, 1747i64, 1240i64, 1240i64], "window 1 scores")
         }
         if k == 40 {
-            scores_are(r, ps, [18421i64, 0i64, 1653i64, 1653i64],
-                "window 2 scores: the reordered packet changes nothing and 160 ms is the floor")
+            scores_are(
+                r,
+                ps,
+                [18421i64, 0i64, 1653i64, 1653i64],
+                "window 2 scores: the reordered packet changes nothing and 160 ms is the floor",
+            )
         }
         if k == 60 {
             scores_are(r, ps, [18421i64, 0i64, 1791i64, 1791i64], "window 3 scores")
@@ -408,8 +434,17 @@ fn quiet_speakers_fill_free_slots() -> Result[(), router.RouterError] {
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     let mut ssrcs: Inline[u32, 4] = [0u32; 4]
     for p in 0u64 .. 4u64 {
-        result.unwrap(
-            router.subscribe(mut r, room_id(), l.who, ps[p], int.narrow(p), base, 0, mut out))
+        result
+            .unwrap(router.subscribe(
+            mut r,
+            room_id(),
+            l.who,
+            ps[p],
+            int.narrow(p),
+            base,
+            0,
+            mut out,
+        ))
         let (m, _) = option.unwrap(router.track_ssrcs(r, room_id(), l.who, ps[p]))
         ssrcs[p] = m
     }
@@ -483,8 +518,15 @@ fn audio_forward_without_level() -> Result[(), router.RouterError] {
             fail("measured level 127 took the forwarding slot")
         }
         peer.clear_outbox(mut out)
-        let packet = media_carrying(mut active.cs, MEDIA_SSRC, int.truncate(k), int.truncate(960 *
-            k), b"a", 111, b"\x78\x30\x2c\x33")
+        let packet = media_carrying(
+            mut active.cs,
+            MEDIA_SSRC,
+            int.truncate(k),
+            int.truncate(960 * k),
+            b"a",
+            111,
+            b"\x78\x30\x2c\x33",
+        )
         feed(mut r, now, active.who, active.at, packet, mut out)
         let got = received(mut listener, out)
         if k >= 20 {
@@ -496,17 +538,28 @@ fn audio_forward_without_level() -> Result[(), router.RouterError] {
             fail("the gate opened before the first window closed")
         }
     }
-    if router.speaker_score(r, room_id(), muted) != Some(0) || router.speaker_score(r, room_id(),
-        unleveled) != Some(0) {
+    if router.speaker_score(r, room_id(), muted) != Some(0)
+        || router.speaker_score(r, room_id(), unleveled) != Some(0) {
         fail("silent or unmeasured audio changed the speaker score")
     }
     Ok(())
 }
 
 fn profiled(seed: u64, input: Bytes) -> (router.Router, Client, router.PublicationId) {
-    let timing = match signal.read_timing(input, std.data.Limits(input_bytes: 1024, depth: 8,
-        nodes: 32, collection: 16, decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1,
-        validation_steps: 0, validation_bytes: 0)) {
+    let timing = match signal.read_timing(
+        input,
+        std.data.Limits(
+            input_bytes: 1024,
+            depth: 8,
+            nodes: 32,
+            collection: 16,
+            decoded_bytes: 2048,
+            comparison_bytes: 2048,
+            diagnostics: 1,
+            validation_steps: 0,
+            validation_bytes: 0,
+        ),
+    ) {
         Ok(t) => t,
         Error(_) => fail("a speaker profile inside its bounds was refused"),
     }
@@ -525,8 +578,10 @@ fn speaker_profile_scores() -> Result[(), router.RouterError] {
     let mut inputs: List[Bytes] = list.new()
     list.push(mut inputs, b"signal.TimingSettings()")
     list.push(mut inputs, b"signal.TimingSettings(speaker_active_level: Some(20))")
-    list.push(mut inputs,
-        b"signal.TimingSettings(speaker_window_ms: Some(200), speaker_active_ms: Some(80))")
+    list.push(
+        mut inputs,
+        b"signal.TimingSettings(speaker_window_ms: Some(200), speaker_active_ms: Some(80))",
+    )
     let at_ten: Inline[i64, 3] = [0, 0, 1381]
     let at_twenty: Inline[i64, 3] = [1381, 0, 1841]
     for i in 0u64 .. 3u64 {

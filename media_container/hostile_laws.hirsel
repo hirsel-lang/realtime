@@ -1,28 +1,37 @@
 fn hostile_probe_bytes(input: Bytes) waits {
     let limits = probe.Limits(metadata_bytes: 8192, top_elements: 8, tracks: 4)
-    let _ = probe.video_probe(list.len(input), limits, scoped fn(at: u64, n: u64) -> Result[Bytes,
-        probe.Error] {
-        if at > list.len(input) || n > list.len(input) - at {
-            return Error(ShortRead)
-        }
-        Ok(clone(list.slice(input, at, at + n)))
-    })
+    let _ = probe.video_probe(
+        list.len(input),
+        limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, probe.Error] {
+            if at > list.len(input) || n > list.len(input) - at {
+                return Error(ShortRead)
+            }
+            Ok(clone(list.slice(input, at, at + n)))
+        },
+    )
     let mp4_limits = mp4.VodLimits(metadata_bytes: 8192, top_boxes: 8, tracks: 4)
-    let _ = mp4.video_probe(list.len(input), mp4_limits, scoped fn(at: u64, n: u64) -> Result[Bytes,
-        mp4.VodError] {
-        if at > list.len(input) || n > list.len(input) - at {
-            return Error(ReadFailed)
-        }
-        Ok(clone(list.slice(input, at, at + n)))
-    })
+    let _ = mp4.video_probe(
+        list.len(input),
+        mp4_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+            if at > list.len(input) || n > list.len(input) - at {
+                return Error(ReadFailed)
+            }
+            Ok(clone(list.slice(input, at, at + n)))
+        },
+    )
     let webm_limits = webm.ProbeLimits(metadata_bytes: 8192, top_elements: 8, tracks: 4)
-    let _ = webm.video_probe(list.len(input), webm_limits, scoped fn(at: u64, n: u64) -> Result[
-        Bytes, webm.ProbeError] {
-        if at > list.len(input) || n > list.len(input) - at {
-            return Error(ProbeReadFailed)
-        }
-        Ok(clone(list.slice(input, at, at + n)))
-    })
+    let _ = webm.video_probe(
+        list.len(input),
+        webm_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
+            if at > list.len(input) || n > list.len(input) - at {
+                return Error(ProbeReadFailed)
+            }
+            Ok(clone(list.slice(input, at, at + n)))
+        },
+    )
     let _ = ogg.read(input, 0)
 }
 
@@ -63,18 +72,28 @@ fn media_container_hostile_inputs() -> Result[(), ()] waits {
 fn media_container_probe_limits() -> Result[(), ()] waits {
     let webm_input = sparse_webm_fixture()
     let tight = webm.ProbeLimits(metadata_bytes: 1, top_elements: 8, tracks: 2)
-    if let Error(ProbeLimit) = webm.video_probe(list.len(webm_input), tight, scoped fn(at: u64,
-        n: u64) -> Result[Bytes, webm.ProbeError] {
-        Ok(clone(list.slice(webm_input, at, at + n)))
-    }) {} else {
+    if let Error(
+        ProbeLimit,
+    ) = webm.video_probe(
+        list.len(webm_input),
+        tight,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
+            Ok(clone(list.slice(webm_input, at, at + n)))
+        },
+    ) {} else {
         fail("top element budget did not raise ProbeLimit")
     }
     let movie = vod_fixture()
     let mp4_tight = mp4.VodLimits(metadata_bytes: 1, top_boxes: 8, tracks: 4)
-    if let Error(ResourceLimit) = mp4.video_probe(list.len(movie), mp4_tight, scoped fn(at: u64,
-        n: u64) -> Result[Bytes, mp4.VodError] {
-        Ok(clone(list.slice(movie, at, at + n)))
-    }) {} else {
+    if let Error(
+        ResourceLimit,
+    ) = mp4.video_probe(
+        list.len(movie),
+        mp4_tight,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+            Ok(clone(list.slice(movie, at, at + n)))
+        },
+    ) {} else {
         fail("metadata budget did not raise ResourceLimit")
     }
     // Byte 232 is the first entry_count byte of the vector's first elst.
@@ -82,22 +101,32 @@ fn media_container_probe_limits() -> Result[(), ()] waits {
     let old: u8 = bad_elst[232]
     bad_elst[232] = old ^ 1u8
     let mp4_limits = mp4.VodLimits(metadata_bytes: 8192, top_boxes: 8, tracks: 4)
-    if let Error(BadTable) = mp4.video_probe(list.len(bad_elst), mp4_limits, scoped fn(at: u64,
-        n: u64) -> Result[Bytes, mp4.VodError] {
-        Ok(clone(list.slice(bad_elst, at, at + n)))
-    }) {} else {
+    if let Error(
+        BadTable,
+    ) = mp4.video_probe(
+        list.len(bad_elst),
+        mp4_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+            Ok(clone(list.slice(bad_elst, at, at + n)))
+        },
+    ) {} else {
         fail("oversized edit-list table did not raise BadTable")
     }
     // moov starts at byte 0; 0x7fffffff fits the claimed file size but exceeds the metadata budget.
     let mut huge_moov: Bytes = clone(movie)
     list.set_word_be(mut huge_moov, 0, 0x7fffffffu32)
-    if let Error(ResourceLimit) = mp4.video_probe(0x7fffffffu64, mp4_limits, scoped fn(at: u64,
-        n: u64) -> Result[Bytes, mp4.VodError] {
-        if at > list.len(huge_moov) || n > list.len(huge_moov) - at {
-            fail("probe read past the vector before refusing the moov size")
-        }
-        Ok(clone(list.slice(huge_moov, at, at + n)))
-    }) {} else {
+    if let Error(
+        ResourceLimit,
+    ) = mp4.video_probe(
+        0x7fffffffu64,
+        mp4_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+            if at > list.len(huge_moov) || n > list.len(huge_moov) - at {
+                fail("probe read past the vector before refusing the moov size")
+            }
+            Ok(clone(list.slice(huge_moov, at, at + n)))
+        },
+    ) {} else {
         fail("oversized moov size did not raise ResourceLimit")
     }
     // Truncated 64-bit largesize box (short_size == 1, only 12 bytes available < 16) and size < 16.
@@ -113,26 +142,41 @@ fn media_container_probe_limits() -> Result[(), ()] waits {
     let webm_limits = webm.ProbeLimits(metadata_bytes: 4096, top_elements: 8, tracks: 2)
     let mut zero_vint: Bytes = clone(webm_input)
     zero_vint[4] = 0
-    if let Error(ProbeFraming(InvalidVint)) = webm.video_probe(list.len(zero_vint), webm_limits,
+    if let Error(
+        ProbeFraming(InvalidVint),
+    ) = webm.video_probe(
+        list.len(zero_vint),
+        webm_limits,
         scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
-        Ok(clone(list.slice(zero_vint, at, at + n)))
-    }) {} else {
+            Ok(clone(list.slice(zero_vint, at, at + n)))
+        },
+    ) {} else {
         fail("zero EBML size vint first byte did not raise InvalidVint")
     }
     let mut unknown_ebml: Bytes = clone(webm_input)
     unknown_ebml[4] = 0xff
-    if let Error(ProbeFraming(Unsupported)) = webm.video_probe(list.len(unknown_ebml), webm_limits,
+    if let Error(
+        ProbeFraming(Unsupported),
+    ) = webm.video_probe(
+        list.len(unknown_ebml),
+        webm_limits,
         scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
-        Ok(clone(list.slice(unknown_ebml, at, at + n)))
-    }) {} else {
+            Ok(clone(list.slice(unknown_ebml, at, at + n)))
+        },
+    ) {} else {
         fail("unknown-size EBML header did not raise Unsupported")
     }
     let mut wrong_root: Bytes = clone(webm_input)
     wrong_root[0] = 0x1b
-    if let Error(ProbeFraming(InvalidElement)) = webm.video_probe(list.len(wrong_root), webm_limits,
+    if let Error(
+        ProbeFraming(InvalidElement),
+    ) = webm.video_probe(
+        list.len(wrong_root),
+        webm_limits,
         scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
-        Ok(clone(list.slice(wrong_root, at, at + n)))
-    }) {} else {
+            Ok(clone(list.slice(wrong_root, at, at + n)))
+        },
+    ) {} else {
         fail("wrong EBML root ID did not raise InvalidElement")
     }
     Ok(())

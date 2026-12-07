@@ -13,13 +13,19 @@ fn ranged_lengths() -> Result[(), ()] {
     let mut s = sender_at(Ranged(AnnexB), 1, 0, counting(), l)
     let mut short = room(99)
     match sframe.seal_ranged(mut s, layout2(0, 4), b"", frame, mut short) {
-        Error(Capacity(c)) => check(c.requested == 100 && c.available == 99 && list.len(short) == 0,
-            "Capacity does not name the wire bound"),
+        Error(
+            Capacity(c),
+        ) => check(
+            c.requested == 100 && c.available == 99 && list.len(short) == 0,
+            "Capacity does not name the wire bound",
+        ),
         _ => fail("a spare under the wire bound is not Capacity"),
     }
     let mut out = room(100)
-    check(result.unwrap(sframe.seal_ranged(mut s, layout2(0, 4), b"", frame, mut out)).ctr == 0,
-        "a Capacity refusal consumed a CTR")
+    check(
+        result.unwrap(sframe.seal_ranged(mut s, layout2(0, 4), b"", frame, mut out)).ctr == 0,
+        "a Capacity refusal consumed a CTR",
+    )
     // 1000 zero bytes then 41, wholly clear: the wire escape adds one 03 per two zeros.
     let mut zeros: Bytes = list.new()
     list.fill(mut zeros, 1000, 0u8)
@@ -27,17 +33,31 @@ fn ranged_lengths() -> Result[(), ()] {
     let zframe = annexb(nals1(copy_of(zeros)))
     let mut zout = room(4096)
     let z = result.unwrap(sframe.seal_ranged(mut s, layout2(0, 1005), b"", zframe, mut zout))
-    check(z.len >= 4 + 1500 && z.len <= ranges.wire_bound(Ranged(AnnexB), 1005 + 16 + 1 + 4 + 2),
-        "an all-zero frame does not reach 3n/2")
+    check(
+        z.len >= 4 + 1500 && z.len <= ranges.wire_bound(Ranged(AnnexB), 1005 + 16 + 1 + 4 + 2),
+        "an all-zero frame does not reach 3n/2",
+    )
     let mut r = receiver_for(Ranged(AnnexB), 1, counting(), 0, l)
     let mut zback = room(4096)
     let _ = open_ok(sframe.open_ranged(mut r, b"", zout, mut zback))
     check(zback == zframe, "an all-zero frame does not round-trip")
     // Bare, l.frame_bytes 64 and 4 ranges: the open bound is 64 + 80 = 144; a frame f bytes long seals to f + 20.
-    let small = sframe.Limits(frame_bytes: 64, window: 64, keys: 4, ranges: 4, jump: 0,
-        kept_steps: 0)
-    let wide = sframe.Limits(frame_bytes: 400, window: 64, keys: 4, ranges: 4, jump: 0,
-        kept_steps: 0)
+    let small = sframe.Limits(
+        frame_bytes: 64,
+        window: 64,
+        keys: 4,
+        ranges: 4,
+        jump: 0,
+        kept_steps: 0,
+    )
+    let wide = sframe.Limits(
+        frame_bytes: 400,
+        window: 64,
+        keys: 4,
+        ranges: 4,
+        jump: 0,
+        kept_steps: 0,
+    )
     let mut b = sender_at(Ranged(Bare), 2, 0, base_of(2), wide)
     let mut rb = receiver_for(Ranged(Bare), 2, base_of(2), 0, small)
     for f in [124u64, 125u64] {
@@ -51,16 +71,20 @@ fn ranged_lengths() -> Result[(), ()] {
         if f == 124 {
             check(opened(got), "a frame at the open bound is refused")
         } else {
-            check(malformed(got) && list.len(back) == 0,
-                "a frame over the open bound is not Malformed")
+            check(
+                malformed(got) && list.len(back) == 0,
+                "a frame over the open bound is not Malformed",
+            )
         }
     }
     for n in 0u64 .. 20 {
         let mut tiny: Bytes = list.new()
         list.fill(mut tiny, n, 0x02u8)
         let mut back = room(64)
-        check(malformed(sframe.open_ranged(mut rb, b"", tiny, mut back)),
-            "a frame under 20 bytes is not Malformed")
+        check(
+            malformed(sframe.open_ranged(mut rb, b"", tiny, mut back)),
+            "a frame under 20 bytes is not Malformed",
+        )
     }
     let mut plain: Bytes = list.new()
     list.fill(mut plain, 30, 0x66u8)
@@ -72,8 +96,10 @@ fn ranged_lengths() -> Result[(), ()] {
         bad[n - 2] = int.truncate(tail >> 8)
         bad[n - 1] = int.truncate(tail)
         let mut back = room(128)
-        check(malformed(sframe.open_ranged(mut rb, b"", bad, mut back)) && list.len(back) == 0,
-            "a bad L is not Malformed")
+        check(
+            malformed(sframe.open_ranged(mut rb, b"", bad, mut back)) && list.len(back) == 0,
+            "a bad L is not Malformed",
+        )
     }
     let mut under = room(29)
     match sframe.open_ranged(mut rb, b"", sealed, mut under) {
@@ -83,40 +109,53 @@ fn ranged_lengths() -> Result[(), ()] {
     // SFRAME-9's refusal order with no memory at all: sealing refuses a noncanonical layout as
     // Invalid and a spent reservation as Unreserved before any Capacity, and opening refuses a
     // bad L as Malformed.
-    let mut fresh = made(sframe.sender(suite(), Ranged(Bare), Fixed(3), sending(base_of(3), 3, 0),
-        0, sframe.Mark(ctr: 0, volume: 0), wide))
+    let mut fresh = made(sframe.sender(
+        suite(),
+        Ranged(Bare),
+        Fixed(3),
+        sending(base_of(3), 3, 0),
+        0,
+        sframe.Mark(ctr: 0, volume: 0),
+        wide,
+    ))
     let mut dry = room(128)
     let mut bad = copy_of(sealed)
     bad[n - 2] = 0u8
     bad[n - 1] = 0u8
     let past = layout2(0, 31)
     let all = ranges.none()
-    let ordered = result.unwrap(bound bytes 0 {
-        let layout = match sframe.seal_ranged(mut b, past, b"", plain, mut dry) {
-            Error(Invalid) => true,
-            _ => false,
-        }
-        let reservation = match sframe.seal_ranged(mut fresh, all, b"", plain, mut dry) {
-            Error(Unreserved) => true,
-            _ => false,
-        }
-        layout && reservation && malformed(sframe.open_ranged(mut rb, b"", bad, mut dry))
-    })
-    check(ordered && list.len(dry) == 0,
-        "a ranged refusal with no memory is Capacity ahead of its SFRAME-9 reason")
+    let ordered = result.unwrap(
+        bound bytes 0 {
+            let layout = match sframe.seal_ranged(mut b, past, b"", plain, mut dry) {
+                Error(Invalid) => true,
+                _ => false,
+            }
+            let reservation = match sframe.seal_ranged(mut fresh, all, b"", plain, mut dry) {
+                Error(Unreserved) => true,
+                _ => false,
+            }
+            layout && reservation && malformed(sframe.open_ranged(mut rb, b"", bad, mut dry))
+        },
+    )
+    check(
+        ordered && list.len(dry) == 0,
+        "a ranged refusal with no memory is Capacity ahead of its SFRAME-9 reason",
+    )
     // SFRAME-9 opening step 6: at every byte limit the frame is refused with nothing appended and
     // its CTR unmarked, or it opens. A refusal that marked the CTR is Replayed at the next limit.
     let mut swept = room(128)
     let mut limit: u64 = 0
     let mut done = false
     while !done {
-        let got = result.unwrap(bound bytes limit {
-            match sframe.open_ranged(mut rb, b"", sealed, mut swept) {
-                Ok(_) => 1u64,
-                Error(Capacity(_)) => 0u64,
-                Error(_) => 2u64,
-            }
-        })
+        let got = result.unwrap(
+            bound bytes limit {
+                match sframe.open_ranged(mut rb, b"", sealed, mut swept) {
+                    Ok(_) => 1u64,
+                    Error(Capacity(_)) => 0u64,
+                    Error(_) => 2u64,
+                }
+            },
+        )
         check(got != 2, "a Capacity refusal changed the receiving state")
         check(got == 1 || list.len(swept) == 0, "a Capacity refusal appended output")
         done = got == 1
@@ -160,8 +199,12 @@ fn edit_holds(edited: Bytes, frame: Bytes, l: sframe.Limits) {
 fn boundary_case() {
     let l = sframe.limits()
     // SC 68 00 00 00 01 42 80 (0..11), SC 67 41 42 80 (11..19), SC 65 88 + 6 hidden (19..31), SC 65 88 + 6 hidden (31..43).
-    let frame = annexb(nals4(unhex("68000000014280"), unhex("67414280"), unhex(
-        "658880a1a2a3a4a5a6"), unhex("658840b1b2b3b4b5b6")))
+    let frame = annexb(nals4(
+        unhex("68000000014280"),
+        unhex("67414280"),
+        unhex("658880a1a2a3a4a5a6"),
+        unhex("658840b1b2b3b4b5b6"),
+    ))
     let layout = layout4(0, 25, 31, 6)
     let mut s = sender_at(Ranged(AnnexB), 4, 0, base_of(4), l)
     let mut out = room(256)
@@ -198,12 +241,16 @@ fn hidden_start_case() {
     }
     let mut out = unhex("00000001")
     ranges.wire_escape(work, 4, list.len(work), mut out)
-    check(list.slice(out, 6, 13) == unhex("aabb0000030001"),
-        "the chosen ciphertext is not on the wire")
+    check(
+        list.slice(out, 6, 13) == unhex("aabb0000030001"),
+        "the chosen ciphertext is not on the wire",
+    )
     let mut r = receiver_for(Ranged(AnnexB), 4, base_of(5), 0, l)
     let mut back = room(256)
-    check(malformed(sframe.open_ranged(mut r, b"", delete_at(out, 10), mut back)),
-        "a start code in a hidden range is not Malformed")
+    check(
+        malformed(sframe.open_ranged(mut r, b"", delete_at(out, 10), mut back)),
+        "a start code in a hidden range is not Malformed",
+    )
 }
 
 // ---------------------------------------------------------------- G1
@@ -212,28 +259,51 @@ fn hidden_start_case() {
 @test
 fn codec_ranges() -> Result[(), ()] {
     let l = sframe.limits()
-    check(same_layout(ranges.vp8(unhex("50420000009d012a8002e001")), layout2(0, 10)),
-        "a VP8 keyframe is not {(0,10)}")
-    check(same_layout(ranges.vp8(unhex("31aa000102")), layout2(0, 3)),
-        "a VP8 interframe is not {(0,3)}")
-    check(same_layout(ranges.vp8(unhex("5042")), layout2(0, 2)),
-        "a 2-byte VP8 frame is not {(0,2)}")
+    check(
+        same_layout(ranges.vp8(unhex("50420000009d012a8002e001")), layout2(0, 10)),
+        "a VP8 keyframe is not {(0,10)}",
+    )
+    check(
+        same_layout(ranges.vp8(unhex("31aa000102")), layout2(0, 3)),
+        "a VP8 interframe is not {(0,3)}",
+    )
+    check(
+        same_layout(ranges.vp8(unhex("5042")), layout2(0, 2)),
+        "a 2-byte VP8 frame is not {(0,2)}",
+    )
     let sps = unescape_codec(fake_sps_optimal())
     // SPS 14 + PPS 4 + SEI 6 + IDR 7, each after a 4-byte start code. The IDR's ue(v)s are
     // 1 + 7 + 17 = 25 bits, so its header and 4 bytes are clear.
-    let au = annexb(
-        nals4(copy_of(sps), unhex("68ce3c80"), unhex("060502aabb80"), unhex("65880096c0aabb")))
+    let au = annexb(nals4(
+        copy_of(sps),
+        unhex("68ce3c80"),
+        unhex("060502aabb80"),
+        unhex("65880096c0aabb"),
+    ))
     match ranges.h264(au, l) {
-        Ok(got) => check(same_layout(got, layout4(0, 31, 36, 9)),
-            "H.264 ranges differ from the hand count"),
+        Ok(
+            got,
+        ) => check(
+            same_layout(got, layout4(0, 31, 36, 9)),
+            "H.264 ranges differ from the hand count",
+        ),
         Error(_) => fail("an H.264 access unit is refused"),
     }
     // VPS, SPS, PPS whole; IDR_W_RADL with 2 flag bits and pps 0 (3 bits); TRAIL_R with 1 flag bit and pps 70 (13 bits).
-    let hevc = annexb(nals5(unhex("40010c01ff"), unhex("42010101"), unhex("4401c172"),
-        unhex("2601a01122"), unhex("0201811c5566")))
+    let hevc = annexb(nals5(
+        unhex("40010c01ff"),
+        unhex("42010101"),
+        unhex("4401c172"),
+        unhex("2601a01122"),
+        unhex("0201811c5566"),
+    ))
     match ranges.h265(hevc, l) {
-        Ok(got) => check(same_layout(got, layout4(0, 32, 34, 8)),
-            "H.265 ranges differ from the hand count"),
+        Ok(
+            got,
+        ) => check(
+            same_layout(got, layout4(0, 32, 34, 8)),
+            "H.265 ranges differ from the hand count",
+        ),
         Error(_) => fail("an H.265 access unit is refused"),
     }
     for mode in [fake_sps_novui(), fake_sps_norestriction(), fake_sps_suboptimal()] {
@@ -244,8 +314,10 @@ fn codec_ranges() -> Result[(), ()] {
         }
         let mut fixed = room(256)
         let _ = result.unwrap(ranges.normalize_h264(frame, mut fixed))
-        check(fixed == annexb(nals1(copy_of(sps))),
-            "normalize_h264 differs from libwebrtc's rewrite")
+        check(
+            fixed == annexb(nals1(copy_of(sps))),
+            "normalize_h264 differs from libwebrtc's rewrite",
+        )
     }
     match ranges.h264(annexb(nals1(copy_of(sps))), l) {
         Ok(got) => check(same_layout(got, layout2(0, 18)), "the optimal SPS is not whole"),
@@ -336,8 +408,10 @@ fn annexb_escaping() -> Result[(), ()] {
             let w = wire_of(body)
             check(!has_emulation(w), "the wire escape leaves an emulation")
             let mut back: Bytes = list.with_capacity(list.len(w))
-            check(ranges.wire_unescape(w, 0, list.len(w), mut back) && back == body,
-                "wire unescape of wire escape is not the body")
+            check(
+                ranges.wire_unescape(w, 0, list.len(w), mut back) && back == body,
+                "wire unescape of wire escape is not the body",
+            )
             if list.len(w) <= LONGEST {
                 let i = index_of(w)
                 check(!image_has(image, i), "two bodies share a wire form")
@@ -350,20 +424,32 @@ fn annexb_escaping() -> Result[(), ()] {
             let w = string_of(n, v)
             let mut back: Bytes = list.with_capacity(n)
             let ok = ranges.wire_unescape(w, 0, n, mut back)
-            check(ok == image_has(image, (power5(n) - 1) / 4 + v),
-                "wire unescape accepts exactly the image")
+            check(
+                ok == image_has(image, (power5(n) - 1) / 4 + v),
+                "wire unescape accepts exactly the image",
+            )
         }
     }
     check(wire_of(unhex("4100")) == unhex("410003"), "a body ending in one 00 is not 41 00 03")
     check(wire_of(unhex("410003")) == unhex("41000303"), "a body ending 00 03 is not 41 00 03 03")
     // H.264 §7.4.1.1 codec_escape appends 03 after a final 00 00 (two trailing zeros), not one.
-    for (raw_hex, want_hex) in [("4100", "4100"), ("410000", "41000003"), ("0000", "000003"), (
-        "41000000", "4100000300"), ("4100000000", "41000003000003")] {
+    for (
+        raw_hex,
+        want_hex,
+    ) in [
+        ("4100", "4100"),
+        ("410000", "41000003"),
+        ("0000", "000003"),
+        ("41000000", "4100000300"),
+        ("4100000000", "41000003000003"),
+    ] {
         let raw = unhex(raw_hex)
         let mut out: Bytes = list.with_capacity(2 * list.len(raw) + 2)
         ranges.codec_escape(raw, 0, list.len(raw), mut out)
-        check(out == unhex(want_hex),
-            "codec_escape trailing 00 00 rule differs from H.264 §7.4.1.1")
+        check(
+            out == unhex(want_hex),
+            "codec_escape trailing 00 00 rule differs from H.264 §7.4.1.1",
+        )
     }
     let l = sframe.limits()
     // A clear NAL ending 00 03, then a secret one.
@@ -447,8 +533,10 @@ fn annexb_escaping() -> Result[(), ()] {
         }
         let mut fixed = room(256)
         let _ = result.unwrap(ranges.normalize_h264(raw, mut fixed))
-        check(fixed == unhex("0000000141420000000143"),
-            "normalize_h264 does not rewrite start codes and trailing zeros")
+        check(
+            fixed == unhex("0000000141420000000143"),
+            "normalize_h264 does not rewrite start codes and trailing zeros",
+        )
         let mut fixed5 = room(256)
         let _ = result.unwrap(ranges.normalize_h265(raw, mut fixed5))
         check(fixed5 == fixed, "normalize_h265 does not rewrite start codes and trailing zeros")
@@ -486,8 +574,10 @@ fn chromium_round_trip() -> Result[(), ()] {
         if c.kind == "raw" {
             check(received != sent, "Chromium did not rewrite the raw libx264 SPS")
             // The rewrite changes a clear range's length, so the layout no longer parses.
-            check(malformed(sframe.open_ranged(mut r, b"", received, mut out)),
-                "a rewritten frame is not Malformed")
+            check(
+                malformed(sframe.open_ranged(mut r, b"", received, mut out)),
+                "a rewritten frame is not Malformed",
+            )
             match ranges.h264(plain, l) {
                 Error(Unstable) => {},
                 _ => fail("an SPS Chromium rewrites is not Unstable"),
@@ -511,8 +601,10 @@ fn chromium_round_trip() -> Result[(), ()] {
     check(fixed == target, "normalize_h264 of libx264's raw output differs from Chromium's rewrite")
     let mut again = room(list.len(target) + 64)
     let _ = result.unwrap(ranges.normalize_h264(g2_chrome_rewrite(), mut again))
-    check(again == target,
-        "normalize_h264 changes Chromium's own rewrite beyond start codes and trailing zeros")
+    check(
+        again == target,
+        "normalize_h264 changes Chromium's own rewrite beyond start codes and trailing zeros",
+    )
     Ok(())
 }
 
@@ -528,23 +620,31 @@ fn ranged_key_order() -> Result[(), ()] {
     let _ = result.unwrap(sframe.seal_ranged(mut s, layout2(0, 4), b"", plain, mut sealed))
     let mut missing = result.unwrap(sframe.receiver(suite(), Ranged(Bare), l))
     let mut missing_out = room(128)
-    let missing_key = result.unwrap(bound bytes 0 {
-        match sframe.open_ranged(mut missing, b"", sealed, mut missing_out) {
-            Error(NoKey(6)) => true,
-            _ => false,
-        }
-    })
-    check(missing_key && list.len(missing_out) == 0,
-        "a missing ranged key with no scratch did not return NoKey with untouched output")
+    let missing_key = result.unwrap(
+        bound bytes 0 {
+            match sframe.open_ranged(mut missing, b"", sealed, mut missing_out) {
+                Error(NoKey(6)) => true,
+                _ => false,
+            }
+        },
+    )
+    check(
+        missing_key && list.len(missing_out) == 0,
+        "a missing ranged key with no scratch did not return NoKey with untouched output",
+    )
     let mut r = receiver_for(Ranged(Bare), 6, base_of(6), 0, l)
     let mut first = room(128)
     let _ = open_ok(sframe.open_ranged(mut r, b"", sealed, mut first))
     let mut again = room(128)
-    let replay = result.unwrap(bound bytes 0 {
-        replayed(sframe.open_ranged(mut r, b"", sealed, mut again))
-    })
-    check(replay && list.len(again) == 0,
-        "a replayed ranged frame with no scratch did not return Replayed with untouched output")
+    let replay = result.unwrap(
+        bound bytes 0 {
+            replayed(sframe.open_ranged(mut r, b"", sealed, mut again))
+        },
+    )
+    check(
+        replay && list.len(again) == 0,
+        "a replayed ranged frame with no scratch did not return Replayed with untouched output",
+    )
     Ok(())
 }
 
@@ -557,27 +657,35 @@ fn annexb_working_capacity() -> Result[(), ()] {
     let layout = layout2(0, 4)
     let mut s = sender_at(Ranged(AnnexB), 7, 0, base_of(7), l)
     let mut sealed_out = room(256)
-    let seal_refused = result.unwrap(bound bytes 0 {
-        match sframe.seal_ranged(mut s, layout, b"", frame, mut sealed_out) {
-            Error(Capacity(_)) => true,
-            _ => false,
-        }
-    })
-    check(seal_refused && list.len(sealed_out) == 0,
-        "an Annex B seal working-form refusal is not Capacity, or out changed")
+    let seal_refused = result.unwrap(
+        bound bytes 0 {
+            match sframe.seal_ranged(mut s, layout, b"", frame, mut sealed_out) {
+                Error(Capacity(_)) => true,
+                _ => false,
+            }
+        },
+    )
+    check(
+        seal_refused && list.len(sealed_out) == 0,
+        "an Annex B seal working-form refusal is not Capacity, or out changed",
+    )
     let mut wire = room(256)
     let sealed = result.unwrap(sframe.seal_ranged(mut s, layout, b"", frame, mut wire))
     check(sealed.ctr == 0, "the refused Annex B seal consumed a counter")
     let mut r = receiver_for(Ranged(AnnexB), 7, base_of(7), 0, l)
     let mut opened_out = room(256)
-    let open_refused = result.unwrap(bound bytes 0 {
-        match sframe.open_ranged(mut r, b"", wire, mut opened_out) {
-            Error(Capacity(_)) => true,
-            _ => false,
-        }
-    })
-    check(open_refused && list.len(opened_out) == 0,
-        "an Annex B open working-form refusal is not Capacity, or out changed")
+    let open_refused = result.unwrap(
+        bound bytes 0 {
+            match sframe.open_ranged(mut r, b"", wire, mut opened_out) {
+                Error(Capacity(_)) => true,
+                _ => false,
+            }
+        },
+    )
+    check(
+        open_refused && list.len(opened_out) == 0,
+        "an Annex B open working-form refusal is not Capacity, or out changed",
+    )
     let _ = open_ok(sframe.open_ranged(mut r, b"", wire, mut opened_out))
     check(opened_out == frame, "the refused Annex B frame could not be opened on retry")
     Ok(())

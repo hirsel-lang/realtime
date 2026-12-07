@@ -64,8 +64,13 @@ fn emit_nals(nals: ranges.Nals, body: Bytes, n: u64, wire: bool, mut out: Bytes)
     }
 }
 
-pub fn seal_ranged(mut s: Sender, layout: ranges.Layout, metadata: Bytes, frame: Bytes,
-    mut out: Bytes) -> Result[Sealed, SframeError] {
+pub fn seal_ranged(
+    mut s: Sender,
+    layout: ranges.Layout,
+    metadata: Bytes,
+    frame: Bytes,
+    mut out: Bytes,
+) -> Result[Sealed, SframeError] {
     if is_rfc(s.framing) {
         return Error(Framing)
     }
@@ -86,12 +91,18 @@ pub fn seal_ranged(mut s: Sender, layout: ranges.Layout, metadata: Bytes, frame:
 }
 
 // Seals the working form `work`, whose NALs start at `nals.starts`.
-fn seal_work(mut s: Sender, layout: ranges.Layout, metadata: Bytes, work: Bytes, nals: ranges.Nals,
-    mut out: Bytes) -> Result[Sealed, SframeError] {
+fn seal_work(
+    mut s: Sender,
+    layout: ranges.Layout,
+    metadata: Bytes,
+    work: Bytes,
+    nals: ranges.Nals,
+    mut out: Bytes,
+) -> Result[Sealed, SframeError] {
     let annexb = is_annexb(s.framing)
     let n = list.len(work)
-    if !ranges.canonical(layout, n, s.limits.ranges) || (annexb && !ranges.starts_clear(nals,
-        layout)) {
+    if !ranges.canonical(layout, n, s.limits.ranges)
+        || (annexb && !ranges.starts_clear(nals, layout)) {
         return Error(Invalid)
     }
     let h = Header(kid: s.kid, ctr: s.next)
@@ -134,13 +145,17 @@ fn seal_work(mut s: Sender, layout: ranges.Layout, metadata: Bytes, work: Bytes,
     Ok(Sealed(kid: h.kid, ctr: h.ctr, len: list.len(out) - start))
 }
 
-pub fn open_ranged(mut r: Receiver, metadata: Bytes, frame: Bytes, mut out: Bytes) -> Result[Opened,
-    OpenError] {
+pub fn open_ranged(
+    mut r: Receiver,
+    metadata: Bytes,
+    frame: Bytes,
+    mut out: Bytes,
+) -> Result[Opened, OpenError] {
     if is_rfc(r.framing) {
         return Error(Discarded(Malformed))
     }
-    if list.len(frame) > ranges.wire_bound(r.framing,
-        r.limits.frame_bytes + ranges.trailer_bound(r.limits)) {
+    if list.len(frame)
+        > ranges.wire_bound(r.framing, r.limits.frame_bytes + ranges.trailer_bound(r.limits)) {
         return Error(Discarded(Malformed))
     }
     if is_annexb(r.framing) {
@@ -157,8 +172,13 @@ pub fn open_ranged(mut r: Receiver, metadata: Bytes, frame: Bytes, mut out: Byte
 }
 
 // Opens the working form `work`, whose NALs start at `nals.starts`.
-fn open_work(mut r: Receiver, metadata: Bytes, work: Bytes, nals: ranges.Nals, mut out: Bytes) ->
-    Result[Opened, OpenError] {
+fn open_work(
+    mut r: Receiver,
+    metadata: Bytes,
+    work: Bytes,
+    nals: ranges.Nals,
+    mut out: Bytes,
+) -> Result[Opened, OpenError] {
     let annexb = is_annexb(r.framing)
     let n = list.len(work)
     if n < 20 {
@@ -175,8 +195,9 @@ fn open_work(mut r: Receiver, metadata: Bytes, work: Bytes, nals: ranges.Nals, m
         return Error(Discarded(Malformed))
     }
     let range_start = hstart + hlen
-    let Some(count) = ranges.layout_count(work, range_start, n - 2, body_len, r.limits.ranges,
-        nals.starts) else {
+    let Some(
+        count,
+    ) = ranges.layout_count(work, range_start, n - 2, body_len, r.limits.ranges, nals.starts) else {
         return Error(Discarded(Malformed))
     }
     short_of(out, ranges.wire_bound(r.framing, body_len)) ?=> |c| Capacity(c)

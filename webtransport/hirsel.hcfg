@@ -17,30 +17,36 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("quic", Published(
-            package: "hirsel.ai/quic",
-            major: 1,
-            root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/quic",
-                rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
-                reference: None,
-                dir: None,
+        (
+            "quic",
+            Published(
+                package: "hirsel.ai/quic",
+                major: 1,
+                root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/quic",
+                    rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Net, Clock, Random, Secret],
             ),
-            authority: [Net, Clock, Random, Secret],
-        )),
-        ("h3", Published(
-            package: "hirsel.ai/h3",
-            major: 1,
-            root: "sha256:f7900f71c9d79e9859dc4e86538a51797b77b38b56e5785f76b1c645f595eaa0",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/h3",
-                rev: "db2290207ef80d5f8685ca9bfef39d2316ca8093",
-                reference: None,
-                dir: None,
+        ),
+        (
+            "h3",
+            Published(
+                package: "hirsel.ai/h3",
+                major: 1,
+                root: "sha256:f7900f71c9d79e9859dc4e86538a51797b77b38b56e5785f76b1c645f595eaa0",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h3",
+                    rev: "db2290207ef80d5f8685ca9bfef39d2316ca8093",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Net, Clock, Random, Secret],
             ),
-            authority: [Net, Clock, Random, Secret],
-        )),
+        ),
     ],
     tests: Some(Tests(
         sources: [
@@ -54,8 +60,12 @@ pkg_v1.Package(
             ("certificate_laws.hirsel", "laws"),
         ],
         root_limit: Some(67108864),
-        grants: [Clock, Tasks, Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
-            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535))],
+        grants: [
+            Clock,
+            Tasks,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+        ],
         runs: [],
     )),
 )

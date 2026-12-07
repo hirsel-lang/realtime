@@ -50,8 +50,9 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                     to_peer(a, p, Glare(offered), mut out)
                     return
                 }
-                if stage != Live || version <= a.seats[i].version || a.seats[i].pending_offer !=
-                    None {
+                if stage != Live
+                    || version <= a.seats[i].version
+                    || a.seats[i].pending_offer != None {
                     to_peer(a, p, Refused(code(Exists), req), mut out)
                     return
                 }
@@ -71,9 +72,13 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
             if stage == Live {
                 a.seats[i].pending_offer = Some((version, digest))
                 let request: router.SdpInput = ClientOffer(shared.new(take sdp_text), publish)
-                list.push(mut a.jobs, Job(
-                    change: Negotiate(room: a.room, who: g, input: take request),
-                    after: OfferedByPeer(g, version, digest)))
+                list.push(
+                    mut a.jobs,
+                    Job(
+                        change: Negotiate(room: a.room, who: g, input: take request),
+                        after: OfferedByPeer(g, version, digest),
+                    ),
+                )
                 return
             }
             // The pool homes the session when it takes the build (`home_builds`).
@@ -86,9 +91,19 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 Some((u, w)) => (copied(u), copied(w)),
                 None => (list.new(), list.new()),
             }
-            list.push(mut a.builds, Build(who: peer.Participant(gen: g, room: a.room), home: home,
-                peer: p, version: version, offer: take sdp_text, publish: publish,
-                ice_ufrag: take ufrag, ice_pwd: take pwd))
+            list.push(
+                mut a.builds,
+                Build(
+                    who: peer.Participant(gen: g, room: a.room),
+                    home: home,
+                    peer: p,
+                    version: version,
+                    offer: take sdp_text,
+                    publish: publish,
+                    ice_ufrag: take ufrag,
+                    ice_pwd: take pwd,
+                ),
+            )
         },
         // ICE-Lite (RTC-3): the server learns the browser's path from its checks, so a
         // remote candidate changes nothing.
@@ -126,18 +141,37 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 }
             }
             let Some((k, mid)) = section else {
-                to_peer(a, p, Refused(code(Limit(int.narrow(list.len(a.seats[i].sends)))), req),
-                    mut out)
+                to_peer(
+                    a,
+                    p,
+                    Refused(code(Limit(int.narrow(list.len(a.seats[i].sends)))), req),
+                    mut out,
+                )
                 return
             }
             list.push(mut a.seats[i].subs, (id, k))
-            list.push(mut a.jobs, Job(change: Subscribe(room: a.room, who: g, p: PublicationId(id),
-                section: k, target: target), after: Subscribing(g, id, k, mid)))
+            list.push(
+                mut a.jobs,
+                Job(
+                    change: Subscribe(
+                        room: a.room,
+                        who: g,
+                        p: PublicationId(id),
+                        section: k,
+                        target: target,
+                    ),
+                    after: Subscribing(g, id, k, mid),
+                ),
+            )
         },
         Target(id, target) => {
-            list.push(mut a.jobs, Job(
-                change: Retarget(room: a.room, who: g, p: PublicationId(id), target: target),
-                after: Changed(g, id)))
+            list.push(
+                mut a.jobs,
+                Job(
+                    change: Retarget(room: a.room, who: g, p: PublicationId(id), target: target),
+                    after: Changed(g, id),
+                ),
+            )
         },
         Unsubscribe(id) => {
             let mut held = false
@@ -150,21 +184,39 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 to_peer(a, p, Refused(code(NoPublication), req), mut out)
                 return
             }
-            list.push(mut a.jobs, Job(
-                change: Unsubscribe(room: a.room, who: g, p: PublicationId(id)),
-                after: Unsubscribing(g, id)))
+            list.push(
+                mut a.jobs,
+                Job(
+                    change: Unsubscribe(room: a.room, who: g, p: PublicationId(id)),
+                    after: Unsubscribing(g, id),
+                ),
+            )
         },
         Answer(v, take text) => {
             if a.seats[i].offered != Some(v) || list.len(text) > a.offer_max {
                 to_peer(a, p, Refused(code(Peer(Sdp(AnswerMismatch(0)))), req), mut out)
                 return
             }
-            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g,
-                input: ClientAnswer(v, shared.new(take text))), after: Settling(g, v)))
+            list.push(
+                mut a.jobs,
+                Job(
+                    change: Negotiate(
+                        room: a.room,
+                        who: g,
+                        input: ClientAnswer(v, shared.new(take text)),
+                    ),
+                    after: Settling(g, v),
+                ),
+            )
         },
         Refused(_, ForOffer(v)) if a.seats[i].offered == Some(v) => {
-            list.push(mut a.jobs, Job(change: Negotiate(room: a.room, who: g, input: Declined(v)),
-                after: Settling(g, v)))
+            list.push(
+                mut a.jobs,
+                Job(
+                    change: Negotiate(room: a.room, who: g, input: Declined(v)),
+                    after: Settling(g, v),
+                ),
+            )
         },
         _ => to_peer(a, p, Refused(REFUSED_NOT_TAKEN, req), mut out),
     }

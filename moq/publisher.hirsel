@@ -15,15 +15,25 @@ pub fn publisher_bytes(limits: Limits, most: u64) -> u64 {
 
 /// Open a publisher for at most `most` sessions. The limits are checked and
 /// `publisher_bytes(limits, most)` is compared with the grant before any session.
-pub fn publisher(limits: Limits, most: u64, grant: u64, take authority: Bytes, take path: Bytes) ->
-    Result[Publisher, OpenError] {
+pub fn publisher(
+    limits: Limits,
+    most: u64,
+    grant: u64,
+    take authority: Bytes,
+    take path: Bytes,
+) -> Result[Publisher, OpenError] {
     check_limits(limits) ?=> |take key| Setting(take key)
     let price = publisher_bytes(limits, most)
     if price > grant {
         return Error(Grant(Capacity(requested: price, available: grant)))
     }
-    Ok(Publisher(sessions: list.new(), limits: limits, most: most, authority: take authority,
-        path: take path))
+    Ok(Publisher(
+        sessions: list.new(),
+        limits: limits,
+        most: most,
+        authority: take authority,
+        path: take path,
+    ))
 }
 
 fn publisher_at(p: Publisher, link: LinkId) -> Option[u64] {
@@ -42,16 +52,21 @@ pub fn publisher_add[D](mut p: Publisher, io: LinkIo[D], link: LinkId) -> bool {
     if list.len(p.sessions) >= p.most {
         return false
     }
-    let Ok(take s) = link_session(io, link, Server, Publisher, p.limits, session_bytes(
-        p.limits)) else {
+    let Ok(
+        take s,
+    ) = link_session(io, link, Server, Publisher, p.limits, session_bytes(p.limits)) else {
         return false
     }
     list.push(mut p.sessions, take s)
     true
 }
 
-pub fn publisher_receive[D](mut p: Publisher, mut io: LinkIo[D], now: u64, events: List[
-    AddressedEvent]) {
+pub fn publisher_receive[D](
+    mut p: Publisher,
+    mut io: LinkIo[D],
+    now: u64,
+    events: List[AddressedEvent],
+) {
     let mut out: List[Event] = list.new()
     for addressed in events {
         let Some(i) = publisher_at(p, addressed.link) else {
@@ -61,27 +76,42 @@ pub fn publisher_receive[D](mut p: Publisher, mut io: LinkIo[D], now: u64, event
         for ev in out {
             match ev {
                 Setup(authority: a, path: path, token: _) => {
-                    let allowed = (list.len(a) == 0 || a == p.authority) && (list.len(path) == 0 ||
-                        path == p.path)
+                    let allowed = (list.len(a) == 0 || a == p.authority)
+                        && (list.len(path) == 0 || path == p.path)
                     if allowed {
-                        accept_setup(mut p.sessions[i], mut io,
-                            Ok(default_scope(p.authority, p.path)))
+                        accept_setup(
+                            mut p.sessions[i],
+                            mut io,
+                            Ok(default_scope(p.authority, p.path)),
+                        )
                     } else {
                         accept_setup(mut p.sessions[i], mut io, Error(ERR_UNAUTHORIZED))
                     }
                 },
-                Fetch(id: id, ..) => accept(mut p.sessions[i], mut io, id, Error(
-                    REQ_NOT_SUPPORTED)),
-                Publish(id: id, ..) => accept(mut p.sessions[i], mut io, id,
-                    Error(REQ_NOT_SUPPORTED)),
-                TrackStatus(id: id, ..) => accept(mut p.sessions[i], mut io, id,
-                    Error(REQ_NOT_SUPPORTED)),
-                PublishNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id,
-                    Error(REQ_NOT_SUPPORTED)),
-                SubscribeNamespace(id: id, ..) => accept(mut p.sessions[i], mut io, id,
-                    Error(REQ_NOT_SUPPORTED)),
-                SubscribeTracks(id: id, ..) => accept(mut p.sessions[i], mut io, id,
-                    Error(REQ_NOT_SUPPORTED)),
+                Fetch(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
+                Publish(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
+                TrackStatus(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
+                PublishNamespace(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
+                SubscribeNamespace(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
+                SubscribeTracks(
+                    id: id,
+                    ..,
+                ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
                 _ => (),
             }
         }
@@ -93,19 +123,26 @@ pub fn publisher_receive[D](mut p: Publisher, mut io: LinkIo[D], now: u64, event
 }
 
 /// Decide each outstanding SUBSCRIBE at the publisher's current control sequence.
-pub fn publisher_admit[D](mut p: Publisher, mut io: LinkIo[D], allowed: scoped fn(
-    codec.TrackName) -> bool) {
+pub fn publisher_admit[D](
+    mut p: Publisher,
+    mut io: LinkIo[D],
+    allowed: scoped fn(codec.TrackName) -> bool,
+) {
     for i in 0u64 .. list.len(p.sessions) {
         admit_subscriptions(mut p.sessions[i], mut io, allowed)
     }
 }
 
-fn admit_subscriptions[D](mut s: Session, mut io: LinkIo[D], allowed: scoped fn(codec.TrackName) ->
-    bool) {
+fn admit_subscriptions[D](
+    mut s: Session,
+    mut io: LinkIo[D],
+    allowed: scoped fn(codec.TrackName) -> bool,
+) {
     let mut i = 0u64
     while i < list.len(s.requests) {
-        if s.requests[i].local || s.requests[i].kind != ReqSubscribe || s.requests[i].state !=
-            Pending {
+        if s.requests[i].local
+            || s.requests[i].kind != ReqSubscribe
+            || s.requests[i].state != Pending {
             i += 1
             continue
         }
@@ -127,10 +164,12 @@ pub fn publisher_poll[D](mut p: Publisher, mut io: LinkIo[D], now: u64) -> Optio
     let mut next: Option[u64] = None
     for i in 0u64 .. list.len(p.sessions) {
         if let Some(at) = poll(mut p.sessions[i], mut io, now) {
-            next = Some(match next {
-                Some(t) => order.min(at, t),
-                None => at,
-            })
+            next = Some(
+                match next {
+                    Some(t) => order.min(at, t),
+                    None => at,
+                },
+            )
         }
     }
     next
@@ -142,16 +181,24 @@ pub fn publisher_send[D](mut p: Publisher, mut io: LinkIo[D], now: u64, o: Objec
     }
 }
 
-pub fn publisher_finish[D](mut p: Publisher, mut io: LinkIo[D], now: u64, track: codec.TrackName,
-    group: u64) {
+pub fn publisher_finish[D](
+    mut p: Publisher,
+    mut io: LinkIo[D],
+    now: u64,
+    track: codec.TrackName,
+    group: u64,
+) {
     for i in 0u64 .. list.len(p.sessions) {
         finish_subgroup(mut p.sessions[i], mut io, now, track, group, 0)
     }
 }
 
 /// Remove both the outstanding requests and all send permission for a track.
-pub fn publisher_fence[D](mut p: Publisher, mut io: LinkIo[D], track: codec.TrackName) -> (u64,
-    u64) {
+pub fn publisher_fence[D](
+    mut p: Publisher,
+    mut io: LinkIo[D],
+    track: codec.TrackName,
+) -> (u64, u64) {
     let mut resets = 0u64
     let mut datagrams = 0u64
     for i in 0u64 .. list.len(p.sessions) {
@@ -166,8 +213,9 @@ pub fn publisher_fence[D](mut p: Publisher, mut io: LinkIo[D], track: codec.Trac
 fn refuse_pending_track[D](mut s: Session, mut io: LinkIo[D], track: codec.TrackName) {
     let mut j = 0u64
     while j < list.len(s.requests) {
-        if !s.requests[j].local && s.requests[j].state == Pending && s.requests[j].track == Some(
-            clone(track)) {
+        if !s.requests[j].local
+            && s.requests[j].state == Pending
+            && s.requests[j].track == Some(clone(track)) {
             let id = RequestId(s.requests[j].id)
             accept(mut s, mut io, id, Error(REQ_DOES_NOT_EXIST))
         } else {

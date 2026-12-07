@@ -84,14 +84,25 @@ fn parsed[T](name: String, take r: Result[T, ParseError]) -> Result[T, ConfigErr
 
 fn defaults() -> Settings {
     let dtls_defaults = webrtc_sfu.peer.DTLS_DEFAULT
-    Settings(listen: Addr(ip: V4(127, 0, 0, 1), port: 7800u16),
-        media: Addr(ip: V4(127, 0, 0, 1), port: 7810u16), media_advertise: None,
-        turn_advertise: None, turn_tcp_ip: None, units: 2u16,
-        turn: Addr(ip: V4(127, 0, 0, 1), port: 3478u16), rooms: 0u32, participants: 0u16,
-        unit_bytes: 0u64, down_tracks: 0u16, dtls_mtu: dtls_defaults.mtu,
+    Settings(
+        listen: Addr(ip: V4(127, 0, 0, 1), port: 7800u16),
+        media: Addr(ip: V4(127, 0, 0, 1), port: 7810u16),
+        media_advertise: None,
+        turn_advertise: None,
+        turn_tcp_ip: None,
+        units: 2u16,
+        turn: Addr(ip: V4(127, 0, 0, 1), port: 3478u16),
+        rooms: 0u32,
+        participants: 0u16,
+        unit_bytes: 0u64,
+        down_tracks: 0u16,
+        dtls_mtu: dtls_defaults.mtu,
         dtls_message_bytes: dtls_defaults.max_message,
-        repair_pps: webrtc_sfu.peer.DEFAULT_REPAIR.packets_per_second, relay_allocations: 0u16,
-        audio_forward: 0u8, seconds: 0u64)
+        repair_pps: webrtc_sfu.peer.DEFAULT_REPAIR.packets_per_second,
+        relay_allocations: 0u16,
+        audio_forward: 0u8,
+        seconds: 0u64,
+    )
 }
 
 /// Reads the deployment's flag/value pairs in order. Repeated `--origin` values
@@ -185,8 +196,13 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
     }
     let media = webrtc_sfu.signal.Endpoint(bind: s.media, advertise: s.media_advertise)
     let turn = webrtc_sfu.signal.Endpoint(bind: s.turn, advertise: s.turn_advertise)
-    let (Some(media_at), Some(_)) = (webrtc_sfu.signal.advertised(media, s.media.port),
-        webrtc_sfu.signal.advertised(turn, s.turn.port)) else {
+    let (
+        Some(media_at),
+        Some(_),
+    ) = (
+        webrtc_sfu.signal.advertised(media, s.media.port),
+        webrtc_sfu.signal.advertised(turn, s.turn.port),
+    ) else {
         return Error(AdvertisedAddress)
     }
     if s.turn.port == 0 {
@@ -208,8 +224,13 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         return Error(DtlsTransport)
     }
     let queues = webrtc_sfu.units.media_queues(pool_limits.sessions)
-    let Some(relay_sockets) = webrtc_sfu.signal.relay_socket_plan(s.relay_allocations,
-        queues.datagram_bytes, s.repair_pps) else {
+    let Some(
+        relay_sockets,
+    ) = webrtc_sfu.signal.relay_socket_plan(
+        s.relay_allocations,
+        queues.datagram_bytes,
+        s.repair_pps,
+    ) else {
         return Error(RelaySockets)
     }
     check_media_budget(s, limits, session, pool_limits, queues)?
@@ -217,12 +238,31 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         Some(ip) => ip,
         None => s.turn.ip,
     }
-    let turn_hi = relay_end(s.turn, s.media, last,
-        webrtc_sfu.signal.relay_allocation_limit(relay_sockets))?
-    let endpoints = webrtc_sfu.signal.Endpoints(listen: s.listen, media, media_hi: last, turn,
-        turn_hi, turn_tcp_ip: tcp_ip)
-    Ok(Config(endpoints, origin: take origin, seconds: s.seconds, owners, limits, session,
-        pool: pool_limits, queues, relay_sockets))
+    let turn_hi = relay_end(
+        s.turn,
+        s.media,
+        last,
+        webrtc_sfu.signal.relay_allocation_limit(relay_sockets),
+    )?
+    let endpoints = webrtc_sfu.signal.Endpoints(
+        listen: s.listen,
+        media,
+        media_hi: last,
+        turn,
+        turn_hi,
+        turn_tcp_ip: tcp_ip,
+    )
+    Ok(Config(
+        endpoints,
+        origin: take origin,
+        seconds: s.seconds,
+        owners,
+        limits,
+        session,
+        pool: pool_limits,
+        queues,
+        relay_sockets,
+    ))
 }
 
 fn relay_end(turn: Addr, media: Addr, media_hi: u16, count: u64) -> Result[u16, ConfigError] {
@@ -244,45 +284,80 @@ fn relay_end(turn: Addr, media: Addr, media_hi: u16, count: u64) -> Result[u16, 
     Ok(int.narrow(last))
 }
 
-fn media_plan(s: Settings, repair: webrtc_sfu.peer.RepairProfile, repair_slots: u32) -> (
-    webrtc_sfu.router.RoomLimits, webrtc_sfu.peer.PeerLimits, webrtc_sfu.signal.PoolLimits) {
+fn media_plan(
+    s: Settings,
+    repair: webrtc_sfu.peer.RepairProfile,
+    repair_slots: u32,
+) -> (webrtc_sfu.router.RoomLimits, webrtc_sfu.peer.PeerLimits, webrtc_sfu.signal.PoolLimits) {
     let tracks: u32 = int.widen(s.down_tracks)
     let ids = int.saturating_mul(s.participants, 4u16)
-    let limits = webrtc_sfu.router.RoomLimits(participants: s.participants, ids: ids,
-        publications: 8, down_tracks: tracks, audio_forward: s.audio_forward,
+    let limits = webrtc_sfu.router.RoomLimits(
+        participants: s.participants,
+        ids: ids,
+        publications: 8,
+        down_tracks: tracks,
+        audio_forward: s.audio_forward,
         pause_delay_ms: webrtc_sfu.router.DEFAULT_ROOM.pause_delay_ms,
-        pause: webrtc_sfu.router.DEFAULT_ROOM.pause)
+        pause: webrtc_sfu.router.DEFAULT_ROOM.pause,
+    )
     let mut transport = webrtc_sfu.peer.DTLS_DEFAULT
     transport.mtu = s.dtls_mtu
     transport.max_message = s.dtls_message_bytes
     let packets: u64 = int.widen(repair_slots)
     let rtx_bytes = packets * webrtc_sfu.peer.SLOT
-    let session = webrtc_sfu.peer.PeerLimits(sections: 16, down_tracks: s.down_tracks,
-        rtx_bytes: rtx_bytes, pacer_packets: 256, start_bps: 300000, dtls_transport: transport,
-        repair_profile: repair, rtp_profile: webrtc_sfu.peer.DEFAULT_RTP_PROFILE,
-        session_profile: webrtc_sfu.peer.DEFAULT_SESSION)
+    let session = webrtc_sfu.peer.PeerLimits(
+        sections: 16,
+        down_tracks: s.down_tracks,
+        rtx_bytes: rtx_bytes,
+        pacer_packets: 256,
+        start_bps: 300000,
+        dtls_transport: transport,
+        repair_profile: repair,
+        rtp_profile: webrtc_sfu.peer.DEFAULT_RTP_PROFILE,
+        session_profile: webrtc_sfu.peer.DEFAULT_SESSION,
+    )
     let units: u32 = int.widen(s.units)
     let participants: u32 = int.widen(s.participants)
     let sessions = (s.rooms * participants + units - 1) / units
-    let pool = webrtc_sfu.signal.PoolLimits(units: s.units, unit_bytes: s.unit_bytes,
-        rooms: s.rooms, sessions: sessions, funding: webrtc_sfu.signal.DEFAULT_FUNDING,
-        media_take: 1024, room_pps: 100000, open_pps: None)
+    let pool = webrtc_sfu.signal.PoolLimits(
+        units: s.units,
+        unit_bytes: s.unit_bytes,
+        rooms: s.rooms,
+        sessions: sessions,
+        funding: webrtc_sfu.signal.DEFAULT_FUNDING,
+        media_take: 1024,
+        room_pps: 100000,
+        open_pps: None,
+    )
     (limits, session, pool)
 }
 
-fn check_media_budget(s: Settings, limits: webrtc_sfu.router.RoomLimits,
-    session: webrtc_sfu.peer.PeerLimits, pool: webrtc_sfu.signal.PoolLimits,
-    queues: webrtc_sfu.units.MediaQueues) -> Result[(), ConfigError] {
-    let cost = webrtc_sfu.signal.room_cost(limits, session, result.unwrap(
-        webrtc_sfu.signal.client_reservation(pool.funding, (None : Option[List[Bytes]]),
-        (None : Option[webrtc_sfu.signal.Signal]))))
+fn check_media_budget(
+    s: Settings,
+    limits: webrtc_sfu.router.RoomLimits,
+    session: webrtc_sfu.peer.PeerLimits,
+    pool: webrtc_sfu.signal.PoolLimits,
+    queues: webrtc_sfu.units.MediaQueues,
+) -> Result[(), ConfigError] {
+    let cost = webrtc_sfu.signal.room_cost(
+        limits,
+        session,
+        result
+            .unwrap(webrtc_sfu.signal.client_reservation(
+            pool.funding,
+            (None : Option[List[Bytes]]),
+            (None : Option[webrtc_sfu.signal.Signal]),
+        )),
+    )
     let sessions = int.saturating_mul(cost.per_session, int.widen(pool.sessions))
     let mut per_session = sessions
     if s.units > 1 {
         let count: u64 = int.widen(pool.sessions)
         let remote_tracks = count * int.widen(s.down_tracks)
-        per_session = int.saturating_add(per_session,
-            int.saturating_mul(cost.per_remote, remote_tracks))
+        per_session = int.saturating_add(
+            per_session,
+            int.saturating_mul(cost.per_remote, remote_tracks),
+        )
     }
     for k in 0u16 .. s.units {
         let share = if k == 0 {
@@ -330,8 +405,9 @@ pub fn message(e: ConfigError) -> String {
         RelaySockets => string.from("invalid TURN relay socket plan"),
         MediaBudget(unit, need, available) => {
             let mut line = string.from("media unit ")
-            string.push(mut line,
-                "\(unit) needs \(need) bytes for the room plan, --unit-bytes provides \(available)")
+            string.push(
+                mut line, "\(unit) needs \(need) bytes for the room plan, --unit-bytes provides \(available)",
+            )
             take line
         },
     }

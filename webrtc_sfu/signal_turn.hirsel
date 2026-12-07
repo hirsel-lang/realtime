@@ -20,8 +20,11 @@ pub opaque type RelaySocketPlan: key {
     slot_bytes: u32
 }
 
-pub fn relay_socket_plan(allocations: u16, media_datagram: u16, packets_per_second: u32) -> Option[
-    RelaySocketPlan] {
+pub fn relay_socket_plan(
+    allocations: u16,
+    media_datagram: u16,
+    packets_per_second: u32,
+) -> Option[RelaySocketPlan] {
     if allocations == 0 || media_datagram == 0 || packets_per_second == 0 {
         return None
     }
@@ -36,8 +39,11 @@ pub fn relay_socket_plan(allocations: u16, media_datagram: u16, packets_per_seco
     while (int.widen(slots) : u64) < burst {
         slots *= 2
     }
-    let UdpOptions(slots: _, slot_bytes: stride, ..) = units.udp_options(slots,
-        int.narrow(envelope))?
+    let UdpOptions(
+        slots: _,
+        slot_bytes: stride,
+        ..,
+    ) = units.udp_options(slots, int.narrow(envelope))?
     Some(RelaySocketPlan(allocations: allocations, slots: slots, slot_bytes: stride))
 }
 
@@ -67,8 +73,11 @@ pub fn relay_socket_bytes(p: RelaySocketPlan) -> u64 {
 }
 
 /// Bind each allocatable address before the relay starts receiving requests.
-pub fn bind_relay_pool(network: Net, endpoint: Endpoint, p: RelaySocketPlan) -> Result[(List[
-    UdpSocket], List[Addr]), NetError] waits {
+pub fn bind_relay_pool(
+    network: Net,
+    endpoint: Endpoint,
+    p: RelaySocketPlan,
+) -> Result[(List[UdpSocket], List[Addr]), NetError] waits {
     let Some(public) = advertised(endpoint, 0) else {
         return Error(Refused)
     }
@@ -77,8 +86,10 @@ pub fn bind_relay_pool(network: Net, endpoint: Endpoint, p: RelaySocketPlan) -> 
     let mut addresses: List[Addr] = list.with_capacity(count)
     let options = relay_udp_options(p)
     for _ in 0u64 .. count {
-        let (take socket, address) = host.udp_bind(network, Addr(ip: endpoint.bind.ip, port: 0),
-            options)?
+        let (
+            take socket,
+            address,
+        ) = host.udp_bind(network, Addr(ip: endpoint.bind.ip, port: 0), options)?
         list.push(mut sockets, take socket)
         list.push(mut addresses, Addr(ip: public.ip, port: address.port))
     }
@@ -157,8 +168,13 @@ pub fn admission_subject(incarnation: Inline[u8, 16], peer: u64) -> Bytes {
 /// Mint an admission's credentials at now_unix_s. The master needs `mac`. The ICE ufrag
 /// (8 bytes) and password (24 bytes) are base64 of fresh random bytes, which is ice-char
 /// (RFC 8839 section 5.4) with no padding.
-pub fn mint_session(master: Secret, r: Random, subject: Bytes, now_unix_s: u64, plan: RelayPlan) ->
-    Result[SessionCredentials, turn.TurnError] {
+pub fn mint_session(
+    master: Secret,
+    r: Random,
+    subject: Bytes,
+    now_unix_s: u64,
+    plan: RelayPlan,
+) -> Result[SessionCredentials, turn.TurnError] {
     let lifetime: u64 = int.widen(plan.lifetime_s)
     if plan.lifetime_s == 0 {
         return Error(Config)
@@ -173,8 +189,13 @@ pub fn mint_session(master: Secret, r: Random, subject: Bytes, now_unix_s: u64, 
     std.base64.encode_bytes(mut ufrag, list.slice(raw, 0, 6))
     let mut pwd: Bytes = list.with_capacity(24)
     std.base64.encode_bytes(mut pwd, list.slice(raw, 6, 24))
-    Ok(SessionCredentials(ice_ufrag: take ufrag, ice_pwd: take pwd, turn_username: take username,
-        turn_password: take password, expiry_unix_s: expiry))
+    Ok(SessionCredentials(
+        ice_ufrag: take ufrag,
+        ice_pwd: take pwd,
+        turn_username: take username,
+        turn_password: take password,
+        expiry_unix_s: expiry,
+    ))
 }
 
 /// The revoke signaling sends at now_unix_s. Every credential for subject was minted at
@@ -185,8 +206,11 @@ pub fn relay_revoke(subject: Bytes, now_unix_s: u64, plan: RelayPlan) -> RelayRe
 }
 
 /// The relay place's side: apply a forwarded revoke. Answers the allocations deleted.
-pub fn apply_revoke(mut r: turn.Relay, m: RelayRevoke, now: turn.Now) -> Result[u64,
-    turn.TurnError] {
+pub fn apply_revoke(
+    mut r: turn.Relay,
+    m: RelayRevoke,
+    now: turn.Now,
+) -> Result[u64, turn.TurnError] {
     turn.revoke(mut r, m.subject, m.until_unix_s, now)
 }
 

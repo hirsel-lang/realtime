@@ -12,8 +12,12 @@ pub fn unwrap(h: header.Header, pkt: Bytes) -> Result[Rtx, header.Error] noalloc
 }
 
 // Write the header, then `body` zeroed bytes behind it, or append nothing.
-fn write_with(mut out: Bytes, f: header.Fields, w: View[ext.ExtWriter], body: u64) -> Result[(),
-    header.WriteError] noalloc {
+fn write_with(
+    mut out: Bytes,
+    f: header.Fields,
+    w: View[ext.ExtWriter],
+    body: u64,
+) -> Result[(), header.WriteError] noalloc {
     let start = list.len(out)
     header.write(mut out, f, w)?
     if !list.fill_within(mut out, body, 0u8) {
@@ -25,8 +29,16 @@ fn write_with(mut out: Bytes, f: header.Fields, w: View[ext.ExtWriter], body: u6
     Ok(())
 }
 
-pub fn write(mut out: Bytes, f: header.Fields, w: View[ext.ExtWriter], osn: u16, pre: Bytes,
-    payload: Bytes, from: u64, len: u64) -> Result[(), header.WriteError] noalloc {
+pub fn write(
+    mut out: Bytes,
+    f: header.Fields,
+    w: View[ext.ExtWriter],
+    osn: u16,
+    pre: Bytes,
+    payload: Bytes,
+    from: u64,
+    len: u64,
+) -> Result[(), header.WriteError] noalloc {
     let rest = list.slice(payload, from, from + len)
     let body = 2 + list.len(pre) + len
     write_with(mut out, f, w, body)?
@@ -38,8 +50,12 @@ pub fn write(mut out: Bytes, f: header.Fields, w: View[ext.ExtWriter], osn: u16,
     Ok(())
 }
 
-pub fn write_probe(mut out: Bytes, f: header.Fields, w: View[ext.ExtWriter], pad: u8) -> Result[(),
-    header.WriteError] noalloc {
+pub fn write_probe(
+    mut out: Bytes,
+    f: header.Fields,
+    w: View[ext.ExtWriter],
+    pad: u8,
+) -> Result[(), header.WriteError] noalloc {
     if pad == 0 {
         return Error(Form)
     }

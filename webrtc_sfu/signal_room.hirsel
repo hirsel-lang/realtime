@@ -8,9 +8,12 @@ fn scratch_has(xs: List[(u32, store.Caller)], v: u32) -> bool {
 }
 
 fn scratch_remove(mut xs: List[(u32, store.Caller)], v: u32) {
-    list.retain(mut xs, scoped fn(x: (u32, store.Caller)) -> bool {
-        x.0 != v
-    })
+    list.retain(
+        mut xs,
+        scoped fn(x: (u32, store.Caller)) -> bool {
+            x.0 != v
+        },
+    )
 }
 
 // ---- Signaling loss (RTC-8) ----
@@ -25,16 +28,29 @@ fn lose[M](mut a: Adapter[M]) {
     for s in a.seats {
         list.push(mut scratch, (s.peer, clone(s.caller)))
     }
-    a.signaling = Lost(Recovery(scratch: take scratch, incarnation: a.incarnation,
-        revision: a.applied, headed: false, headless: false, snapshot: false))
-    list.retain(mut a.jobs, scoped fn(j: Job) -> bool {
-        match j.change {
-            Suspend(room: _, cause: Signaling, on: false) => false,
-            _ => true,
-        }
-    })
-    list.insert(mut a.jobs, 0,
-        Job(change: Suspend(room: a.room, cause: Signaling, on: true), after: Quiet))
+    a
+        .signaling = Lost(Recovery(
+        scratch: take scratch,
+        incarnation: a.incarnation,
+        revision: a.applied,
+        headed: false,
+        headless: false,
+        snapshot: false,
+    ))
+    list.retain(
+        mut a.jobs,
+        scoped fn(j: Job) -> bool {
+            match j.change {
+                Suspend(room: _, cause: Signaling, on: false) => false,
+                _ => true,
+            }
+        },
+    )
+    list.insert(
+        mut a.jobs,
+        0,
+        Job(change: Suspend(room: a.room, cause: Signaling, on: true), after: Quiet),
+    )
 }
 
 // The scratch roster is complete at the `PartEnd` of a Part with `snapshot` set: compare
@@ -62,13 +78,18 @@ fn settle[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
     for take (p, take caller) in present {
         admit_new(mut a, p, take caller, mut out)
     }
-    list.push(mut a.jobs,
-        Job(change: Suspend(room: a.room, cause: Signaling, on: false), after: Quiet))
+    list.push(
+        mut a.jobs,
+        Job(change: Suspend(room: a.room, cause: Signaling, on: false), after: Quiet),
+    )
 }
 
 /// Take one entry of the room (RTC-8), in the order the room client appended them.
-pub fn room_in[S, M: codec](mut a: Adapter[M], take input: runner.room_client.RoomIn[S, M],
-    mut out: Output[S, M]) {
+pub fn room_in[S, M: codec](
+    mut a: Adapter[M],
+    take input: runner.room_client.RoomIn[S, M],
+    mut out: Output[S, M],
+) {
     if a.life != Serving {
         return
     }

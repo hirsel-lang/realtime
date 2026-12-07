@@ -80,8 +80,13 @@ fn round4(n: u64) -> u64 noalloc {
 
 // Walk an SDES body of count chunks over [body, end). Answers the first CNAME
 // of the chunk whose SSRC is want, if any.
-fn sdes_walk(pkt: Bytes, body: u64, end: u64, count: u8, want: Option[u32]) -> Result[Option[(u64,
-    u64)], Error] noalloc {
+fn sdes_walk(
+    pkt: Bytes,
+    body: u64,
+    end: u64,
+    count: u8,
+    want: Option[u32],
+) -> Result[Option[(u64, u64)], Error] noalloc {
     let mut pos = body
     let mut found: Option[(u64, u64)] = None
     let mut i = 0u8
@@ -137,8 +142,12 @@ fn sdes_walk(pkt: Bytes, body: u64, end: u64, count: u8, want: Option[u32]) -> R
     Ok(found)
 }
 
-fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64, u64)],
-    Error] noalloc {
+fn bye_reason(
+    pkt: Bytes,
+    body: u64,
+    end: u64,
+    count: u8,
+) -> Result[Option[(u64, u64)], Error] noalloc {
     let wide: u64 = int.widen(count)
     let ssrcs = 4 * wide
     if ssrcs > end - body {
@@ -168,14 +177,24 @@ fn bye_reason(pkt: Bytes, body: u64, end: u64, count: u8) -> Result[Option[(u64,
 }
 
 fn sender_info(pkt: Bytes, at: u64) -> SenderInfo noalloc {
-    SenderInfo(ssrc: list.word_be(pkt, at), ntp: list.word_be(pkt, at + 4),
-        rtp: list.word_be(pkt, at + 12), packets: list.word_be(pkt, at + 16),
-        octets: list.word_be(pkt, at + 20))
+    SenderInfo(
+        ssrc: list.word_be(pkt, at),
+        ntp: list.word_be(pkt, at + 4),
+        rtp: list.word_be(pkt, at + 12),
+        packets: list.word_be(pkt, at + 16),
+        octets: list.word_be(pkt, at + 20),
+    )
 }
 
 // The item of one packet whose unpadded body is [body, end).
-fn item(pkt: Bytes, pt: u8, count: u8, padded: bool, body: u64, end: u64) -> Result[Item,
-    Error] noalloc {
+fn item(
+    pkt: Bytes,
+    pt: u8,
+    count: u8,
+    padded: bool,
+    body: u64,
+    end: u64,
+) -> Result[Item, Error] noalloc {
     let size = end - body
     let reports: u64 = BLOCK * int.widen(count)
     if pt == SR {
@@ -197,8 +216,8 @@ fn item(pkt: Bytes, pt: u8, count: u8, padded: bool, body: u64, end: u64) -> Res
     if pt == BYE {
         return Ok(Bye(count, bye_reason(pkt, body, end, count)?))
     }
-    let feedback = (pt == RTPFB && (count == 1 || count == 15)) || (pt == PSFB && (count == 1 ||
-        count == 4))
+    let feedback = (pt == RTPFB && (count == 1 || count == 15))
+        || (pt == PSFB && (count == 1 || count == 4))
     if !feedback {
         return Ok(Other(pt, count))
     }
@@ -342,9 +361,15 @@ pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] noalloc {
     } else {
         raw
     }
-    Ok(Block(ssrc: list.word_be(pkt, at), fraction: pkt[at + 4], lost: int.truncate(wide),
-        highest: list.word_be(pkt, at + 8), jitter: list.word_be(pkt, at + 12),
-        lsr: list.word_be(pkt, at + 16), dlsr: list.word_be(pkt, at + 20)))
+    Ok(Block(
+        ssrc: list.word_be(pkt, at),
+        fraction: pkt[at + 4],
+        lost: int.truncate(wide),
+        highest: list.word_be(pkt, at + 8),
+        jitter: list.word_be(pkt, at + 12),
+        lsr: list.word_be(pkt, at + 16),
+        dlsr: list.word_be(pkt, at + 20),
+    ))
 }
 
 pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Error] noalloc {
@@ -356,8 +381,13 @@ pub fn cname(pkt: Bytes, p: Packet, ssrc: u32) -> Result[Option[(u64, u64)], Err
 }
 
 // The cursor is relative to the start of the FCI, after both SSRCs.
-fn fci_next(pkt: Bytes, p: Packet, pt: u8, entry: u64, mut at: u64) -> Result[Option[u64],
-    Error] noalloc {
+fn fci_next(
+    pkt: Bytes,
+    p: Packet,
+    pt: u8,
+    entry: u64,
+    mut at: u64,
+) -> Result[Option[u64], Error] noalloc {
     bounded(pkt, p)?
     if p.end - p.body < 8 {
         return Error(Buffer)
@@ -431,8 +461,12 @@ fn put_block(mut out: Bytes, at: u64, b: Block) noalloc {
 
 // One SR or RR with up to 31 blocks, then an RR under the same SSRC for each
 // further 31.
-fn write_reports(mut out: Bytes, info: Option[SenderInfo], ssrc: u32, blocks: View[List[Block]]) ->
-    Result[(), WriteError] noalloc {
+fn write_reports(
+    mut out: Bytes,
+    info: Option[SenderInfo],
+    ssrc: u32,
+    blocks: View[List[Block]],
+) -> Result[(), WriteError] noalloc {
     let n = list.len(blocks)
     for b in blocks {
         if b.lost < LOST_MIN || b.lost > LOST_MAX {
@@ -491,13 +525,19 @@ fn write_reports(mut out: Bytes, info: Option[SenderInfo], ssrc: u32, blocks: Vi
     Ok(())
 }
 
-pub fn write_sr(mut out: Bytes, info: SenderInfo, blocks: View[List[Block]]) -> Result[(),
-    WriteError] noalloc {
+pub fn write_sr(
+    mut out: Bytes,
+    info: SenderInfo,
+    blocks: View[List[Block]],
+) -> Result[(), WriteError] noalloc {
     write_reports(mut out, Some(info), info.ssrc, blocks)
 }
 
-pub fn write_rr(mut out: Bytes, ssrc: u32, blocks: View[List[Block]]) -> Result[(),
-    WriteError] noalloc {
+pub fn write_rr(
+    mut out: Bytes,
+    ssrc: u32,
+    blocks: View[List[Block]],
+) -> Result[(), WriteError] noalloc {
     write_reports(mut out, None, ssrc, blocks)
 }
 
@@ -527,8 +567,12 @@ pub fn write_bye(mut out: Bytes, ssrc: u32) -> Result[(), WriteError] noalloc {
     Ok(())
 }
 
-pub fn write_nack(mut out: Bytes, sender: u32, media: u32, pairs: View[List[(u16, u16)]]) -> Result[
-    (), WriteError] noalloc {
+pub fn write_nack(
+    mut out: Bytes,
+    sender: u32,
+    media: u32,
+    pairs: View[List[(u16, u16)]],
+) -> Result[(), WriteError] noalloc {
     let n = list.len(pairs)
     // A NACK holds at least one entry, and its length word counts 2^16 words.
     if n == 0 || n > 65533 {
@@ -556,8 +600,12 @@ pub fn write_pli(mut out: Bytes, sender: u32, media: u32) -> Result[(), WriteErr
     Ok(())
 }
 
-pub fn write_fir(mut out: Bytes, sender: u32, target: u32, seq: u8) -> Result[(),
-    WriteError] noalloc {
+pub fn write_fir(
+    mut out: Bytes,
+    sender: u32,
+    target: u32,
+    seq: u8,
+) -> Result[(), WriteError] noalloc {
     let at = claim(mut out, 20)?
     put_head(mut out, at, 4, PSFB, 20)
     list.set_word_be(mut out, at + 4, sender)

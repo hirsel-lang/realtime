@@ -1,8 +1,10 @@
 fn flat_packet(k: u64) -> List[twcc.Acked] {
     let mut acked: List[twcc.Acked] = list.with_capacity(1)
     let at: i64 = int.narrow(k * 10000)
-    list.push(mut acked,
-        twcc.Acked(index: k, sent_ns: k * 10000000, size: 1200, arrived_us: Some(at)))
+    list.push(
+        mut acked,
+        twcc.Acked(index: k, sent_ns: k * 10000000, size: 1200, arrived_us: Some(at)),
+    )
     acked
 }
 
@@ -14,9 +16,15 @@ fn flat_packet(k: u64) -> List[twcc.Acked] {
 /// probe unchanged; probe() still expires that probe when its own lifetime has passed.
 @test
 fn empty_feedback_batch_is_inert() -> Result[(), ()] {
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: 8),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: 8),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let before = target(b)
     let Some(_) = probe(mut b, 1000000, 0) else {
         fail("no cluster for a want above the target")
@@ -40,9 +48,15 @@ fn empty_feedback_batch_is_inert() -> Result[(), ()] {
 /// oracle: RTP-9. The accepted packets at 0, 10 and 520 ms each raise A by 1,000 bit/s. The last expires both earlier arrivals, and the intervening packet at 20 ms must have no effect.
 @test
 fn acked_window_refusal_is_atomic() -> Result[(), ()] {
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 10000, min_bps: 10000, max_bps: 1000000, arrival_slots: 2),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 10000, min_bps: 10000, max_bps: 1000000, arrival_slots: 2),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let p0 = flat_packet(0)
     let p1 = flat_packet(1)
     let p2 = flat_packet(2)
@@ -66,9 +80,15 @@ fn acked_window_refusal_is_atomic() -> Result[(), ()] {
 /// oracle: RTP-9's recurrence, by hand. Packet k is sent and arrives at 10k ms, so every packet is its own group, every delay change is 0 and every answer is Normal. Delta k (groups k-1 and k) is formed when packet k+1 arrives, so the window of 20 fills at packet 21: gamma stays 12.5 (dt 0), then 12.5 - 0.039 * 12.5 * 10 = 7.625 at packet 22, then 7.625 * 0.61 = 4.65125, clamped to 6.0, at packet 23.
 @test
 fn trendline_flat() -> Result[(), ()] {
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let mut k = 0u64
     while k < 24 {
         let pkt = flat_packet(k)
@@ -97,9 +117,15 @@ fn trendline_flat() -> Result[(), ()] {
 /// oracle: str0m 2ada76a src/bwe/delay/trendline.rs:323-388 (test_overuse), whose constants are RTP-9's: 25 deltas of 1 ms send and arrival at 5g ms + 40i us (threshold clock 100g ms), then (send 5, arrival 17) at 25 ms, (5, 18) at 25.14 ms and (8, 22) at 25.25 ms (clock 600 ms): Normal after the warm-up, then Normal, Normal, Overuse. Rechecked by an independent Python transcription of RTP-9's text.
 @test
 fn trendline_overuse() -> Result[(), ()] {
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let mut g = 0i64
     while g < 5 {
         let mut i = 0i64
@@ -131,9 +157,15 @@ fn trendline_overuse() -> Result[(), ()] {
 /// oracle: RTP-9, by hand. A first Normal with R = 600,000 only stamps the time (A = 1,000,000 >= 1.5 R + 10,000 = 910,000). A second at t = 1 s with R = 1,000,000, no average yet: exp(ln 1.08) is 1.08 in f64 (the true value is 3.6e-19 from it), (1.08 - 1) * 1,000,000 rounds to 80,000, so A = 1,080,000 exactly. Overuse with R = 800,000 at 1.5 s (500 ms >= the 100 ms default interval): A = min(1,080,000, 0.85 * 800,000) = 680,000, exactly in f64, below L (still 1,000,000), so target() = 680,000.
 @test
 fn aimd_steps() -> Result[(), ()] {
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     control(mut b, Normal, 600000.0, 0)
     if !float.eq(b.a, 1000000.0) || b.changed != Some(0u64) {
         fail("a capped increase changed A or missed its stamp")
@@ -155,9 +187,15 @@ fn aimd_steps() -> Result[(), ()] {
 // lost has bit m set when member m (1 to 16, in send order) is lost.
 fn probe_case(limited: bool, lost: u64) -> Bwe {
     let ms = 1000000u64
-    let mut b = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
-        profile.DEFAULT)), 1048576))
+    let mut b = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 1000000, min_bps: 10000, max_bps: 100000000, arrival_slots: 24),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let Some(c) = probe(mut b, 3000000, 0) else {
         fail("no cluster for a want above the target")
     }
@@ -201,8 +239,10 @@ fn probe_case(limited: bool, lost: u64) -> Bwe {
         } else {
             Some(int.narrow(1250 * k))
         }
-        list.push(mut acked,
-            twcc.Acked(index: 100 + k, sent_ns: k * ms, size: 250, arrived_us: arrived))
+        list.push(
+            mut acked,
+            twcc.Acked(index: 100 + k, sent_ns: k * ms, size: 250, arrived_us: arrived),
+        )
         k += 1
     }
     result.unwrap(on_acked(mut b, view acked, 20 * ms, None))
@@ -226,9 +266,15 @@ fn probe_result() -> Result[(), ()] {
         fail("a cluster with 75% received gave a result")
     }
     let ms = 1000000u64
-    let mut six = result.unwrap(bwe(result.unwrap(reservation(
-        Config(start_bps: 300000, min_bps: 10000, max_bps: 100000000, arrival_slots: 6),
-        profile.DEFAULT)), 1048576))
+    let mut six = result
+        .unwrap(bwe(
+        result
+            .unwrap(reservation(
+            Config(start_bps: 300000, min_bps: 10000, max_bps: 100000000, arrival_slots: 6),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
     let Some(c) = probe(mut six, 426667, 0) else {
         fail("no cluster for a want above the target")
     }
@@ -239,8 +285,15 @@ fn probe_result() -> Result[(), ()] {
     let mut k = 0u64
     while k < 6 {
         probe_sent(mut six, 0, 100 + k)
-        list.push(mut acked, twcc.Acked(index: 100 + k, sent_ns: 3 * k * ms, size: 200,
-            arrived_us: Some(int.narrow(4000 * k))))
+        list.push(
+            mut acked,
+            twcc.Acked(
+                index: 100 + k,
+                sent_ns: 3 * k * ms,
+                size: 200,
+                arrived_us: Some(int.narrow(4000 * k)),
+            ),
+        )
         k += 1
     }
     result.unwrap(on_acked(mut six, view acked, 25 * ms, None))
@@ -254,37 +307,366 @@ fn probe_result() -> Result[(), ()] {
 // 100 ms step: its state (0 Increasing, 1 Decreasing, 2 DelayBased), its estimate
 // truncated to bit/s, and its inherent loss x 65536 rounded. Generated by
 // vectors/loss_vector.py, which builds and runs that file standalone.
-const VECTOR_STATES: Inline[u8, 110] = [2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const VECTOR_STATES: Inline[
+    u8,
+    110,
+] = [
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+]
 
-const VECTOR_ESTIMATES: Inline[i64, 110] = [3000000, 3000000, 3000000, 3000000, 3000000, 3000000,
-    3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000,
-    3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000,
-    3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 3000000,
-    3000000, 3000000, 3000000, 3000000, 3000000, 3000000, 2532188, 2532188, 2532188, 1500000,
-    1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000,
-    1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000,
-    1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000,
-    1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000, 1500000,
-    1500000, 1800000, 1800000, 1800000, 2400000, 2400000, 2400000, 2400000, 2400000, 2400000,
-    2400000, 2400000, 2400000, 2400000, 2400000, 2400000, 2400000, 2400000, 2400000, 2400000,
-    2400000, 2400000, 2400000, 2400000]
+const VECTOR_ESTIMATES: Inline[
+    i64,
+    110,
+] = [
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    3000000,
+    2532188,
+    2532188,
+    2532188,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1500000,
+    1800000,
+    1800000,
+    1800000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+    2400000,
+]
 
-const VECTOR_INHERENT: Inline[i64, 110] = [655, 655, 655, 66, 66, 66, 66, 66, 66, 107, 107, 107,
-    167, 167, 167, 230, 230, 230, 338, 338, 338, 521, 521, 521, 804, 804, 804, 1212, 1212, 1212,
-    1747, 1747, 1747, 2346, 2346, 2346, 2906, 2906, 2906, 3375, 3375, 3375, 0, 0, 0, 0, 0, 0, 66,
-    66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66, 66,
-    1723, 1723, 1723, 2746, 2746, 2746, 4002, 4002, 4002, 4915, 4915, 4915, 4915, 4915, 4915, 4270,
-    4270, 4270, 3349, 3349, 3349, 2812, 2812, 2812, 2289, 2289, 2289, 1812, 1812, 1812, 1449, 1449,
-    1449, 1274, 1274, 1274, 1365, 1365]
+const VECTOR_INHERENT: Inline[
+    i64,
+    110,
+] = [
+    655,
+    655,
+    655,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    107,
+    107,
+    107,
+    167,
+    167,
+    167,
+    230,
+    230,
+    230,
+    338,
+    338,
+    338,
+    521,
+    521,
+    521,
+    804,
+    804,
+    804,
+    1212,
+    1212,
+    1212,
+    1747,
+    1747,
+    1747,
+    2346,
+    2346,
+    2346,
+    2906,
+    2906,
+    2906,
+    3375,
+    3375,
+    3375,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    66,
+    1723,
+    1723,
+    1723,
+    2746,
+    2746,
+    2746,
+    4002,
+    4002,
+    4002,
+    4915,
+    4915,
+    4915,
+    4915,
+    4915,
+    4915,
+    4270,
+    4270,
+    4270,
+    3349,
+    3349,
+    3349,
+    2812,
+    2812,
+    2812,
+    2289,
+    2289,
+    2289,
+    1812,
+    1812,
+    1812,
+    1449,
+    1449,
+    1449,
+    1274,
+    1274,
+    1274,
+    1365,
+    1365,
+]
 
 // (steps, packets per step, bytes per packet, lost per mille, delay-based
 // estimate, acked rate) of loss_vector's phases.
-const VECTOR_PHASES: Inline[(u64, u64, u32, u64, i64, i64), 5] = [(20, 40, 1000, 10, 4000000,
-    1500000), (20, 40, 1000, 80, 4000000, 1500000), (20, 40, 1000, 300, 4000000, 1500000), (30, 40,
-    1000, 0, 4000000, 1500000), (20, 60, 1000, 30, 6000000, 2000000)]
+const VECTOR_PHASES: Inline[
+    (u64, u64, u32, u64, i64, i64),
+    5,
+] = [
+    (20, 40, 1000, 10, 4000000, 1500000),
+    (20, 40, 1000, 80, 4000000, 1500000),
+    (20, 40, 1000, 300, 4000000, 1500000),
+    (30, 40, 1000, 0, 4000000, 1500000),
+    (20, 60, 1000, 30, 6000000, 2000000),
+]
 
 fn state_code(s: LossState) -> u8 {
     match s {
@@ -320,8 +702,15 @@ fn loss_vector() -> Result[(), ()] {
                 } else {
                     Some(0)
                 }
-                list.push(mut pkts, twcc.Acked(index: g, sent_ns: k * 100000000 + j * (100000000 /
-                    n), size: size, arrived_us: arrived))
+                list.push(
+                    mut pkts,
+                    twcc.Acked(
+                        index: g,
+                        sent_ns: k * 100000000 + j * (100000000 / n),
+                        size: size,
+                        arrived_us: arrived,
+                    ),
+                )
                 g += 1
                 j += 1
             }
@@ -349,17 +738,28 @@ fn loss_vector() -> Result[(), ()] {
 /// oracle: At 1.6 Mb/s maximum, twice the target for 10 ms funds 20 members plus two. The four sequences hold 21 points, four arrivals, 15 loss observations and 22 members.
 @test
 fn funded_estimator() -> Result[(), ()] {
-    let envelope = std.data.Limits(input_bytes: 1024, depth: 8, nodes: 64, collection: 16,
-        decoded_bytes: 2048, comparison_bytes: 2048, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let selected = result.unwrap(profile.read(
+    let envelope = std.data.Limits(
+        input_bytes: 1024,
+        depth: 8,
+        nodes: 64,
+        collection: 16,
+        decoded_bytes: 2048,
+        comparison_bytes: 2048,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let selected = result
+        .unwrap(profile.read(
         b"profile.Settings(bwe: Some(Estimator(start_ns: Some(0), probe_packets: Some(7), probe_min_ns: Some(10000000), probe_life_ns: Some(20000000))))",
-        envelope))
+        envelope,
+    ))
     let mut c = Config(start_bps: 200000, min_bps: 100000, max_bps: 1600000, arrival_slots: 2)
     let plan = result.unwrap(reservation(c, selected))
-    let expected = option.unwrap(charge.seq(bytes[Point], 21)) + option.unwrap(
-        charge.seq(bytes[Arrived], 4)) + option.unwrap(charge.seq(bytes[Observation], 15)) +
-        option.unwrap(charge.seq(bytes[Member], 22))
+    let expected = option.unwrap(charge.seq(bytes[Point], 21))
+        + option.unwrap(charge.seq(bytes[Arrived], 4))
+        + option.unwrap(charge.seq(bytes[Observation], 15))
+        + option.unwrap(charge.seq(bytes[Member], 22))
     match bwe(plan, expected - 1) {
         Error(Capacity(cap)) if cap.requested == expected && cap.available == expected - 1 => {},
         _ => fail("a one-byte-short grant did not report the full price"),
@@ -368,8 +768,11 @@ fn funded_estimator() -> Result[(), ()] {
     let Some(cluster) = probe(mut b, 1600000, 0) else {
         fail("no initial probe")
     }
-    if cluster.rate_bps != 400000 || cluster.packets != 7 || cluster.min_ns != 10000000 ||
-        list.capacity(b.members) != 22 || probe(mut b, 1600000, 19999999) != None {
+    if cluster.rate_bps != 400000
+        || cluster.packets != 7
+        || cluster.min_ns != 10000000
+        || list.capacity(b.members) != 22
+        || probe(mut b, 1600000, 19999999) != None {
         fail("wrong cluster or reservation")
     }
     let Some(next) = probe(mut b, 1600000, 20000000) else {
@@ -380,8 +783,10 @@ fn funded_estimator() -> Result[(), ()] {
     }
     c.max_bps = 200000
     let small = result.unwrap(reservation(c, selected))
-    if bwe_heap(small) != expected - option.unwrap(charge.seq(bytes[Member], 22)) + option.unwrap(
-        charge.seq(bytes[Member], 7)) {
+    if bwe_heap(small)
+        != expected -
+            option.unwrap(charge.seq(bytes[Member], 22))
+            + option.unwrap(charge.seq(bytes[Member], 7)) {
         fail("the seven-member floor was not funded")
     }
     c.min_bps = 200001
@@ -403,14 +808,22 @@ fn funded_estimator() -> Result[(), ()] {
         fail("empty arrival history")
     }
     let bad = [
-        (b"profile.Settings(bwe: Some(Estimator(probe_packets: Some(0))))",
-            "place.rtp.bwe.probe_packets"),
-        (b"profile.Settings(bwe: Some(Estimator(probe_min_ns: Some(0))))",
-            "place.rtp.bwe.probe_min_ns"),
-        (b"profile.Settings(bwe: Some(Estimator(probe_min_ns: Some(1000000001))))",
-            "place.rtp.bwe.probe_life_ns"),
-        (b"profile.Settings(bwe: Some(Estimator(probe_life_ns: Some(14999999))))",
-            "place.rtp.bwe.probe_life_ns"),
+        (
+            b"profile.Settings(bwe: Some(Estimator(probe_packets: Some(0))))",
+            "place.rtp.bwe.probe_packets",
+        ),
+        (
+            b"profile.Settings(bwe: Some(Estimator(probe_min_ns: Some(0))))",
+            "place.rtp.bwe.probe_min_ns",
+        ),
+        (
+            b"profile.Settings(bwe: Some(Estimator(probe_min_ns: Some(1000000001))))",
+            "place.rtp.bwe.probe_life_ns",
+        ),
+        (
+            b"profile.Settings(bwe: Some(Estimator(probe_life_ns: Some(14999999))))",
+            "place.rtp.bwe.probe_life_ns",
+        ),
     ]
     for (input, expected_key) in bad {
         match profile.read(input, envelope) {

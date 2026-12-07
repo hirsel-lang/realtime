@@ -32,8 +32,10 @@ fn avc_string(prefix: String, record: Bytes) -> Result[String, Error] {
     if list.len(record) < 7 {
         return Error(Truncated)
     }
-    if record[0] != 1 || (record[4] & 0xfc) != 0xfc || (record[4] & 3) == 2 || (record[5] & 0xe0) !=
-        0xe0 {
+    if record[0] != 1
+        || (record[4] & 0xfc) != 0xfc
+        || (record[4] & 3) == 2
+        || (record[5] & 0xe0) != 0xe0 {
         return Error(InvalidConfiguration)
     }
     let mut out = string.from(prefix)
@@ -74,11 +76,14 @@ fn hevc_string(prefix: String, record: Bytes) -> Result[String, Error] {
     }
     push_upper_hex(mut out, int.widen(compatibility), 1)
     string.push_char(mut out, '.')
-    string.push_char(mut out, if (profile & 32) == 0 {
-        'L'
-    } else {
-        'H'
-    })
+    string.push_char(
+        mut out,
+        if (profile & 32) == 0 {
+            'L'
+        } else {
+            'H'
+        },
+    )
     string.push_u64(mut out, int.widen(record[12]))
     let mut end = 12u64
     while end > 6 && record[end - 1] == 0 {
@@ -100,8 +105,10 @@ fn av1_string(record: Bytes) -> Result[String, Error] {
     let high_tier = (record[2] & 0x80) != 0
     let high_depth = (record[2] & 0x40) != 0
     let twelve_bit = (record[2] & 0x20) != 0
-    if record[0] != 0x81 || profile > 2 || (high_tier && level < 8) || (twelve_bit && (profile !=
-        2 || !high_depth)) {
+    if record[0] != 0x81
+        || profile > 2
+        || (high_tier && level < 8)
+        || (twelve_bit && (profile != 2 || !high_depth)) {
         return Error(InvalidConfiguration)
     }
     let depth: u64 = if twelve_bit {
@@ -114,11 +121,14 @@ fn av1_string(record: Bytes) -> Result[String, Error] {
     // AV1 ISOBMFF §5 permits omitting all fields after bitDepth together.
     let mut out = string.from("av01.")
     string.push(mut out, "\(profile).\(level:02d)")
-    string.push_char(mut out, if high_tier {
-        'H'
-    } else {
-        'M'
-    })
+    string.push_char(
+        mut out,
+        if high_tier {
+            'H'
+        } else {
+            'M'
+        },
+    )
     string.push(mut out, ".\(depth:02d)")
     Ok(take out)
 }

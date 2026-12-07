@@ -39,14 +39,18 @@ pub opaque type CookiePolicy {
     listener: CookieListener,
 }
 
-pub fn read_host_settings(input: Bytes, limits: std.data.Limits) -> Result[HostSettings,
-    std.data.Report] {
+pub fn read_host_settings(
+    input: Bytes,
+    limits: std.data.Limits,
+) -> Result[HostSettings, std.data.Report] {
     let witness: std.data.Witness[HostSettings] = std.data.witness("dtls")
     std.data.decode(witness, input, limits)
 }
 
-pub fn cookie_listener(key: Inline[u8, 32], settings: HostSettings) -> Result[CookieListener,
-    CookieError] {
+pub fn cookie_listener(
+    key: Inline[u8, 32],
+    settings: HostSettings,
+) -> Result[CookieListener, CookieError] {
     let age = match settings.cookie_age {
         Some(value) => value,
         None => 2u8,
@@ -58,8 +62,10 @@ pub fn cookie_listener(key: Inline[u8, 32], settings: HostSettings) -> Result[Co
 }
 
 /// Bind at Place activation, before the listener admits datagrams for that Place.
-pub fn bind_cookie(listener: CookieListener, handshake_ns: u64) -> Result[CookiePolicy,
-    CookieError] {
+pub fn bind_cookie(
+    listener: CookieListener,
+    handshake_ns: u64,
+) -> Result[CookiePolicy, CookieError] {
     require_cookie_deadline(listener, handshake_ns)?
     Ok(CookiePolicy(listener: clone(listener)))
 }
@@ -96,8 +102,12 @@ fn inline_bytes(a: Inline[u8, 32]) -> Bytes {
 /// HMAC-SHA256(key, bucket ‖ family ‖ address ‖ port ‖ client_random). `bucket` is
 /// `now / COOKIE_BUCKET_NS`; the family byte is 4 for IPv4 (4 address bytes) and 6 for
 /// IPv6 (16 address bytes); all fields are big-endian.
-pub fn cookie_for(key: Inline[u8, 32], peer: Addr, client_random: Bytes, bucket: u64) -> Inline[u8,
-    32] {
+pub fn cookie_for(
+    key: Inline[u8, 32],
+    peer: Addr,
+    client_random: Bytes,
+    bucket: u64,
+) -> Inline[u8, 32] {
     let mut input: Bytes = list.with_capacity(8 + 1 + 16 + 2 + 32)
     list.put_word_be(mut input, bucket)
     match std.net.v4_bits(peer.ip) {
@@ -117,16 +127,23 @@ pub fn cookie_for(key: Inline[u8, 32], peer: Addr, client_random: Bytes, bucket:
     std.hmac.sha256(inline_bytes(key), input)
 }
 
-fn cookie_right(policy: CookiePolicy, now: u64, peer: Addr, client_random: Bytes, cookie: Bytes) ->
-    bool {
+fn cookie_right(
+    policy: CookiePolicy,
+    now: u64,
+    peer: Addr,
+    client_random: Bytes,
+    cookie: Bytes,
+) -> bool {
     if list.len(cookie) != COOKIE {
         return false
     }
     let mut bucket = now / COOKIE_BUCKET_NS
     let mut left = policy.listener.age
     loop {
-        if std.hmac.equal(inline_bytes(cookie_for(policy.listener.key, peer, client_random,
-            bucket)), cookie) {
+        if std.hmac.equal(
+            inline_bytes(cookie_for(policy.listener.key, peer, client_random, bucket)),
+            cookie,
+        ) {
             return true
         }
         left -= 1
@@ -176,8 +193,12 @@ fn first_hello_cookie(datagram: Bytes) -> Option[CookieField] noalloc {
     if count < 35 + session + 1 + cookie_length {
         return None
     }
-    Some(CookieField(sequence: h.sequence, random: body + 2, cookie: cookie_at + 1,
-        length: cookie_length))
+    Some(CookieField(
+        sequence: h.sequence,
+        random: body + 2,
+        cookie: cookie_at + 1,
+        length: cookie_length,
+    ))
 }
 
 /// The stateless gate before any Endpoint exists (DTLS-5 Admission).
@@ -186,20 +207,27 @@ pub fn admit(policy: CookiePolicy, now: u64, peer: Addr, datagram: Bytes, mut ou
         return Discard
     }
     let random = list.slice(datagram, f.random, f.random + 32)
-    if cookie_right(policy, now, peer, random, list.slice(datagram, f.cookie, f.cookie +
-        f.length)) {
+    if cookie_right(
+        policy,
+        now,
+        peer,
+        random,
+        list.slice(datagram, f.cookie, f.cookie + f.length),
+    ) {
         return Admitted
     }
-    if list.len(datagram) < VERIFY_REQUEST_SIZE || list.capacity(out) - list.len(out) <
-        VERIFY_REQUEST_SIZE {
+    if list.len(datagram) < VERIFY_REQUEST_SIZE
+        || list.capacity(out) - list.len(out) < VERIFY_REQUEST_SIZE {
         return Discard
     }
     let mut body: Bytes = list.with_capacity(HANDSHAKE_HEADER + 35)
     fragment_header(mut body, HELLO_VERIFY_REQUEST, 0, 35, 0, 35)
     list.put_word_be(mut body, 0xfeffu16)
     list.push(mut body, 32)
-    list.append(mut body, inline_bytes(cookie_for(policy.listener.key, peer, random, now /
-        COOKIE_BUCKET_NS)))
+    list.append(
+        mut body,
+        inline_bytes(cookie_for(policy.listener.key, peer, random, now / COOKIE_BUCKET_NS)),
+    )
     match write_verify_request(f.sequence, body, mut out) {
         Ok(n) => Reply(n),
         Error(_) => Discard,

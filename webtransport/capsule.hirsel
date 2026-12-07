@@ -15,8 +15,15 @@ fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
     loop {
-        match h3.stream.next(mut w.conns[i].sessions[k].reader, mut e, c, id,
-            request_bound(w.limits), 256, Some(wt_wire.SIGNAL_WT_BIDI)) {
+        match h3.stream.next(
+            mut w.conns[i].sessions[k].reader,
+            mut e,
+            c,
+            id,
+            request_bound(w.limits),
+            256,
+            Some(wt_wire.SIGNAL_WT_BIDI),
+        ) {
             Ok(Pending) => return,
             Ok(Finished) => {
                 remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
@@ -26,8 +33,13 @@ fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
             Ok(Data(length)) => {
                 if length > 0 {
                     let mut caps = replace(mut w.conns[i].sessions[k].caps, list.new())
-                    let got = h3.stream.read_data(mut w.conns[i].sessions[k].reader, mut e, c, id,
-                        mut caps)
+                    let got = h3.stream.read_data(
+                        mut w.conns[i].sessions[k].reader,
+                        mut e,
+                        c,
+                        id,
+                        mut caps,
+                    )
                     w.conns[i].sessions[k].caps = take caps
                     match got {
                         Ok(0) => return,
@@ -102,8 +114,11 @@ fn capsules(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List
             remote_close(mut w, mut e, i, k, code, take reason, mut out)
             return Done
         }
-        if w.conns[i].sessions[k].draft == Draft17 && (kind == wt_wire.CAPSULE_WT_MAX_STREAM_DATA ||
-            kind == wt_wire.CAPSULE_WT_STREAM_DATA_BLOCKED) {
+        if w.conns[i].sessions[k].draft == Draft17
+            && (
+                kind == wt_wire.CAPSULE_WT_MAX_STREAM_DATA
+                    || kind == wt_wire.CAPSULE_WT_STREAM_DATA_BLOCKED
+            ) {
             flow_error(mut w, mut e, i, k, mut out)
             return Done
         }
@@ -143,8 +158,15 @@ fn message_error(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
 }
 
 /// The peer closed session k: our side of the CONNECT stream ends too (draft-17 §6).
-fn remote_close(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, code: u32,
-    take reason: Bytes, mut out: List[Event]) {
+fn remote_close(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    k: u64,
+    code: u32,
+    take reason: Bytes,
+    mut out: List[Event],
+) {
     let id = w.conns[i].sessions[k].id
     finish_connect(mut w, mut e, i, id, list.new())
     end_session(mut w, mut e, i, k, true, code, take reason, mut out)
@@ -152,8 +174,13 @@ fn remote_close(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, code: u32
 
 /// Queue FIN immediately. Chrome can abort the session if it sees a CONNECT STOP_SENDING
 /// alongside the close capsule. The receive half gets a fixed grace period for peer FIN.
-fn finish_connect(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId,
-    take data: Bytes) {
+fn finish_connect(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    id: quic.StreamId,
+    take data: Bytes,
+) {
     send(mut w, mut e, i, id, take data, true)
     let c = w.conns[i].handle
     let due = int.saturating_add(w.now, int.saturating_mul(CLOSE_GRACE_PTOS, quic.pto_ns(e, c)))

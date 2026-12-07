@@ -223,8 +223,12 @@ pub fn found(f: Found, k: Kind) -> Option[Element] noalloc {
     Some(Element(id: f.ids[s], at: f.start + offset, len: int.widen(f.len[s])))
 }
 
-pub fn find(m: ExtMap, pkt: Bytes, h: header.Header, k: Kind) -> Result[Option[Element],
-    Error] noalloc {
+pub fn find(
+    m: ExtMap,
+    pkt: Bytes,
+    h: header.Header,
+    k: Kind,
+) -> Result[Option[Element], Error] noalloc {
     Ok(found(scan(m, pkt, h)?, k))
 }
 
@@ -246,8 +250,20 @@ fn alphanumeric(b: u8) -> bool noalloc {
 }
 
 fn valid_token(b: u8, mid: bool) -> bool noalloc {
-    alphanumeric(b) || (mid && (b == b'!' || (b >= b'#' && b <= b'\'') || b == b'*' || b == b'+' ||
-        b == b'-' || b == b'.' || (b >= b'^' && b <= b'`') || (b >= b'{' && b <= b'~')))
+    alphanumeric(b)
+        || (
+            mid
+                && (
+                    b == b'!'
+                        || (b >= b'#' && b <= b'\'')
+                        || b == b'*'
+                        || b == b'+'
+                        || b == b'-'
+                        || b == b'.'
+                        || (b >= b'^' && b <= b'`')
+                        || (b >= b'{' && b <= b'~')
+                )
+        )
 }
 
 fn valid_value(value: Bytes, from: u64, len: u64, k: Kind) -> bool noalloc {
@@ -300,15 +316,22 @@ fn check_value(pkt: Bytes, h: header.Header, e: Element, k: Kind) -> Result[(), 
     Ok(())
 }
 
-pub fn audio_level(m: ExtMap, pkt: Bytes, h: header.Header, e: Element) -> Result[(Option[bool],
-    u8), Error] noalloc {
+pub fn audio_level(
+    m: ExtMap,
+    pkt: Bytes,
+    h: header.Header,
+    e: Element,
+) -> Result[(Option[bool], u8), Error] noalloc {
     check_value(pkt, h, e, AudioLevel)?
     let b = pkt[e.at]
-    Ok((if m.voice {
-        Some((b & 128) != 0)
-    } else {
-        None
-    }, b & 127))
+    Ok((
+        if m.voice {
+            Some((b & 128) != 0)
+        } else {
+            None
+        },
+        b & 127,
+    ))
 }
 
 pub fn abs_send_time(pkt: Bytes, h: header.Header, e: Element) -> Result[u32, Error] noalloc {
@@ -342,8 +365,11 @@ pub fn orientation(pkt: Bytes, h: header.Header, e: Element) -> Result[u8, Error
 }
 
 // 12-bit MIN then 12-bit MAX, in 10 ms units.
-pub fn playout_delay(pkt: Bytes, h: header.Header, e: Element) -> Result[(u16, u16),
-    Error] noalloc {
+pub fn playout_delay(
+    pkt: Bytes,
+    h: header.Header,
+    e: Element,
+) -> Result[(u16, u16), Error] noalloc {
     check_value(pkt, h, e, PlayoutDelay)?
     let a: u16 = int.widen(pkt[e.at])
     let b: u16 = int.widen(pkt[e.at + 1])
@@ -353,8 +379,11 @@ pub fn playout_delay(pkt: Bytes, h: header.Header, e: Element) -> Result[(u16, u
 
 // The UQ32.32 NTP capture timestamp, and the Q32.32 estimated capture clock
 // offset when the value is 16 bytes.
-pub fn abs_capture_time(pkt: Bytes, h: header.Header, e: Element) -> Result[(u64, Option[i64]),
-    Error] noalloc {
+pub fn abs_capture_time(
+    pkt: Bytes,
+    h: header.Header,
+    e: Element,
+) -> Result[(u64, Option[i64]), Error] noalloc {
     check_value(pkt, h, e, AbsCaptureTime)?
     let ts: u64 = list.word_be(pkt, e.at)
     if e.len == 8 {
@@ -398,8 +427,16 @@ pub type Allocation {
 }
 
 pub fn empty_allocation() -> Allocation {
-    Allocation(stream: 0, masks: [0u8; 4], temporal: [0u8; 16], kbps: [0u32; 64], sized: false,
-        width: [0u16; 16], height: [0u16; 16], fps: [0u8; 16])
+    Allocation(
+        stream: 0,
+        masks: [0u8; 4],
+        temporal: [0u8; 16],
+        kbps: [0u32; 64],
+        sized: false,
+        width: [0u16; 16],
+        height: [0u16; 16],
+        fps: [0u8; 16],
+    )
 }
 
 // The highest stream index with an active layer, or None when the allocation
@@ -582,8 +619,15 @@ fn parse_allocation(pkt: Bytes, from: u64, end: u64) -> Option[Allocation] {
 }
 
 pub fn writer() -> ExtWriter {
-    ExtWriter(form: Mixed, conflicting_forms: false, one_byte: true,
-        entries: [Entry(id: 0, len: 0); 16], data: [0u8; 256], count: 0, used: 0)
+    ExtWriter(
+        form: Mixed,
+        conflicting_forms: false,
+        one_byte: true,
+        entries: [Entry(id: 0, len: 0); 16],
+        data: [0u8; 256],
+        count: 0,
+        used: 0,
+    )
 }
 
 // Empty the writer for the next header without touching its buffers: only
@@ -618,8 +662,14 @@ fn fits(value: Bytes, from: u64, len: u64) -> bool noalloc {
     from <= size && len <= size - from
 }
 
-fn copy_element(mut w: ExtWriter, form: Form, id: u8, value: Bytes, from: u64, len: u64) -> Result[
-    (), MapError] {
+fn copy_element(
+    mut w: ExtWriter,
+    form: Form,
+    id: u8,
+    value: Bytes,
+    from: u64,
+    len: u64,
+) -> Result[(), MapError] {
     let start = reserve_element(mut w, form, id, len)?
     let mut i = 0u64
     while i < len {
@@ -629,8 +679,14 @@ fn copy_element(mut w: ExtWriter, form: Form, id: u8, value: Bytes, from: u64, l
     Ok(())
 }
 
-pub fn put(mut w: ExtWriter, m: ExtMap, k: Kind, value: Bytes, from: u64, len: u64) -> Result[(),
-    MapError] {
+pub fn put(
+    mut w: ExtWriter,
+    m: ExtMap,
+    k: Kind,
+    value: Bytes,
+    from: u64,
+    len: u64,
+) -> Result[(), MapError] {
     let id = m.ids[slot(k)]
     if id == 0 {
         return Ok(())
@@ -663,8 +719,14 @@ pub fn put_level(mut w: ExtWriter, m: ExtMap, voice: bool, level: u8) -> Result[
     Ok(())
 }
 
-pub fn put_other(mut w: ExtWriter, m: ExtMap, id: u8, value: Bytes, from: u64, len: u64) -> Result[
-    (), MapError] {
+pub fn put_other(
+    mut w: ExtWriter,
+    m: ExtMap,
+    id: u8,
+    value: Bytes,
+    from: u64,
+    len: u64,
+) -> Result[(), MapError] {
     if !valid_id(m.form, id) {
         return Error(BadId)
     }
@@ -700,8 +762,12 @@ pub fn put_playout_delay(mut w: ExtWriter, m: ExtMap, min: u16, max: u16) -> Res
     Ok(())
 }
 
-pub fn put_abs_capture_time(mut w: ExtWriter, m: ExtMap, ts: u64, offset: Option[i64]) -> Result[(),
-    MapError] {
+pub fn put_abs_capture_time(
+    mut w: ExtWriter,
+    m: ExtMap,
+    ts: u64,
+    offset: Option[i64],
+) -> Result[(), MapError] {
     let id = m.ids[slot(AbsCaptureTime)]
     if id == 0 {
         return Ok(())
@@ -820,11 +886,13 @@ pub fn put_allocation(mut w: ExtWriter, m: ExtMap, a: Allocation) -> Result[(), 
         same = same && a.masks[i] == a.masks[0]
         i += 1
     }
-    w.data[at] = (a.stream << 6) | (ns << 4) | if same {
-        a.masks[0]
-    } else {
-        0u8
-    }
+    w.data[at] = (a.stream << 6)
+        | (ns << 4)
+        | if same {
+            a.masks[0]
+        } else {
+            0u8
+        }
     if !same {
         at += 1
         w.data[at] = (a.masks[0] << 4) | a.masks[1]
@@ -898,8 +966,11 @@ pub fn put_allocation(mut w: ExtWriter, m: ExtMap, a: Allocation) -> Result[(), 
 }
 
 // Keep the writer's representation private across the header.write boundary.
-pub fn write_header(mut out: Bytes, f: header.Fields, w: View[ExtWriter]) -> Result[(),
-    header.WriteError] noalloc {
+pub fn write_header(
+    mut out: Bytes,
+    f: header.Fields,
+    w: View[ExtWriter],
+) -> Result[(), header.WriteError] noalloc {
     if f.pt > 127 || w.conflicting_forms || (w.form == OneOnly && !w.one_byte) {
         return Error(Form)
     }
@@ -936,11 +1007,15 @@ pub fn write_header(mut out: Bytes, f: header.Fields, w: View[ExtWriter]) -> Res
     list.set_word_be(mut out, base + 4, f.ts)
     list.set_word_be(mut out, base + 8, f.ssrc)
     if has_block {
-        list.set_word_be(mut out, base + 12, if one_byte {
-            0xbedeu16
-        } else {
-            0x1000u16
-        })
+        list.set_word_be(
+            mut out,
+            base + 12,
+            if one_byte {
+                0xbedeu16
+            } else {
+                0x1000u16
+            },
+        )
         let word_count: u16 = int.narrow(words)
         list.set_word_be(mut out, base + 14, word_count)
         // The zero fill is the padding to the word boundary.

@@ -63,35 +63,55 @@ pkg_v1.Package(
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("lease_directory", Toolchain(package: "lease_directory", major: 1, authority: [])),
-        ("dtls", Path(package: "hirsel.ai/dtls", major: 1, path: "../dtls", authority: [Random,
-            Secret])),
-        ("media_bits", Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits",
-            authority: [])),
+        (
+            "dtls",
+            Path(package: "hirsel.ai/dtls", major: 1, path: "../dtls", authority: [Random, Secret]),
+        ),
+        (
+            "media_bits",
+            Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: []),
+        ),
         ("rtp", Path(package: "hirsel.ai/rtp", major: 1, path: "../rtp", authority: [])),
         ("srtp", Path(package: "hirsel.ai/srtp", major: 1, path: "../srtp", authority: [])),
-        ("stun_ice", Path(package: "hirsel.ai/stun_ice", major: 1, path: "../stun_ice", authority: [
-            Secret])),
-        ("turn", Path(package: "hirsel.ai/turn", major: 1, path: "../turn", authority: [Random,
-            Secret])),
+        (
+            "stun_ice",
+            Path(package: "hirsel.ai/stun_ice", major: 1, path: "../stun_ice", authority: [Secret]),
+        ),
+        (
+            "turn",
+            Path(package: "hirsel.ai/turn", major: 1, path: "../turn", authority: [Random, Secret]),
+        ),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
-        ("quic", Published(
-            package: "hirsel.ai/quic",
-            major: 1,
-            root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/quic",
-                rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
-                reference: None,
-                dir: None,
+        (
+            "quic",
+            Published(
+                package: "hirsel.ai/quic",
+                major: 1,
+                root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/quic",
+                    rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Net, Clock, Random, Secret],
             ),
-            authority: [Net, Clock, Random, Secret],
-        )),
+        ),
         ("moq", Path(package: "hirsel.ai/moq", major: 1, path: "../moq", authority: [])),
-        ("webtransport", Path(package: "hirsel.ai/webtransport", major: 1, path: "../webtransport",
-            authority: [Random, Secret])),
-        ("rtp_jitter", Path(package: "hirsel.ai/rtp_jitter", major: 1, path: "../rtp_jitter",
-            authority: [])),
+        (
+            "webtransport",
+            Path(
+                package: "hirsel.ai/webtransport",
+                major: 1,
+                path: "../webtransport",
+                authority: [Random, Secret],
+            ),
+        ),
+        (
+            "rtp_jitter",
+            Path(package: "hirsel.ai/rtp_jitter", major: 1, path: "../rtp_jitter", authority: []),
+        ),
     ],
     tests: Some(Tests(
         sources: [
@@ -151,23 +171,50 @@ pkg_v1.Package(
             Net(Connect(cidr: "127.0.0.0/8", first_port: 0, last_port: 65535)),
         ],
         runs: [
-            ("hirsel.ai/webrtc_sfu@1/laws/service_answers_over_the_room", TestRun(root_limit: Some(
-                1476395008))),
-            ("hirsel.ai/webrtc_sfu@1/laws/spoke_offers_reach_the_service_alone", TestRun(
-                root_limit: Some(1610612736))),
-            ("hirsel.ai/webrtc_sfu@1/laws/pool_room_cost_is_exact", TestRun(root_limit: Some(
-                268435456))),
-            ("hirsel.ai/webrtc_sfu@1/laws/fanout_work_is_linear", TestRun(root_limit: Some(
-                536870912))),
-            ("hirsel.ai/webrtc_sfu@1/laws/unwritable_turn_stream_keeps_healthy_media_moving",
-                TestRun(root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks,
-                Stdout])))),
-            ("hirsel.ai/webrtc_sfu@1/laws/idle_relay_waits_until_shutdown", TestRun(
-                root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks, Stdout])))),
-            ("hirsel.ai/webrtc_sfu@1/laws/stalled_turn_stream_releases_healthy_media", TestRun(
-                root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks, Stdout])))),
-            ("hirsel.ai/webrtc_sfu@1/laws/full_turn_stream_drops_before_first_byte", TestRun(
-                root_limit: Some(134217728), grant_change: Some(ReplaceNonDir([Tasks, Stdout])))),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/service_answers_over_the_room",
+                TestRun(root_limit: Some(1476395008)),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/spoke_offers_reach_the_service_alone",
+                TestRun(root_limit: Some(1610612736)),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/pool_room_cost_is_exact",
+                TestRun(root_limit: Some(268435456)),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/fanout_work_is_linear",
+                TestRun(root_limit: Some(536870912)),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/unwritable_turn_stream_keeps_healthy_media_moving",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/idle_relay_waits_until_shutdown",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/stalled_turn_stream_releases_healthy_media",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/full_turn_stream_drops_before_first_byte",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
         ],
     )),
 )

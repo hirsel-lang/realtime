@@ -20,38 +20,92 @@ fn stale_term_ignored() -> Result[(), ()] waits {
     let edge_id = cascade.node_id(b"edge-k5")
     let (_, clock) = std.sim.world.new(505, 0, 0)
     let (take k, take c) = result.unwrap(signal.unit_certificate(provide.random(511), clock))
-    let mut hub = result.unwrap(cascade.link_hub(edge_id, provide.random(512), lim,
-        rebuild_id(take k, take c), list.new(), 4, cascade.hub_bytes(lim, 4)))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        edge_id,
+        provide.random(512),
+        lim,
+        rebuild_id(take k, take c),
+        list.new(),
+        4,
+        cascade.hub_bytes(lim, 4),
+    ))
     let mut n = new_knode(clock, 513, edge_id, lim)
     knode_open_room(mut n, mut hub, K_ROOM, k_room_limits(), 0)
     let h_old: quic.ConnectionHandle = ConnectionHandle(0)
     // Open room at term 1, then advance to term 2 (edge learned new term from directory/new home).
     result.unwrap(cascade.open_home_room(mut n.a, K_ROOM, b"room-k5", 1, k_room_limits()))
     let mut dir = result.unwrap(cascade.sim_directory(std.clock.boot_ns(clock), lim.drift_ppm))
-    let _ = result.unwrap(cascade.claim(mut dir, b"room-k5", edge_id, 0, std.clock.boot_ns(clock),
-        std.clock.boot_ns(clock)))
-    let _ = result.unwrap(cascade.home_renew_term(mut n.a, mut dir, b"room-k5",
-        router.boot_time(clock), std.clock.boot_ns(clock)))
+    let _ = result
+        .unwrap(cascade.claim(
+        mut dir,
+        b"room-k5",
+        edge_id,
+        0,
+        std.clock.boot_ns(clock),
+        std.clock.boot_ns(clock),
+    ))
+    let _ = result
+        .unwrap(cascade.home_renew_term(
+        mut n.a,
+        mut dir,
+        b"room-k5",
+        router.boot_time(clock),
+        std.clock.boot_ns(clock),
+    ))
     knode_pump(mut n, mut hub, 0)
     cascade.advance_room_term(mut n.a, mut hub, b"room-k5", 2, router.MonotonicNs(ns: 100 * MS))
     knode_pump(mut n, mut hub, 100 * MS)
     // After advancing to term 2, the old term's deadline is gone and Term is suspended.
-    if cascade.room_lease_deadline(n.a, b"room-k5") != None || !cascade.room_lease_suspended(n.a,
-        b"room-k5") {
+    if cascade.room_lease_deadline(n.a, b"room-k5") != None
+        || !cascade.room_lease_suspended(n.a, b"room-k5") {
         fail("advancing to term 2 did not end old term's lease")
     }
     // Old home (still in term 1) sends a fence-free Attach, WantedMask, media, and LeaseGrant(term: 1).
     let mut evs: List[cascade.LinkEvent] = list.new()
-    list.push(mut evs,
-        ControlIn(handle: h_old, msg: Attach(room_num: 1, term: 1, seq: 1, room_name: b"room-k5")))
-    list.push(mut evs,
-        ControlIn(handle: h_old, msg: LeaseGrant(room_num: 1, term: 1, seq: 1, remaining_ms: 2000)))
-    list.push(mut evs, RoomIn(handle: h_old, room_num: 1, msg: WantedMask(room_num: 1, term: 1,
-        seq: 1, participant: 1, epoch: 1, pub_slot: 1, mask: 7)))
-    let stale_layer = cascade.LayerInfo(room_num: 1, term: 1, layer_num: 1, participant: 1,
-        epoch: 1, kind: Vp8, rid: b"\x00\x00\x00\x01\x00\x01q")
-    list.push(mut evs, MediaIn(handle: h_old, room_num: 1, layer_num: 1, layer: take stale_layer,
-        rtp: cascade.canon_slice(make_canon_rtp(Vp8, 1, 90000, 0x111, 64))))
+    list.push(
+        mut evs,
+        ControlIn(handle: h_old, msg: Attach(room_num: 1, term: 1, seq: 1, room_name: b"room-k5")),
+    )
+    list.push(
+        mut evs,
+        ControlIn(handle: h_old, msg: LeaseGrant(room_num: 1, term: 1, seq: 1, remaining_ms: 2000)),
+    )
+    list.push(
+        mut evs,
+        RoomIn(
+            handle: h_old,
+            room_num: 1,
+            msg: WantedMask(
+                room_num: 1,
+                term: 1,
+                seq: 1,
+                participant: 1,
+                epoch: 1,
+                pub_slot: 1,
+                mask: 7,
+            ),
+        ),
+    )
+    let stale_layer = cascade.LayerInfo(
+        room_num: 1,
+        term: 1,
+        layer_num: 1,
+        participant: 1,
+        epoch: 1,
+        kind: Vp8,
+        rid: b"\x00\x00\x00\x01\x00\x01q",
+    )
+    list.push(
+        mut evs,
+        MediaIn(
+            handle: h_old,
+            room_num: 1,
+            layer_num: 1,
+            layer: take stale_layer,
+            rtp: cascade.canon_slice(make_canon_rtp(Vp8, 1, 90000, 0x111, 64)),
+        ),
+    )
     knode_step(mut n, mut hub, take evs, 500 * MS)
     if cascade.attach_refusal_count(n.a) == 0 {
         fail("stale term 1 Attach was not refused")
@@ -70,8 +124,13 @@ fn stale_term_ignored() -> Result[(), ()] waits {
     let mut ft_evs: List[cascade.LinkEvent] = list.new()
     let mut t2_fences: List[(u64, u64)] = list.new()
     list.push(mut t2_fences, (99, 1))
-    list.push(mut ft_evs, ControlIn(handle: h_old,
-        msg: FenceTable(room_num: 1, term: 2, seq: 1, fences: take t2_fences)))
+    list.push(
+        mut ft_evs,
+        ControlIn(
+            handle: h_old,
+            msg: FenceTable(room_num: 1, term: 2, seq: 1, fences: take t2_fences),
+        ),
+    )
     cascade.handle_events(mut n.a, mut hub, take ft_evs, router.MonotonicNs(ns: 600 * MS))
     // Before `knode_pump` applies Revoke(99, 1), FenceTableAck must NOT have been emitted.
     let pre_trace = cascade.take_fence_trace(mut n.a)
@@ -81,8 +140,8 @@ fn stale_term_ignored() -> Result[(), ()] waits {
         }
     }
     knode_pump(mut n, mut hub, 600 * MS)
-    if cascade.room_lease_deadline(n.a, b"room-k5") != None || cascade.lease_allows_media(n.a,
-        b"room-k5", router.BootNs(ns: 600 * MS)) {
+    if cascade.room_lease_deadline(n.a, b"room-k5") != None
+        || cascade.lease_allows_media(n.a, b"room-k5", router.BootNs(ns: 600 * MS)) {
         fail("term 2 media allowed before LeaseGrant")
     }
     Ok(())
@@ -151,12 +210,28 @@ fn check_reattach_order(trace: List[cascade.FenceTrace], rn: u32) -> bool {
 }
 
 fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
-    let K6HomePlan(clock: clock, socket: take given, vnet: vnet, node_id: nid, key: take k,
-        cert: take c, pins: take pins, reattach_ms) = take cfg
+    let K6HomePlan(
+        clock: clock,
+        socket: take given,
+        vnet: vnet,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        pins: take pins,
+        reattach_ms,
+    ) = take cfg
     let mut sock = take given
     let lim = cascade.default_link_limits()
-    let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(6001), lim,
-        rebuild_id(take k, take c), take pins, 8, cascade.hub_bytes(lim, 8)))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(6001),
+        lim,
+        rebuild_id(take k, take c),
+        take pins,
+        8,
+        cascade.hub_bytes(lim, 8),
+    ))
     let mut n = new_knode(clock, 6011, nid, lim)
     let r1: peer.RoomId = RoomId(1)
     let r2: peer.RoomId = RoomId(2)
@@ -164,16 +239,42 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     knode_open_room(mut n, mut hub, r2, k_room_limits(), 0)
     let mut dir = result.unwrap(cascade.sim_directory(std.clock.boot_ns(clock), lim.drift_ppm))
     cascade.set_lease_ms(mut dir, 30000)
-    let _ = result.unwrap(cascade.claim(mut dir, b"room-k6-1", nid, 0, std.clock.boot_ns(clock),
-        std.clock.boot_ns(clock)))
-    let _ = result.unwrap(cascade.claim(mut dir, b"room-k6-2", nid, 0, std.clock.boot_ns(clock),
-        std.clock.boot_ns(clock)))
+    let _ = result
+        .unwrap(cascade.claim(
+        mut dir,
+        b"room-k6-1",
+        nid,
+        0,
+        std.clock.boot_ns(clock),
+        std.clock.boot_ns(clock),
+    ))
+    let _ = result
+        .unwrap(cascade.claim(
+        mut dir,
+        b"room-k6-2",
+        nid,
+        0,
+        std.clock.boot_ns(clock),
+        std.clock.boot_ns(clock),
+    ))
     result.unwrap(cascade.open_home_room(mut n.a, r1, b"room-k6-1", 1, k_room_limits()))
     result.unwrap(cascade.open_home_room(mut n.a, r2, b"room-k6-2", 1, k_room_limits()))
-    let _ = result.unwrap(cascade.home_renew_term(mut n.a, mut dir, b"room-k6-1",
-        router.boot_time(clock), std.clock.boot_ns(clock)))
-    let _ = result.unwrap(cascade.home_renew_term(mut n.a, mut dir, b"room-k6-2",
-        router.boot_time(clock), std.clock.boot_ns(clock)))
+    let _ = result
+        .unwrap(cascade.home_renew_term(
+        mut n.a,
+        mut dir,
+        b"room-k6-1",
+        router.boot_time(clock),
+        std.clock.boot_ns(clock),
+    ))
+    let _ = result
+        .unwrap(cascade.home_renew_term(
+        mut n.a,
+        mut dir,
+        b"room-k6-2",
+        router.boot_time(clock),
+        std.clock.boot_ns(clock),
+    ))
     let owner_p: peer.Gen = Gen(id: 10, epoch: 1)
     let owner_q: peer.Gen = Gen(id: 20, epoch: 1)
     let pid_p = knode_publish_synthetic(mut n, mut hub, r1, owner_p, 0, PublicationId(1), Vp8, 1, 0)
@@ -197,8 +298,14 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
     let end = (reattach_ms + 1900) * MS
     while host.mono_ns(clock) < end {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 15 * MS, end),
-            mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 15 * MS, end),
+            mut events,
+        ))
         let mut table_ack = false
         if short && restored {
             for event in events {
@@ -219,8 +326,13 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
         let ms = cur / MS
         let boot = std.clock.boot_ns(clock)
         if table_ack && !table_settled_fence {
-            if cascade.poll_revoke(mut n.a, mut hub, b"room-k6-1", option.unwrap(fseq1),
-                router.BootNs(ns: boot)) {
+            if cascade.poll_revoke(
+                mut n.a,
+                mut hub,
+                b"room-k6-1",
+                option.unwrap(fseq1),
+                router.BootNs(ns: boot),
+            ) {
                 fail("revoke settled before the reattached edge acknowledged its fence table")
             }
         }
@@ -231,13 +343,24 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
                 assert(tr.at_ms == boot / MS)
                 saw_fractional_ack_time = saw_fractional_ack_time || boot % MS > MS / 2
                 if short && table_settled_fence {
-                    duplicate_preserved_fence = sent_post_flood_fence && cascade.poll_revoke(
-                        mut n.a, mut hub, b"room-k6-1", fseq2, router.BootNs(ns: boot))
+                    duplicate_preserved_fence = sent_post_flood_fence
+                        && cascade.poll_revoke(
+                            mut n.a,
+                            mut hub,
+                            b"room-k6-1",
+                            fseq2,
+                            router.BootNs(ns: boot),
+                        )
                     continue
                 }
                 if short {
-                    table_settled_fence = cascade.poll_revoke(mut n.a, mut hub, b"room-k6-1",
-                        option.unwrap(fseq1), router.BootNs(ns: boot))
+                    table_settled_fence = cascade.poll_revoke(
+                        mut n.a,
+                        mut hub,
+                        b"room-k6-1",
+                        option.unwrap(fseq1),
+                        router.BootNs(ns: boot),
+                    )
                 }
             }
             list.push(mut all_trace, tr)
@@ -254,8 +377,16 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
             cut_done = true
         }
         if cut_done && fseq1 == None && ms >= 1200 {
-            let fence_seq = result.unwrap(cascade.begin_revoke(mut n.a, mut hub, mut dir,
-                b"room-k6-1", 10, 1, std.clock.boot_ns(clock)))
+            let fence_seq = result
+                .unwrap(cascade.begin_revoke(
+                mut n.a,
+                mut hub,
+                mut dir,
+                b"room-k6-1",
+                10,
+                1,
+                std.clock.boot_ns(clock),
+            ))
             knode_pump(mut n, mut hub, cur)
             fseq1 = Some(fence_seq)
         }
@@ -271,17 +402,41 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
         let cur2 = host.mono_ns(clock)
         if restored && cur2 >= next_media && cur2 < (reattach_ms + 1300) * MS {
             let sq: u32 = int.widen(seq)
-            knode_inject_media(mut n, mut hub, r1, pid_p, owner_p, 0, make_canon_rtp(Vp8, seq, sq *
-                3000u32, 0x10, 64), cur2)
-            knode_inject_media(mut n, mut hub, r1, pid_q, owner_q, 0, make_canon_rtp(Vp8, seq, sq *
-                3000u32, 0x20, 64), cur2)
+            knode_inject_media(
+                mut n,
+                mut hub,
+                r1,
+                pid_p,
+                owner_p,
+                0,
+                make_canon_rtp(Vp8, seq, sq * 3000u32, 0x10, 64),
+                cur2,
+            )
+            knode_inject_media(
+                mut n,
+                mut hub,
+                r1,
+                pid_q,
+                owner_q,
+                0,
+                make_canon_rtp(Vp8, seq, sq * 3000u32, 0x20, 64),
+                cur2,
+            )
             seq += 1
             next_media = cur2 + 40 * MS
         }
         // Room 1 still acknowledges fences after Edge A floods room 2.
         if restored && !sent_post_flood_fence && ms >= reattach_ms + 1400 {
-            fseq2 = result.unwrap(cascade.begin_revoke(mut n.a, mut hub, mut dir, b"room-k6-1", 30,
-                1, std.clock.boot_ns(clock)))
+            fseq2 = result
+                .unwrap(cascade.begin_revoke(
+                mut n.a,
+                mut hub,
+                mut dir,
+                b"room-k6-1",
+                30,
+                1,
+                std.clock.boot_ns(clock),
+            ))
             knode_pump(mut n, mut hub, cur2)
             sent_post_flood_fence = true
         }
@@ -292,10 +447,14 @@ fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
         }
     }
     let order_ok = check_reattach_order(all_trace, 1)
-    K6HomeOut(reattach_order_ok: order_ok, fence_r1_acked_after_flood: fence_r1_acked,
-        malformed_detached_room2_only: malformed_room2, table_settled_fence: table_settled_fence,
+    K6HomeOut(
+        reattach_order_ok: order_ok,
+        fence_r1_acked_after_flood: fence_r1_acked,
+        malformed_detached_room2_only: malformed_room2,
+        table_settled_fence: table_settled_fence,
         duplicate_preserved_fence: duplicate_preserved_fence,
-        saw_fractional_ack_time: saw_fractional_ack_time)
+        saw_fractional_ack_time: saw_fractional_ack_time,
+    )
 }
 
 type K6EdgePlan: send {
@@ -312,22 +471,40 @@ type K6EdgePlan: send {
 }
 
 fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
-    let K6EdgePlan(clock: clock, sock1: take s1_in, sock2: take s2_in, node_id: nid, key: take k,
-        cert: take c, home_id: hid, home_addr: haddr, home_pin: hpin, reattach_ms) = take cfg
+    let K6EdgePlan(
+        clock: clock,
+        sock1: take s1_in,
+        sock2: take s2_in,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        home_id: hid,
+        home_addr: haddr,
+        home_pin: hpin,
+        reattach_ms,
+    ) = take cfg
     let mut sock1 = take s1_in
     let mut sock2 = take s2_in
     let lim = cascade.default_link_limits()
     let id1 = rebuild_id(secret.share(k), clone(c))
     let id2 = rebuild_id(secret.share(k), clone(c))
-    let mut hub1 = result.unwrap(cascade.link_hub(nid, provide.random(6002), lim, take id1,
-        node_pins(hid, clone(hpin)), 4, cascade.hub_bytes(lim, 4)))
+    let mut hub1 = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(6002),
+        lim,
+        take id1,
+        node_pins(hid, clone(hpin)),
+        4,
+        cascade.hub_bytes(lim, 4),
+    ))
     let mut n = new_knode(clock, 6012, nid, lim)
     let r1: peer.RoomId = RoomId(1)
     let r2: peer.RoomId = RoomId(2)
     knode_open_room(mut n, mut hub1, r1, k_room_limits(), 0)
     knode_open_room(mut n, mut hub1, r2, k_room_limits(), 0)
-    let h1 = result.unwrap(
-        cascade.dial_addr(mut hub1, hid, haddr, single_pin(clone(hpin)), 0, take id2))
+    let h1 = result
+        .unwrap(cascade.dial_addr(mut hub1, hid, haddr, single_pin(clone(hpin)), 0, take id2))
     let mut attached1 = false
     let mut subbed_q = false
     let mut suspended_cut = false
@@ -348,8 +525,14 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
         let now = host.mono_ns(clock)
         let ms = now / MS
         if !reconnected {
-            result.unwrap(cascade.drive_links(mut hub1, clock, mut sock1,
-                order.min(now + 15 * MS, end), mut events))
+            result
+                .unwrap(cascade.drive_links(
+                mut hub1,
+                clock,
+                mut sock1,
+                order.min(now + 15 * MS, end),
+                mut events,
+            ))
             let mut got_up = false
             for ev in events {
                 if let LinkUp(handle: h, ..) = ev {
@@ -362,8 +545,16 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
             knode_step(mut n, mut hub1, take events, cur)
             events = list.new()
             if got_up && !attached1 {
-                let _ = result.unwrap(cascade.attach_edge_room(mut n.a, mut hub1, r1, b"room-k6-1",
-                    h1, 1, k_room_limits()))
+                let _ = result
+                    .unwrap(cascade.attach_edge_room(
+                    mut n.a,
+                    mut hub1,
+                    r1,
+                    b"room-k6-1",
+                    h1,
+                    1,
+                    k_room_limits(),
+                ))
                 knode_pump(mut n, mut hub1, cur)
                 attached1 = true
             }
@@ -374,8 +565,10 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                     subbed_q = true
                 }
             }
-            if attached1 && ms >= 3000 && ms < reattach_ms && cascade.room_lease_suspended(n.a,
-                b"room-k6-1") {
+            if attached1
+                && ms >= 3000
+                && ms < reattach_ms
+                && cascade.room_lease_suspended(n.a, b"room-k6-1") {
                 suspended_cut = true
             }
             if ms >= reattach_ms + 100 {
@@ -384,10 +577,25 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                 let _ = cascade.take_fence_trace(mut n.a)
                 let id_new = rebuild_id(secret.share(k), clone(c))
                 let id_dial = rebuild_id(secret.share(k), clone(c))
-                let mut h2 = result.unwrap(cascade.link_hub(nid, provide.random(6003), lim,
-                    take id_new, node_pins(hid, clone(hpin)), 4, cascade.hub_bytes(lim, 4)))
-                let conn2 = result.unwrap(cascade.dial_addr(mut h2, hid, haddr,
-                    single_pin(clone(hpin)), host.mono_ns(clock), take id_dial))
+                let mut h2 = result
+                    .unwrap(cascade.link_hub(
+                    nid,
+                    provide.random(6003),
+                    lim,
+                    take id_new,
+                    node_pins(hid, clone(hpin)),
+                    4,
+                    cascade.hub_bytes(lim, 4),
+                ))
+                let conn2 = result
+                    .unwrap(cascade.dial_addr(
+                    mut h2,
+                    hid,
+                    haddr,
+                    single_pin(clone(hpin)),
+                    host.mono_ns(clock),
+                    take id_dial,
+                ))
                 h2_opt = Some(conn2)
                 hub2_opt = Some(take h2)
                 reconnected = true
@@ -395,8 +603,14 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
         } else if let Some(take h2_val) = replace(mut hub2_opt, None) {
             let mut hub2 = take h2_val
             let h2 = option.unwrap(h2_opt)
-            result.unwrap(cascade.drive_links(mut hub2, clock, mut sock2,
-                order.min(now + 15 * MS, end), mut events))
+            result
+                .unwrap(cascade.drive_links(
+                mut hub2,
+                clock,
+                mut sock2,
+                order.min(now + 15 * MS, end),
+                mut events,
+            ))
             let mut got_up2 = false
             for ev in events {
                 if let LinkUp(handle: h, ..) = ev {
@@ -415,10 +629,18 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
             knode_step(mut n, mut hub2, take events, cur)
             events = list.new()
             if got_up2 && !reattached {
-                let _ = result.unwrap(
-                    cascade.reattach_edge_room(mut n.a, mut hub2, b"room-k6-1", h2, 1))
-                let _ = result.unwrap(cascade.attach_edge_room(mut n.a, mut hub2, r2, b"room-k6-2",
-                    h2, 1, k_room_limits()))
+                let _ = result
+                    .unwrap(cascade.reattach_edge_room(mut n.a, mut hub2, b"room-k6-1", h2, 1))
+                let _ = result
+                    .unwrap(cascade.attach_edge_room(
+                    mut n.a,
+                    mut hub2,
+                    r2,
+                    b"room-k6-2",
+                    h2,
+                    1,
+                    k_room_limits(),
+                ))
                 knode_pump(mut n, mut hub2, cur)
                 reattached = true
             }
@@ -438,11 +660,16 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
                 let _ = cascade.send_room_raw(mut hub2, h2, 2, b"\x40\x63\x03\xff\xfe\xfd")
                 flooded_r2 = true
             }
-            if reattach_ms == K6_SHORT_REATTACH_MS && !replayed && cascade.is_fenced(n.a,
-                b"room-k6-1", 30, 1) {
+            if reattach_ms == K6_SHORT_REATTACH_MS
+                && !replayed
+                && cascade.is_fenced(n.a, b"room-k6-1", 30, 1) {
                 let (rn, term, seq) = option.unwrap(table)
-                result.unwrap(cascade.send_control(mut hub2, h2,
-                    FenceTableAck(room_num: rn, term: term, seq: seq)))
+                result
+                    .unwrap(cascade.send_control(
+                    mut hub2,
+                    h2,
+                    FenceTableAck(room_num: rn, term: term, seq: seq),
+                ))
                 replayed = true
             }
             hub2_opt = Some(take hub2)
@@ -450,9 +677,13 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
     }
     let fenced_p = cascade.is_fenced(n.a, b"room-k6-1", 10, 1)
     let r1_alive = cascade.is_fenced(n.a, b"room-k6-1", 30, 1)
-    K6EdgeOut(suspended_during_cut: suspended_cut,
-        reattach_order_ok: check_reattach_order(reattach_trace, 1), fenced_p_dropped: fenced_p,
-        resumed_q_delivered: resumed_q, room1_still_alive: r1_alive)
+    K6EdgeOut(
+        suspended_during_cut: suspended_cut,
+        reattach_order_ok: check_reattach_order(reattach_trace, 1),
+        fenced_p_dropped: fenced_p,
+        resumed_q_delivered: resumed_q,
+        room1_still_alive: r1_alive,
+    )
 }
 
 /// bug: an edge fails to suspend within its lease during a 5 s link cut, forwards media
@@ -477,8 +708,18 @@ fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(606, 0, 0)
-    let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
-        take sim_world, clock, list.new(), 2097152)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        2097152,
+    )
     let (take hk, take hc) = result.unwrap(signal.unit_certificate(provide.random(611), clock))
     let home_pin: quic.handshake.Pin = Cert(std.sha256.hash(hc))
     let (take ak, take ac) = result.unwrap(signal.unit_certificate(provide.random(612), clock))
@@ -490,12 +731,38 @@ fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
     let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K6_HOME_ADDR, K_SOCKET))
     let (take s_a1, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A_ADDR, K_SOCKET))
     let (take s_a2, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A2_ADDR, K_SOCKET))
-    let t_home = task.spawn(tasks, bytes 14680064, K6HomePlan(clock: clock, socket: take s_home,
-        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins,
-        reattach_ms: reattach_ms), k6_home_task)
-    let t_a = task.spawn(tasks, bytes 16777216, K6EdgePlan(clock: clock, sock1: take s_a1,
-        sock2: take s_a2, node_id: a_id, key: take ak, cert: take ac, home_id: home_id,
-        home_addr: K6_HOME_ADDR, home_pin: take home_pin, reattach_ms: reattach_ms), k6_edge_task)
+    let t_home = task.spawn(
+        tasks,
+        bytes 14680064,
+        K6HomePlan(
+            clock: clock,
+            socket: take s_home,
+            vnet: vnet,
+            node_id: home_id,
+            key: take hk,
+            cert: take hc,
+            pins: take pins,
+            reattach_ms: reattach_ms,
+        ),
+        k6_home_task,
+    )
+    let t_a = task.spawn(
+        tasks,
+        bytes 16777216,
+        K6EdgePlan(
+            clock: clock,
+            sock1: take s_a1,
+            sock2: take s_a2,
+            node_id: a_id,
+            key: take ak,
+            cert: take ac,
+            home_id: home_id,
+            home_addr: K6_HOME_ADDR,
+            home_pin: take home_pin,
+            reattach_ms: reattach_ms,
+        ),
+        k6_edge_task,
+    )
     let hs = result.unwrap(task.join(take t_home))
     let ea = result.unwrap(task.join(take t_a))
     result.unwrap(task.join(take net_task))
@@ -511,8 +778,9 @@ fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
     if ea.resumed_q_delivered == 0 {
         fail("non-fenced Q did not resume after reattach")
     }
-    if !hs.malformed_detached_room2_only || !hs.fence_r1_acked_after_flood ||
-        !ea.room1_still_alive {
+    if !hs.malformed_detached_room2_only
+        || !hs.fence_r1_acked_after_flood
+        || !ea.room1_still_alive {
         fail("malformed room 2 stream did not detach only room 2 while room 1 fence succeeded")
     }
     if reattach_ms == K6_SHORT_REATTACH_MS {
@@ -548,17 +816,37 @@ type KTHomePlan: send {
 }
 
 fn kt_home_task(take cfg: KTHomePlan) waits {
-    let KTHomePlan(clock: clock, socket: take given, node_id: nid, key: take k, cert: take c,
-        edge_id: eid, edge_pin: epin) = take cfg
+    let KTHomePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        edge_id: eid,
+        edge_pin: epin,
+    ) = take cfg
     let mut sock = take given
-    let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(7101), kt_link_limits(),
-        rebuild_id(take k, take c), node_pins(eid, take epin), 4,
-        cascade.hub_bytes(kt_link_limits(), 4)))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(7101),
+        kt_link_limits(),
+        rebuild_id(take k, take c),
+        node_pins(eid, take epin),
+        4,
+        cascade.hub_bytes(kt_link_limits(), 4),
+    ))
     let mut events: List[cascade.LinkEvent] = list.new()
     while host.mono_ns(clock) < KT_END {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 10 * MS,
-            KT_END), mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 10 * MS, KT_END),
+            mut events,
+        ))
         events = list.new()
     }
 }
@@ -576,8 +864,17 @@ type KTEdgePlan: send {
 }
 
 fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
-    let KTEdgePlan(clock: clock, socket: take given, node_id: nid, key: take k, cert: take c,
-        old_id: oid, new_id: nid2, old_pin: opin, new_pin: npin) = take cfg
+    let KTEdgePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        old_id: oid,
+        new_id: nid2,
+        old_pin: opin,
+        new_pin: npin,
+    ) = take cfg
     let mut sock = take given
     let lim = kt_link_limits()
     let id_srv = rebuild_id(secret.share(k), clone(c))
@@ -586,13 +883,28 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     let mut pins: List[cascade.PeerPins] = list.with_capacity(2)
     push_node_pin(mut pins, oid, clone(opin))
     push_node_pin(mut pins, nid2, clone(npin))
-    let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(7102), lim, take id_srv,
-        take pins, 4, cascade.hub_bytes(lim, 4)))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(7102),
+        lim,
+        take id_srv,
+        take pins,
+        4,
+        cascade.hub_bytes(lim, 4),
+    ))
     let mut n = new_knode(clock, 7103, nid, lim)
-    let h_old = result.unwrap(
-        cascade.dial_addr(mut hub, oid, KT_OLD_HOME_ADDR, single_pin(opin), 0, take id_old))
-    let h_new = result.unwrap(
-        cascade.dial_addr(mut hub, nid2, KT_NEW_HOME_ADDR, single_pin(npin), 0, take id_new))
+    let h_old = result
+        .unwrap(cascade.dial_addr(mut hub, oid, KT_OLD_HOME_ADDR, single_pin(opin), 0, take id_old))
+    let h_new = result
+        .unwrap(cascade.dial_addr(
+        mut hub,
+        nid2,
+        KT_NEW_HOME_ADDR,
+        single_pin(npin),
+        0,
+        take id_new,
+    ))
     let owner: peer.Gen = Gen(id: 7, epoch: 1)
     let mut old_up = false
     let mut new_up = false
@@ -601,8 +913,14 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     let mut events: List[cascade.LinkEvent] = list.new()
     while host.mono_ns(clock) < KT_END {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 10 * MS,
-            KT_END), mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 10 * MS, KT_END),
+            mut events,
+        ))
         for ev in events {
             if let LinkUp(handle: h, ..) = ev {
                 if h == h_old {
@@ -624,27 +942,73 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     let now = host.mono_ns(clock)
     let room = b"room-term"
     knode_open_room(mut n, mut hub, K_ROOM, k_room_limits(), now)
-    let rn_old = result.unwrap(
-        cascade.attach_edge_room(mut n.a, mut hub, K_ROOM, room, h_old, 1, k_room_limits()))
-    let pub_id = knode_publish_synthetic(mut n, mut hub, K_ROOM, owner, 0, PublicationId(1), Vp8, 1,
-        now)
-    list.push(mut events, ControlIn(handle: h_old,
-        msg: AttachAck(room_num: rn_old, term: 1, seq: 1, ok: true, reason: 0)))
-    list.push(mut events, ControlIn(handle: h_old,
-        msg: FenceTable(room_num: rn_old, term: 1, seq: 1, fences: list.new())))
-    list.push(mut events, RoomIn(handle: h_old, room_num: rn_old, msg: WantedMask(room_num: rn_old,
-        term: 1, seq: 1, participant: 7, epoch: 1, pub_slot: 1, mask: 1)))
+    let rn_old = result
+        .unwrap(cascade.attach_edge_room(mut n.a, mut hub, K_ROOM, room, h_old, 1, k_room_limits()))
+    let pub_id = knode_publish_synthetic(
+        mut n,
+        mut hub,
+        K_ROOM,
+        owner,
+        0,
+        PublicationId(1),
+        Vp8,
+        1,
+        now,
+    )
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_old,
+            msg: AttachAck(room_num: rn_old, term: 1, seq: 1, ok: true, reason: 0),
+        ),
+    )
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_old,
+            msg: FenceTable(room_num: rn_old, term: 1, seq: 1, fences: list.new()),
+        ),
+    )
+    list.push(
+        mut events,
+        RoomIn(
+            handle: h_old,
+            room_num: rn_old,
+            msg: WantedMask(
+                room_num: rn_old,
+                term: 1,
+                seq: 1,
+                participant: 7,
+                epoch: 1,
+                pub_slot: 1,
+                mask: 1,
+            ),
+        ),
+    )
     knode_step(mut n, mut hub, take events, now)
     events = list.new()
-    list.push(mut events, ControlIn(handle: h_old,
-        msg: LeaseGrant(room_num: rn_old, term: 1, seq: 1, remaining_ms: 10000)))
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_old,
+            msg: LeaseGrant(room_num: rn_old, term: 1, seq: 1, remaining_ms: 10000),
+        ),
+    )
     knode_step(mut n, mut hub, take events, now)
     let boot = router.boot_time(clock)
     if !cascade.lease_allows_media(n.a, room, boot) {
         return Error("test setup did not establish the term 1 lease")
     }
-    knode_inject_media(mut n, mut hub, K_ROOM, pub_id, owner, 0,
-        make_canon_rtp(Vp8, 10, 30000, 0x710, 64), now)
+    knode_inject_media(
+        mut n,
+        mut hub,
+        K_ROOM,
+        pub_id,
+        owner,
+        0,
+        make_canon_rtp(Vp8, 10, 30000, 0x710, 64),
+        now,
+    )
     events = list.new()
     let _ = cascade.stage_links(mut hub, now, mut events)
     if list.len(cascade.take_forward_logs(mut n.a)) == 0 || cascade.staged_count(hub) == 0 {
@@ -657,13 +1021,40 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     let suspended_with_term = (router.observer_causes(cascade.observer(n.a), K_ROOM) & 4u8) != 0
     let ended_old_lease = cascade.room_lease_deadline(n.a, room) == None
     events = list.new()
-    list.push(mut events, ControlIn(handle: h_new,
-        msg: AttachAck(room_num: rn_new, term: 2, seq: 2, ok: true, reason: 0)))
-    list.push(mut events, RoomIn(handle: h_new, room_num: rn_new, msg: WantedMask(room_num: rn_new,
-        term: 2, seq: 1, participant: 7, epoch: 1, pub_slot: 1, mask: 1)))
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_new,
+            msg: AttachAck(room_num: rn_new, term: 2, seq: 2, ok: true, reason: 0),
+        ),
+    )
+    list.push(
+        mut events,
+        RoomIn(
+            handle: h_new,
+            room_num: rn_new,
+            msg: WantedMask(
+                room_num: rn_new,
+                term: 2,
+                seq: 1,
+                participant: 7,
+                epoch: 1,
+                pub_slot: 1,
+                mask: 1,
+            ),
+        ),
+    )
     knode_step(mut n, mut hub, take events, now)
-    knode_inject_media(mut n, mut hub, K_ROOM, pub_id, owner, 0,
-        make_canon_rtp(Vp8, 11, 33000, 0x710, 64), now)
+    knode_inject_media(
+        mut n,
+        mut hub,
+        K_ROOM,
+        pub_id,
+        owner,
+        0,
+        make_canon_rtp(Vp8, 11, 33000, 0x710, 64),
+        now,
+    )
     if list.len(cascade.take_forward_logs(mut n.a)) != 0 {
         return Error("edge forwarded room media under its old lease before the term 2 grant")
     }
@@ -676,8 +1067,13 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     let mut fences: List[(u64, u64)] = list.with_capacity(1)
     list.push(mut fences, (99, 1))
     events = list.new()
-    list.push(mut events, ControlIn(handle: h_new,
-        msg: FenceTable(room_num: rn_new, term: 2, seq: 1, fences: take fences)))
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_new,
+            msg: FenceTable(room_num: rn_new, term: 2, seq: 1, fences: take fences),
+        ),
+    )
     knode_step(mut n, mut hub, take events, now)
     if !cascade.is_fenced(n.a, room, 99, 1) || cascade.lease_allows_media(n.a, room, boot) {
         return Error("term 2 fence table did not apply while waiting for the new lease")
@@ -685,11 +1081,24 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
     // Give the edge a tick to request the lease once its fence table has applied.
     knode_step(mut n, mut hub, list.new(), now)
     events = list.new()
-    list.push(mut events, ControlIn(handle: h_new,
-        msg: LeaseGrant(room_num: rn_new, term: 2, seq: 2, remaining_ms: 5000)))
+    list.push(
+        mut events,
+        ControlIn(
+            handle: h_new,
+            msg: LeaseGrant(room_num: rn_new, term: 2, seq: 2, remaining_ms: 5000),
+        ),
+    )
     knode_step(mut n, mut hub, take events, now)
-    knode_inject_media(mut n, mut hub, K_ROOM, pub_id, owner, 0,
-        make_canon_rtp(Vp8, 12, 36000, 0x710, 64), now)
+    knode_inject_media(
+        mut n,
+        mut hub,
+        K_ROOM,
+        pub_id,
+        owner,
+        0,
+        make_canon_rtp(Vp8, 12, 36000, 0x710, 64),
+        now,
+    )
     if list.len(cascade.take_forward_logs(mut n.a)) == 0 {
         return Error("edge did not forward again after the term 2 fence table and first grant")
     }
@@ -707,8 +1116,18 @@ fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] wa
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(717, 0, 0)
-    let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
-        take sim_world, clock, list.new(), 2097152)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        2097152,
+    )
     let (take ok, take oc) = result.unwrap(signal.unit_certificate(provide.random(721), clock))
     let old_pin: quic.handshake.Pin = Cert(std.sha256.hash(oc))
     let (take nk, take nc) = result.unwrap(signal.unit_certificate(provide.random(722), clock))
@@ -721,15 +1140,50 @@ fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] wa
     let (take s_old, _) = result.unwrap(host.udp_bind(vnet, KT_OLD_HOME_ADDR, K_SOCKET))
     let (take s_new, _) = result.unwrap(host.udp_bind(vnet, KT_NEW_HOME_ADDR, K_SOCKET))
     let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KT_EDGE_ADDR, K_SOCKET))
-    let t_old = task.spawn(tasks, bytes 12582912, KTHomePlan(clock: clock, socket: take s_old,
-        node_id: old_id, key: take ok, cert: take oc, edge_id: edge_id, edge_pin: clone(edge_pin)),
-        kt_home_task)
-    let t_new = task.spawn(tasks, bytes 12582912, KTHomePlan(clock: clock, socket: take s_new,
-        node_id: new_id, key: take nk, cert: take nc, edge_id: edge_id, edge_pin: take edge_pin),
-        kt_home_task)
-    let t_edge = task.spawn(tasks, bytes 16777216, KTEdgePlan(clock: clock, socket: take s_edge,
-        node_id: edge_id, key: take ek, cert: take ec, old_id: old_id, new_id: new_id,
-        old_pin: take old_pin, new_pin: take new_pin), kt_edge_task)
+    let t_old = task.spawn(
+        tasks,
+        bytes 12582912,
+        KTHomePlan(
+            clock: clock,
+            socket: take s_old,
+            node_id: old_id,
+            key: take ok,
+            cert: take oc,
+            edge_id: edge_id,
+            edge_pin: clone(edge_pin),
+        ),
+        kt_home_task,
+    )
+    let t_new = task.spawn(
+        tasks,
+        bytes 12582912,
+        KTHomePlan(
+            clock: clock,
+            socket: take s_new,
+            node_id: new_id,
+            key: take nk,
+            cert: take nc,
+            edge_id: edge_id,
+            edge_pin: take edge_pin,
+        ),
+        kt_home_task,
+    )
+    let t_edge = task.spawn(
+        tasks,
+        bytes 16777216,
+        KTEdgePlan(
+            clock: clock,
+            socket: take s_edge,
+            node_id: edge_id,
+            key: take ek,
+            cert: take ec,
+            old_id: old_id,
+            new_id: new_id,
+            old_pin: take old_pin,
+            new_pin: take new_pin,
+        ),
+        kt_edge_task,
+    )
     let edge = result.unwrap(task.join(take t_edge))
     result.unwrap(task.join(take t_old))
     result.unwrap(task.join(take t_new))
@@ -768,22 +1222,51 @@ type KDEdgePlan: send {
 }
 
 fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut waits {
-    let K6HomePlan(clock: clock, socket: take given, node_id: nid, key: take k, cert: take c,
-        pins: take pins, ..) = take cfg
+    let K6HomePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        pins: take pins,
+        ..,
+    ) = take cfg
     let mut sock = take given
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 16, collection: 8,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let lim = result.unwrap(
-        cascade.read_link(b"cascade.LinkSettings(drain_events: Some(100))", decode))
-    let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(6101), lim,
-        rebuild_id(take k, take c), take pins, 4, cascade.hub_bytes(lim, 4)))
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 16,
+        collection: 8,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let lim = result
+        .unwrap(cascade.read_link(b"cascade.LinkSettings(drain_events: Some(100))", decode))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(6101),
+        lim,
+        rebuild_id(take k, take c),
+        take pins,
+        4,
+        cascade.hub_bytes(lim, 4),
+    ))
     let mut out = KDHomeOut(room_in: 0, max_per_drain: 0, detached: false, shifted: 0)
     let mut events: List[cascade.LinkEvent] = list.new()
     while out.room_in < KD_FRAMES && !out.detached && host.mono_ns(clock) < KD_END {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 5 * MS, KD_END),
-            mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 5 * MS, KD_END),
+            mut events,
+        ))
         let mut this_drain = 0u64
         for take ev in take events {
             match take ev {
@@ -805,22 +1288,43 @@ fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut waits {
 }
 
 fn kd_edge_task(take cfg: KDEdgePlan) -> bool waits {
-    let KDEdgePlan(clock: clock, socket: take given, node_id: nid, key: take k, cert: take c,
-        home_id: hid, home_pin: hpin, burst: take burst) = take cfg
+    let KDEdgePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        home_id: hid,
+        home_pin: hpin,
+        burst: take burst,
+    ) = take cfg
     let mut sock = take given
     let id1 = rebuild_id(secret.share(k), clone(c))
     let id2 = rebuild_id(take k, take c)
-    let mut hub = result.unwrap(cascade.link_hub(nid, provide.random(6102),
-        cascade.default_link_limits(), take id1, node_pins(hid, clone(hpin)), 4,
-        cascade.hub_bytes(cascade.default_link_limits(), 4)))
-    let h_home = result.unwrap(
-        cascade.dial_addr(mut hub, hid, KD_HOME_ADDR, single_pin(hpin), 0, take id2))
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(6102),
+        cascade.default_link_limits(),
+        take id1,
+        node_pins(hid, clone(hpin)),
+        4,
+        cascade.hub_bytes(cascade.default_link_limits(), 4),
+    ))
+    let h_home = result
+        .unwrap(cascade.dial_addr(mut hub, hid, KD_HOME_ADDR, single_pin(hpin), 0, take id2))
     let mut sent = false
     let mut events: List[cascade.LinkEvent] = list.new()
     while host.mono_ns(clock) < KD_END {
         let now = host.mono_ns(clock)
-        result.unwrap(cascade.drive_links(mut hub, clock, mut sock, order.min(now + 5 * MS, KD_END),
-            mut events))
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 5 * MS, KD_END),
+            mut events,
+        ))
         for ev in events {
             if let LinkUp(handle: h, ..) = ev {
                 if h == h_home && !sent {
@@ -849,8 +1353,18 @@ fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
     let (take sim_world, clock) = std.sim.world.new(611, 0, 0)
-    let (vnet, take net_task) = std.sim.udp.start(tasks, config, std.sim.world.plan_from(script, 0),
-        take sim_world, clock, list.new(), 2097152)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        2097152,
+    )
     let (take hk, take hc) = result.unwrap(signal.unit_certificate(provide.random(621), clock))
     let home_pin: quic.handshake.Pin = Cert(std.sha256.hash(hc))
     let (take ek, take ec) = result.unwrap(signal.unit_certificate(provide.random(622), clock))
@@ -870,12 +1384,36 @@ fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
     push_node_pin(mut pins, e_id, take e_pin)
     let (take s_home, _) = result.unwrap(host.udp_bind(vnet, KD_HOME_ADDR, K_SOCKET))
     let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KD_EDGE_ADDR, K_SOCKET))
-    let t_home = task.spawn(tasks, bytes 14680064, K6HomePlan(clock: clock, socket: take s_home,
-        vnet: vnet, node_id: home_id, key: take hk, cert: take hc, pins: take pins,
-        reattach_ms: K6_LONG_REATTACH_MS), kd_home_task)
-    let t_edge = task.spawn(tasks, bytes 14680064, KDEdgePlan(clock: clock, socket: take s_edge,
-        node_id: e_id, key: take ek, cert: take ec, home_id: home_id, home_pin: take home_pin,
-        burst: take burst), kd_edge_task)
+    let t_home = task.spawn(
+        tasks,
+        bytes 14680064,
+        K6HomePlan(
+            clock: clock,
+            socket: take s_home,
+            vnet: vnet,
+            node_id: home_id,
+            key: take hk,
+            cert: take hc,
+            pins: take pins,
+            reattach_ms: K6_LONG_REATTACH_MS,
+        ),
+        kd_home_task,
+    )
+    let t_edge = task.spawn(
+        tasks,
+        bytes 14680064,
+        KDEdgePlan(
+            clock: clock,
+            socket: take s_edge,
+            node_id: e_id,
+            key: take ek,
+            cert: take ec,
+            home_id: home_id,
+            home_pin: take home_pin,
+            burst: take burst,
+        ),
+        kd_edge_task,
+    )
     let hs = result.unwrap(task.join(take t_home))
     let sent = result.unwrap(task.join(take t_edge))
     result.unwrap(task.join(take net_task))
@@ -921,48 +1459,60 @@ fn cascade_wire_gen() -> std.prop.Gen[Bytes] {
     let mut wire_arms: List[std.prop.Gen[Bytes]] = list.new()
     list.push(mut wire_arms, std.prop.bytes_of(0, 256))
     // Biased Cascade control/room frames: [tag: 1..11][len][body] with boundary varints and len+1.
-    list.push(mut wire_arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let mut out: Bytes = list.new()
-        let frames = 1 + std.prop.below(mut src, 4)
-        for _ in 0u64 .. frames {
-            let tag = 1 + std.prop.below(mut src, 12)
-            let mut body: Bytes = list.new()
-            let fields = std.prop.below(mut src, 8)
-            for _ in 0u64 .. fields {
-                cascade_push_v(mut src, 8, mut body)
-            }
-            let extra = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
-            list.append(mut body, extra)
-            let _ = quic.codec.write_varint(mut out, tag)
-            let blen = list.len(body)
-            let wire_len = match std.prop.below(mut src, 5) {
-                0 => blen + 1,
-                1 => quic.codec.MAX_VARINT,
-                2 => cascade.MAX_FRAME_LEN + 1,
-                _ => blen,
-            }
-            let _ = quic.codec.write_varint(mut out, wire_len)
-            list.append(mut out, body)
-        }
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "cascade_wire(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+    list.push(
+        mut wire_arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let frames = 1 + std.prop.below(mut src, 4)
+                for _ in 0u64 .. frames {
+                    let tag = 1 + std.prop.below(mut src, 12)
+                    let mut body: Bytes = list.new()
+                    let fields = std.prop.below(mut src, 8)
+                    for _ in 0u64 .. fields {
+                        cascade_push_v(mut src, 8, mut body)
+                    }
+                    let extra = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
+                    list.append(mut body, extra)
+                    let _ = quic.codec.write_varint(mut out, tag)
+                    let blen = list.len(body)
+                    let wire_len = match std.prop.below(mut src, 5) {
+                        0 => blen + 1,
+                        1 => quic.codec.MAX_VARINT,
+                        2 => cascade.MAX_FRAME_LEN + 1,
+                        _ => blen,
+                    }
+                    let _ = quic.codec.write_varint(mut out, wire_len)
+                    list.append(mut out, body)
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "cascade_wire(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     // Burst of tiny frames to exercise take_raw_frame's framing loop (P2-4).
-    list.push(mut wire_arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let count = 1 + std.prop.below(mut src, 32)
-        let mut out: Bytes = list.with_capacity(count * 5)
-        for _ in 0u64 .. count {
-            list.append(mut out, b"\x05\x03\x01\x00\x00")
-        }
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "cascade_burst(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+    list.push(
+        mut wire_arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let count = 1 + std.prop.below(mut src, 32)
+                let mut out: Bytes = list.with_capacity(count * 5)
+                for _ in 0u64 .. count {
+                    list.append(mut out, b"\x05\x03\x01\x00\x00")
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "cascade_burst(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     std.prop.one_of(take wire_arms)
 }
 
@@ -984,8 +1534,9 @@ fn cascade_total_law(pkt: Bytes) -> Result[(), String] {
             Ok(None) => break,
             Ok(Some((tag, start, end))) => {
                 if at <= before || start < before || start > end || end != at || at > len {
-                    return Error(
-                        string.from("take_raw_frame returned bounds outside the consumed frame"))
+                    return Error(string.from(
+                        "take_raw_frame returned bounds outside the consumed frame",
+                    ))
                 }
                 let prefix = list.slice(pkt, before, at)
                 if let Ok(lmsg) = cascade.decode_link_msg(tag, pkt, start, end) {
@@ -996,7 +1547,8 @@ fn cascade_total_law(pkt: Bytes) -> Result[(), String] {
                     if re != prefix {
                         if list.len(re) >= list.len(prefix) {
                             return Error(string.from(
-                                "re-encoded LinkMsg differed without shrinking non-minimal varints"))
+                                "re-encoded LinkMsg differed without shrinking non-minimal varints",
+                            ))
                         }
                         let mut rat = 0u64
                         let Ok(Some((t2, s2, e2))) = cascade.take_raw_frame(re, mut rat) else {
@@ -1025,7 +1577,8 @@ fn cascade_total_law(pkt: Bytes) -> Result[(), String] {
                     if re != prefix {
                         if list.len(re) >= list.len(prefix) {
                             return Error(string.from(
-                                "re-encoded RoomMsg differed without shrinking non-minimal varints"))
+                                "re-encoded RoomMsg differed without shrinking non-minimal varints",
+                            ))
                         }
                         let mut rat = 0u64
                         let Ok(Some((t2, s2, e2))) = cascade.take_raw_frame(re, mut rat) else {

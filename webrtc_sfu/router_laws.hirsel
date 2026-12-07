@@ -6,8 +6,15 @@ fn room_id() -> peer.RoomId {
 }
 
 fn room_limits() -> router.RoomLimits {
-    router.RoomLimits(participants: 16, ids: 16, publications: 8, down_tracks: 8, audio_forward: 0,
-        pause_delay_ms: 5000, pause: false)
+    router.RoomLimits(
+        participants: 16,
+        ids: 16,
+        publications: 8,
+        down_tracks: 8,
+        audio_forward: 0,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
 }
 
 fn gen_of(id: u64) -> peer.Gen {
@@ -48,8 +55,10 @@ fn recv_section(mut b: Bytes, mid: Bytes, pt: Bytes, rtx: Bytes, mid_id: Bytes, 
     if list.len(twcc_id) != 0 {
         list.append(mut b, b"a=extmap:")
         list.append(mut b, twcc_id)
-        list.append(mut b,
-            b" http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\n")
+        list.append(
+            mut b,
+            b" http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\n",
+        )
     }
 }
 
@@ -64,20 +73,47 @@ fn admit(mut r: router.Router, seed: u64, offer: Bytes, id: u64) -> Client {
     admit_with(mut r, seed, offer, id, 64)
 }
 
-fn admit_with(mut r: router.Router, seed: u64, offer: Bytes, id: u64, pacer_packets: u32) ->
-    Client {
-    admit_limits(mut r, seed, offer, id, peer.PeerLimits(sections: 8, down_tracks: 4,
-        rtx_bytes: 1048576, pacer_packets: pacer_packets, start_bps: 300000,
-        dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION))
+fn admit_with(
+    mut r: router.Router,
+    seed: u64,
+    offer: Bytes,
+    id: u64,
+    pacer_packets: u32,
+) -> Client {
+    admit_limits(
+        mut r,
+        seed,
+        offer,
+        id,
+        peer.PeerLimits(
+            sections: 8,
+            down_tracks: 4,
+            rtx_bytes: 1048576,
+            pacer_packets: pacer_packets,
+            start_bps: 300000,
+            dtls_transport: peer.DTLS_DEFAULT,
+            repair_profile: peer.DEFAULT_REPAIR,
+            rtp_profile: peer.DEFAULT_RTP_PROFILE,
+            session_profile: peer.DEFAULT_SESSION,
+        ),
+    )
 }
 
-fn admit_limits(mut r: router.Router, seed: u64, offer: Bytes, id: u64, limits: peer.PeerLimits) ->
-    Client {
+fn admit_limits(
+    mut r: router.Router,
+    seed: u64,
+    offer: Bytes,
+    id: u64,
+    limits: peer.PeerLimits,
+) -> Client {
     let at = addr_of(int.narrow(id))
     let who = peer.Participant(gen: gen_of(id), room: room_id())
-    let Rig(p: take p, c: _, cs: take cs, out: _) = established_limits(seed, offer, who, at, limits,
-        b"server")
+    let Rig(
+        p: take p,
+        c: _,
+        cs: take cs,
+        out: _,
+    ) = established_limits(seed, offer, who, at, limits, b"server")
     result.unwrap(router.join(mut r, take p))
     Client(who: gen_of(id), at: at, cs: take cs)
 }
@@ -124,8 +160,14 @@ fn payload_of(g: Got) -> Bytes {
     copy_of(list.slice(g.pkt, g.h.end, list.len(g.pkt)))
 }
 
-fn feed(mut r: router.Router, now: u64, who: peer.Gen, at: Addr, packet: Bytes,
-    mut out: peer.Outbox) {
+fn feed(
+    mut r: router.Router,
+    now: u64,
+    who: peer.Gen,
+    at: Addr,
+    packet: Bytes,
+    mut out: peer.Outbox,
+) {
     let mut slot = copy_of(packet)
     result.unwrap(router.receive(mut r, now, room_id(), who, at, mut slot, mut out))
 }
@@ -145,8 +187,12 @@ fn one(got: List[Got], take what: String) -> Got {
 }
 
 fn expect_media(g: Got, ssrc: u32, seq: u16, ts: u32, pt: u8, take what: String) {
-    if g.h.ssrc != ssrc || g.h.seq != seq || g.h.ts != ts || g.h.pt != pt || !g.h.marker || !same(
-        payload_of(g), vp8_key()) {
+    if g.h.ssrc != ssrc
+        || g.h.seq != seq
+        || g.h.ts != ts
+        || g.h.pt != pt
+        || !g.h.marker
+        || !same(payload_of(g), vp8_key()) {
         fail(take what)
     }
 }
@@ -155,8 +201,13 @@ fn expect_media(g: Got, ssrc: u32, seq: u16, ts: u32, pt: u8, take what: String)
 fn expect_rtx(g: Got, ssrc: u32, seq: u16, osn: u16, ts: u32, pt: u8, take what: String) {
     let body = payload_of(g)
     let o: u16 = list.word_be(body, 0)
-    if g.h.ssrc != ssrc || g.h.seq != seq || g.h.ts != ts || g.h.pt != pt || !g.h.marker || o !=
-        osn || !same(list.slice(body, 2, list.len(body)), vp8_key()) {
+    if g.h.ssrc != ssrc
+        || g.h.seq != seq
+        || g.h.ts != ts
+        || g.h.pt != pt
+        || !g.h.marker
+        || o != osn
+        || !same(list.slice(body, 2, list.len(body)), vp8_key()) {
         fail(take what)
     }
 }
@@ -216,8 +267,10 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
     let mut wire_a: List[Bytes] = list.new()
     for seq in 10u16 .. 15u16 {
         let ts_a: u32 = int.widen(seq)
-        list.push(mut wire_a,
-            media_carrying(mut pub_.cs, MEDIA_SSRC, seq, 3000 * ts_a, b"a", 96, vp8_key()))
+        list.push(
+            mut wire_a,
+            media_carrying(mut pub_.cs, MEDIA_SSRC, seq, 3000 * ts_a, b"a", 96, vp8_key()),
+        )
     }
     for (k, seq) in [(0u16, 10u16), (1u16, 11u16), (3u16, 13u16), (2u16, 12u16), (4u16, 14u16)] {
         let at_a: u64 = int.widen(k)
@@ -237,23 +290,55 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
             t3 = g3.h.ts
         }
         if seq == 12 {
-            expect_rtx(g1, r1, 0, plus(n1, 2), later(t1, 6000), 97,
-                "late 12 goes out on subscriber 1's RTX SSRC")
-            expect_rtx(g2, r2, 0, plus(n2, 2), later(t2, 6000), 101,
-                "late 12 goes out on subscriber 2's RTX SSRC")
+            expect_rtx(
+                g1,
+                r1,
+                0,
+                plus(n1, 2),
+                later(t1, 6000),
+                97,
+                "late 12 goes out on subscriber 1's RTX SSRC",
+            )
+            expect_rtx(
+                g2,
+                r2,
+                0,
+                plus(n2, 2),
+                later(t2, 6000),
+                101,
+                "late 12 goes out on subscriber 2's RTX SSRC",
+            )
             if list.len(got3) != 0 {
                 fail("a leg without RTX sent the late packet")
             }
         } else {
-            expect_media(g1, m1, plus(n1, k), later(t1, 3000 * wide), 96,
-                "subscriber 1 media number")
-            expect_media(g2, m2, plus(n2, k), later(t2, 3000 * wide), 100,
-                "subscriber 2 media number")
-            expect_media(one(got3, "subscriber 3 gets the on-time packet"), m3, plus(n3, k),
-                later(t3, 3000 * wide), 96, "subscriber 3 media number")
+            expect_media(
+                g1,
+                m1,
+                plus(n1, k),
+                later(t1, 3000 * wide),
+                96,
+                "subscriber 1 media number",
+            )
+            expect_media(
+                g2,
+                m2,
+                plus(n2, k),
+                later(t2, 3000 * wide),
+                100,
+                "subscriber 2 media number",
+            )
+            expect_media(
+                one(got3, "subscriber 3 gets the on-time packet"),
+                m3,
+                plus(n3, k),
+                later(t3, 3000 * wide),
+                96,
+                "subscriber 3 media number",
+            )
         }
-        if option.unwrap(ext_value(g1, 1, Mid)) != b"c1" || option.unwrap(ext_value(g2, 9, Mid)) !=
-            b"v" {
+        if option.unwrap(ext_value(g1, 1, Mid)) != b"c1"
+            || option.unwrap(ext_value(g2, 9, Mid)) != b"v" {
             fail("a leg carries another MID than its own")
         }
         peer.clear_outbox(mut out)
@@ -270,8 +355,18 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
     let mut wire_b: List[Bytes] = list.new()
     for step in 0u16 .. 5u16 {
         let ts_b: u32 = int.widen(step)
-        list.push(mut wire_b, media_carrying(mut pub_.cs, MEDIA_SSRC + 1,
-            int.wrapping_add(65534u16, step), 3000 * ts_b, b"b", 96, vp8_key()))
+        list.push(
+            mut wire_b,
+            media_carrying(
+                mut pub_.cs,
+                MEDIA_SSRC + 1,
+                int.wrapping_add(65534u16, step),
+                3000 * ts_b,
+                b"b",
+                96,
+                vp8_key(),
+            ),
+        )
     }
     for (k, seq) in [(0u16, 65534u16), (1u16, 65535u16), (3u16, 1u16), (2u16, 0u16), (4u16, 2u16)] {
         let at_b: u64 = int.widen(k)
@@ -285,8 +380,15 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
             tb = g.h.ts
         }
         if seq == 0 {
-            expect_rtx(g, rb, 0, plus(nb, 2), later(tb, 3000 * step), 97,
-                "late 0 goes out as RTX across the wrap")
+            expect_rtx(
+                g,
+                rb,
+                0,
+                plus(nb, 2),
+                later(tb, 3000 * step),
+                97,
+                "late 0 goes out as RTX across the wrap",
+            )
         } else {
             expect_media(g, mb, plus(nb, k), later(tb, 3000 * step), 96, "wrapped media number")
         }
@@ -302,8 +404,8 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
     feed(mut r, now, s1.who, s1.at, sent3, mut out)
     let a1 = one(received(mut s1, out), "subscriber 1's NACK is answered once")
     expect_rtx(a1, r1, 1, plus(n1, 1), later(t1, 3000), 97, "subscriber 1's NACK answer")
-    if option.unwrap(ext_value(a1, 1, Mid)) != b"c1" || option.unwrap(
-        ext_value(a1, 3, TransportSeq)) != b"\x00\x0a" {
+    if option.unwrap(ext_value(a1, 1, Mid)) != b"c1"
+        || option.unwrap(ext_value(a1, 3, TransportSeq)) != b"\x00\x0a" {
         fail("subscriber 1's NACK answer MID or transport number")
     }
     peer.clear_outbox(mut out)
@@ -311,8 +413,8 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
     feed(mut r, now, s2.who, s2.at, sent4, mut out)
     let a2 = one(received(mut s2, out), "subscriber 2's NACK is answered once")
     expect_rtx(a2, r2, 1, plus(n2, 1), later(t2, 3000), 101, "subscriber 2's NACK answer")
-    if option.unwrap(ext_value(a2, 9, Mid)) != b"v" || option.unwrap(ext_value(a2, 5,
-        TransportSeq)) != b"\x00\x05" {
+    if option.unwrap(ext_value(a2, 9, Mid)) != b"v"
+        || option.unwrap(ext_value(a2, 5, TransportSeq)) != b"\x00\x05" {
         fail("subscriber 2's NACK answer MID or transport number")
     }
     peer.clear_outbox(mut out)
@@ -326,8 +428,14 @@ fn late_answer_goes_out_as_rtx() -> Result[(), router.RouterError] {
     feed(mut r, now, pub_.who, pub_.at, sent5, mut out)
     // RTP-11: a resume from Off anchors at the last output timestamp (source 14,
     // t1 + 12000 at 14 ms) plus the wall clock since, 7 ms at 90 kHz: t1 + 12630.
-    expect_media(one(received(mut s1, out), "the switch packet"), m1, plus(n1, 5), later(t1, 12630),
-        96, "the switch keeps the numbering")
+    expect_media(
+        one(received(mut s1, out), "the switch packet"),
+        m1,
+        plus(n1, 5),
+        later(t1, 12630),
+        96,
+        "the switch keeps the numbering",
+    )
     peer.clear_outbox(mut out)
     now += 20 * MS
     let sent6 = nack(mut s1.cs, m1, plus(n1, 4))
@@ -366,8 +474,10 @@ fn forward_allocates_nothing() -> Result[(), router.RouterError] {
     let mut wire: List[Bytes] = list.new()
     for seq in 100u16 .. 105u16 {
         let ts: u32 = int.widen(seq)
-        list.push(mut wire,
-            media_carrying(mut pub_.cs, MEDIA_SSRC, seq, 3000 * ts, b"a", 96, vp8_key()))
+        list.push(
+            mut wire,
+            media_carrying(mut pub_.cs, MEDIA_SSRC, seq, 3000 * ts, b"a", 96, vp8_key()),
+        )
     }
     // Warm-up: the stream's inbound state, each leg's first frame and the ring.
     let mut now = 10 * MS
@@ -418,18 +528,36 @@ fn fanout_work_is_linear() -> Result[(), router.RouterError] {
             0u64
         }
         let members: u16 = int.narrow(n + 2 + unrelated)
-        router.open_room(mut r, room, router.RoomLimits(participants: members, ids: members,
-            publications: 1, down_tracks: 1, audio_forward: 0, pause_delay_ms: 5000, pause: false))?
+        router.open_room(
+            mut r,
+            room,
+            router.RoomLimits(
+                participants: members,
+                ids: members,
+                publications: 1,
+                down_tracks: 1,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+        )?
         let mut out = result.unwrap(peer.outbox(1500 * n, n))
         let mut publisher = admit(mut r, 81, session_offer(), 1)
         let publication = router.publish(mut r, room, publisher.who, 0)?
         let other = admit(mut r, 2001, session_offer(), n + unrelated + 2)
         let other_publication = router.publish(mut r, room, other.who, 0)?
         let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
-        let limits = peer.PeerLimits(sections: 1, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 4,
-            start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-            repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-            session_profile: peer.DEFAULT_SESSION)
+        let limits = peer.PeerLimits(
+            sections: 1,
+            down_tracks: 1,
+            rtx_bytes: 1500,
+            pacer_packets: 4,
+            start_bps: 300000,
+            dtls_transport: peer.DTLS_DEFAULT,
+            repair_profile: peer.DEFAULT_REPAIR,
+            rtp_profile: peer.DEFAULT_RTP_PROFILE,
+            session_profile: peer.DEFAULT_SESSION,
+        )
         let mut destinations: Map[Addr, ()] = map.new()
         for i in 0u64 .. n + unrelated {
             let mut offer = minimal_head(b" d")
@@ -448,8 +576,15 @@ fn fanout_work_is_linear() -> Result[(), router.RouterError] {
             peer.clear_outbox(mut out)
             let _ = router.take_route_work(mut r)
             let ts: u32 = int.widen(seq)
-            let mut wire = media_carrying(mut publisher.cs, MEDIA_SSRC, seq, 3000 * ts, b"a", 96,
-                vp8_key())
+            let mut wire = media_carrying(
+                mut publisher.cs,
+                MEDIA_SSRC,
+                seq,
+                3000 * ts,
+                b"a",
+                96,
+                vp8_key(),
+            )
             router.deliver(mut r, now, publisher.at, mut wire, mut out)
             now += MS
         }
@@ -471,8 +606,14 @@ fn fanout_work_is_linear() -> Result[(), router.RouterError] {
 }
 
 // Each poll at `at` lets out exactly the packets `seqs` names, in order, to `c`.
-fn paced_out(mut r: router.Router, at: u64, mut c: Client, seqs: List[u16], mut out: peer.Outbox,
-    take what: String) {
+fn paced_out(
+    mut r: router.Router,
+    at: u64,
+    mut c: Client,
+    seqs: List[u16],
+    mut out: peer.Outbox,
+    take what: String,
+) {
     peer.clear_outbox(mut out)
     let _ = router.poll(mut r, at, mut out)
     let got = received(mut c, out)
@@ -540,8 +681,14 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
         let at: u64 = int.widen(k)
         let mut seqs: List[u16] = list.new()
         list.push(mut seqs, plus(o, k))
-        paced_out(mut r, (10 + 8 * at) * MS, mut s, seqs, mut out,
-            "the pacer did not let out the next queued packet on time")
+        paced_out(
+            mut r,
+            (10 + 8 * at) * MS,
+            mut s,
+            seqs,
+            mut out,
+            "the pacer did not let out the next queued packet on time",
+        )
     }
     paced_out(mut r, 60 * MS, mut s, none, mut out, "the refused packet went out")
     Ok(())
@@ -550,12 +697,26 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
 // W27. A subscriber's NACK as libwebrtc sends it on an rtcp-rsize session: an RR with
 // one report block for the down-track, then the NACK, and no SDES (2689: the shape
 // of every NACK Chromium sent in N1, about 70 a second, each 72 to 88 bytes).
-fn rsize_nack(mut cs: srtp.Session, media_ssrc: u32, highest: u16, pairs: List[(u16, u16)]) ->
-    Bytes {
+fn rsize_nack(
+    mut cs: srtp.Session,
+    media_ssrc: u32,
+    highest: u16,
+    pairs: List[(u16, u16)],
+) -> Bytes {
     let mut b: Bytes = list.with_capacity(1500)
     let mut blocks: List[rtp.rtcp.Block] = list.new()
-    list.push(mut blocks, rtp.rtcp.Block(ssrc: media_ssrc, fraction: 96, lost: 3,
-        highest: int.widen(highest), jitter: 0, lsr: 0, dlsr: 0))
+    list.push(
+        mut blocks,
+        rtp.rtcp.Block(
+            ssrc: media_ssrc,
+            fraction: 96,
+            lost: 3,
+            highest: int.widen(highest),
+            jitter: 0,
+            lsr: 0,
+            dlsr: 0,
+        ),
+    )
     let _ = result.unwrap(rtp.rtcp.write_rr(mut b, CLIENT_SSRC, view blocks))
     let _ = result.unwrap(rtp.rtcp.write_nack(mut b, CLIENT_SSRC, media_ssrc, view pairs))
     sealed_rtcp(mut cs, take b)
@@ -588,8 +749,15 @@ fn rsize_nack_is_answered_with_rtx() -> Result[(), router.RouterError] {
     let mut t0 = 0u32
     for k in 0u16 .. 8u16 {
         let ts: u32 = int.widen(k)
-        let packet = media_carrying(mut pub_.cs, MEDIA_SSRC, 300 + k, 3000 * ts, b"a", 96,
-            vp8_key())
+        let packet = media_carrying(
+            mut pub_.cs,
+            MEDIA_SSRC,
+            300 + k,
+            3000 * ts,
+            b"a",
+            96,
+            vp8_key(),
+        )
         feed(mut r, now, pub_.who, pub_.at, packet, mut out)
         let g = one(received(mut s, out), "the subscriber gets each source packet once")
         if k == 0 {
@@ -627,15 +795,17 @@ fn rsize_nack_is_answered_with_rtx() -> Result[(), router.RouterError] {
                 continue
             }
             let step: u32 = int.widen(lost)
-            if g.h.pt != 97 || g.h.ts != later(t0, 3000 * step) || !same(
-                list.slice(body, 2, list.len(body)), vp8_key()) {
+            if g.h.pt != 97
+                || g.h.ts != later(t0, 3000 * step)
+                || !same(list.slice(body, 2, list.len(body)), vp8_key()) {
                 fail("an RTX answer does not carry the lost packet's timestamp and payload")
             }
             count += 1
         }
         if count != 1 {
             fail(
-                "a lost packet was not answered by exactly one RTX within one RTT plus the pacing time")
+                "a lost packet was not answered by exactly one RTX within one RTT plus the pacing time",
+            )
         }
     }
     Ok(())
@@ -651,9 +821,17 @@ fn repair_keeps_the_first_packet_at_high_rate() -> Result[(), router.RouterError
     router.open_room(mut r, room, room_limits())?
     let mut profile = peer.DEFAULT_REPAIR
     profile.packets_per_second = 2500
-    let limits = peer.PeerLimits(sections: 8, down_tracks: 4, rtx_bytes: 4194304, pacer_packets: 64,
-        start_bps: 20000000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: profile,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
+    let limits = peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 4194304,
+        pacer_packets: 64,
+        start_bps: 20000000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: profile,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let mut publisher = admit_limits(mut r, 35012, session_offer(), 1, limits)
     let mut offer = minimal_head(b" d")
     recv_section(mut offer, b"d", b"96", b"97", b"1", b"3")
@@ -661,18 +839,35 @@ fn repair_keeps_the_first_packet_at_high_rate() -> Result[(), router.RouterError
     let mut subscriber = admit_limits(mut r, 35013, offer, 2, limits)
     let publication = router.publish(mut r, room, publisher.who, 0)?
     let mut out = result.unwrap(peer.outbox(65536, 64))
-    router.subscribe(mut r, room, subscriber.who, publication, 0,
-        Layer(encoding: 0, spatial: 0, temporal: 0), 0, mut out)?
-    let (media_ssrc, repair_ssrc) = option.unwrap(
-        router.track_ssrcs(r, room, subscriber.who, publication))
+    router.subscribe(
+        mut r,
+        room,
+        subscriber.who,
+        publication,
+        0,
+        Layer(encoding: 0, spatial: 0, temporal: 0),
+        0,
+        mut out,
+    )?
+    let (
+        media_ssrc,
+        repair_ssrc,
+    ) = option.unwrap(router.track_ssrcs(r, room, subscriber.who, publication))
     peer.clear_outbox(mut out)
     let mut earliest_seq = 0u16
     let mut newest_seq = 0u16
     let mut now = 10 * MS
     for k in 0u16 .. 2201u16 {
         let ts: u32 = int.widen(k)
-        let packet = media_carrying(mut publisher.cs, MEDIA_SSRC, 300 + k, 40 * ts, b"a", 96,
-            vp8_key())
+        let packet = media_carrying(
+            mut publisher.cs,
+            MEDIA_SSRC,
+            300 + k,
+            40 * ts,
+            b"a",
+            96,
+            vp8_key(),
+        )
         feed(mut r, now, publisher.who, publisher.at, packet, mut out)
         let got = one(received(mut subscriber, out), "each source packet reaches the subscriber")
         if k == 0 {

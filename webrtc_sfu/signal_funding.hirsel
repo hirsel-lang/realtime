@@ -9,9 +9,15 @@ pub type Funding: key + cross {
     room_out: u32
 }
 
-pub const DEFAULT_FUNDING: Funding = Funding(roster_bytes: 65536, builds_bytes: 4194304,
-    hello_bytes: 65536, finished_bytes: 4194304, inflight: 8, room_client_bytes: 8388608,
-    room_out: 1024)
+pub const DEFAULT_FUNDING: Funding = Funding(
+    roster_bytes: 65536,
+    builds_bytes: 4194304,
+    hello_bytes: 65536,
+    finished_bytes: 4194304,
+    inflight: 8,
+    room_client_bytes: 8388608,
+    room_out: 1024,
+)
 
 pub type FundingSettings {
     /// Defaults to 65,536 content bytes per worker. Zero fits the inline roster message.
@@ -81,8 +87,8 @@ fn check_funding(f: Funding, sections: u8) -> Result[(), ServeError] {
     if f.finished_bytes < finished || f.finished_bytes > max_room {
         return Error(FundingBound("place.sfu.finished_bytes"))
     }
-    if f.room_client_bytes == 0 || charge.task(bytes[runner.RoomHandle], f.room_client_bytes) ==
-        None {
+    if f.room_client_bytes == 0
+        || charge.task(bytes[runner.RoomHandle], f.room_client_bytes) == None {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }
     if f.room_out == 0 {
@@ -94,11 +100,18 @@ fn check_funding(f: Funding, sections: u8) -> Result[(), ServeError] {
     Ok(())
 }
 
-fn reserve_unit(index: u16, limits: PoolLimits, session: peer.PeerLimits,
-    queues: units.MediaQueues) -> Result[u64, ServeError] {
+fn reserve_unit(
+    index: u16,
+    limits: PoolLimits,
+    session: peer.PeerLimits,
+    queues: units.MediaQueues,
+) -> Result[u64, ServeError] {
     check_funding(limits.funding, session.sections)?
-    let plane = units.Plane(inflight: limits.funding.inflight, rooms: limits.rooms,
-        media_take: limits.media_take)
+    let plane = units.Plane(
+        inflight: limits.funding.inflight,
+        rooms: limits.rooms,
+        media_take: limits.media_take,
+    )
     if units.control_slots(index, limits.units, plane) >= 4194304 {
         return Error(FundingBound("place.sfu.inflight"))
     }
@@ -116,8 +129,11 @@ pub opaque type ClientReservation[S, M] {
     price: u64
 }
 
-pub fn client_reservation[S: send, M: send](f: Funding, state: Option[S], message: Option[M]) ->
-    Result[ClientReservation[S, M], ServeError] {
+pub fn client_reservation[S: send, M: send](
+    f: Funding,
+    state: Option[S],
+    message: Option[M],
+) -> Result[ClientReservation[S, M], ServeError] {
     let n: u64 = int.widen(f.room_out)
     if n == 0 {
         return Error(FundingBound("place.sfu.room_out"))
@@ -141,8 +157,10 @@ pub fn client_reservation[S: send, M: send](f: Funding, state: Option[S], messag
     let Some(notes) = charge.channel(bytes[u64], 1u64) else {
         return Error(FundingBound("place.sfu.room_out"))
     }
-    let total = int.saturating_add(task_bytes,
-        int.saturating_add(entries, int.saturating_add(outs, int.saturating_add(buffer, notes))))
+    let total = int.saturating_add(
+        task_bytes,
+        int.saturating_add(entries, int.saturating_add(outs, int.saturating_add(buffer, notes))),
+    )
     if total == 0xffffffffffffffff {
         return Error(FundingBound("place.sfu.room_client_bytes"))
     }

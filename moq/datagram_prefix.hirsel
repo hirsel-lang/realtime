@@ -46,8 +46,10 @@ fn prefix_vi64(mut p: DatagramPrefix, n: u64) noalloc {
     }
 }
 
-pub fn datagram_prefix(d: Datagram, payload_len: u64) -> Result[Option[DatagramPrefix],
-    WireError] noalloc {
+pub fn datagram_prefix(
+    d: Datagram,
+    payload_len: u64,
+) -> Result[Option[DatagramPrefix], WireError] noalloc {
     let flags = datagram_flags(d, payload_len)?
     if list.len(d.properties) != 0 {
         return Ok(None)

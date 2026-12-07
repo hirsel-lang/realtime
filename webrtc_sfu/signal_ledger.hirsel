@@ -42,22 +42,40 @@ type Hold =
 
 /// The ledgers of a pool whose unit `k` has `free[k]` bytes once its fixed cost is
 /// paid, each unit homing at most `sessions` sessions of `session`'s size.
-pub fn ledger[S, M](take free: List[u64], sessions: u32, session: peer.PeerLimits,
-    client: ClientReservation[S, M]) -> Ledger[S, M] {
+pub fn ledger[S, M](
+    take free: List[u64],
+    sessions: u32,
+    session: peer.PeerLimits,
+    client: ClientReservation[S, M],
+) -> Ledger[S, M] {
     let n_homes = list.len(free)
     let mut live: List[u32] = list.new()
     for _ in free {
         list.push(mut live, 0)
     }
-    Ledger(free: take free, homes: n_homes, bridge: None, cascade: None, live: take live,
-        sessions: sessions, session: session, client: client, rooms: list.new(), held: list.new())
+    Ledger(
+        free: take free,
+        homes: n_homes,
+        bridge: None,
+        cascade: None,
+        live: take live,
+        sessions: sessions,
+        session: session,
+        client: client,
+        rooms: list.new(),
+        held: list.new(),
+    )
 }
 
 /// Append the funded bridge virtual door after every eligible session home.
-pub fn ledger_bridge[S, M](mut l: Ledger[S, M], unit: units.VirtualUnit, free: u64) -> Result[(),
-    PoolRefusal] {
-    if l.bridge != None || list.len(l.free) != int.widen(units.virtual_index(unit)) || list.len(
-        l.free) >= int.widen(router.UNITS_MAX) {
+pub fn ledger_bridge[S, M](
+    mut l: Ledger[S, M],
+    unit: units.VirtualUnit,
+    free: u64,
+) -> Result[(), PoolRefusal] {
+    if l.bridge != None
+        || list.len(l.free) != int.widen(units.virtual_index(unit))
+        || list.len(l.free) >= int.widen(router.UNITS_MAX) {
         return Error(Exists)
     }
     list.push(mut l.free, free)
@@ -67,10 +85,14 @@ pub fn ledger_bridge[S, M](mut l: Ledger[S, M], unit: units.VirtualUnit, free: u
 }
 
 /// Append the funded cascade virtual door after every eligible session home (and optional bridge).
-pub fn ledger_cascade[S, M](mut l: Ledger[S, M], unit: units.VirtualUnit, free: u64) -> Result[(),
-    PoolRefusal] {
-    if l.cascade != None || list.len(l.free) != int.widen(units.virtual_index(unit)) || list.len(
-        l.free) >= int.widen(router.UNITS_MAX) {
+pub fn ledger_cascade[S, M](
+    mut l: Ledger[S, M],
+    unit: units.VirtualUnit,
+    free: u64,
+) -> Result[(), PoolRefusal] {
+    if l.cascade != None
+        || list.len(l.free) != int.widen(units.virtual_index(unit))
+        || list.len(l.free) >= int.widen(router.UNITS_MAX) {
         return Error(Exists)
     }
     list.push(mut l.free, free)
@@ -133,8 +155,10 @@ fn room_share[S, M](l: Ledger[S, M], cost: RoomCost, limits: router.RoomLimits, 
         return router.observer_room_bytes(limits)
     }
     if k == 0 {
-        int.saturating_add(int.saturating_add(cost.replicated, cost.control),
-            int.saturating_add(cost.bridge, cost.cascade))
+        int.saturating_add(
+            int.saturating_add(cost.replicated, cost.control),
+            int.saturating_add(cost.bridge, cost.cascade),
+        )
     } else {
         cost.replicated
     }
@@ -146,8 +170,11 @@ fn room_share[S, M](l: Ledger[S, M], cost: RoomCost, limits: router.RoomLimits, 
 /// and nothing is reserved. Only the room's own share is reserved: the participant's
 /// is reserved by its join. The room's primary unit is the one with the most free
 /// bytes afterwards, lowest index on a tie.
-pub fn reserve_room[S, M](mut l: Ledger[S, M], room: peer.RoomId, limits: router.RoomLimits) ->
-    Result[(), PoolRefusal] {
+pub fn reserve_room[S, M](
+    mut l: Ledger[S, M],
+    room: peer.RoomId,
+    limits: router.RoomLimits,
+) -> Result[(), PoolRefusal] {
     room_fits(l, limits)?
     let cost = room_cost(limits, l.session, l.client)
     for k in 0u64 .. list.len(l.free) {
@@ -216,8 +243,14 @@ fn fits[S, M](l: Ledger[S, M], k: u64, need: u64) -> bool {
 
 /// Reserve a down-track of `sub` on `unit` for a publication of `owner` homed on
 /// another unit: `per_remote` there. `Error` names what was asked and what was free.
-pub fn reserve_remote[S, M](mut l: Ledger[S, M], room: peer.RoomId, unit: u16, sub: peer.Gen,
-    owner: peer.Gen, publication: u64) -> Result[(), Capacity] {
+pub fn reserve_remote[S, M](
+    mut l: Ledger[S, M],
+    room: peer.RoomId,
+    unit: u16,
+    sub: peer.Gen,
+    owner: peer.Gen,
+    publication: u64,
+) -> Result[(), Capacity] {
     let Some(i) = priced_at(l, room) else {
         return Ok(())
     }
@@ -231,13 +264,20 @@ pub fn reserve_remote[S, M](mut l: Ledger[S, M], room: peer.RoomId, unit: u16, s
 }
 
 /// Refund `sub`'s down-track of `publication`, once the units removed it.
-pub fn release_remote[S, M](mut l: Ledger[S, M], room: peer.RoomId, sub: peer.Gen,
-    publication: u64) {
+pub fn release_remote[S, M](
+    mut l: Ledger[S, M],
+    room: peer.RoomId,
+    sub: peer.Gen,
+    publication: u64,
+) {
     let mut i = 0u64
     while i < list.len(l.held) {
         let mine = match l.held[i].what {
-            Remote(sub: s, owner: _, publication: p) => l.held[i].room == room && s == sub && p ==
-                publication,
+            Remote(
+                sub: s,
+                owner: _,
+                publication: p,
+            ) => l.held[i].room == room && s == sub && p == publication,
             _ => false,
         }
         if mine {
@@ -254,13 +294,14 @@ pub fn release_remote[S, M](mut l: Ledger[S, M], room: peer.RoomId, sub: peer.Ge
 pub fn release_session[S, M](mut l: Ledger[S, M], room: peer.RoomId, g: peer.Gen) {
     let mut i = 0u64
     while i < list.len(l.held) {
-        let mine = l.held[i].room == room && match l.held[i].what {
-            Session(x) => x == g,
-            Remote(sub: s, owner: o, publication: _) => s == g || o == g,
-            Whole => false,
-            Cascade(link: _) => false,
-            Bridge => false,
-        }
+        let mine = l.held[i].room == room
+            && match l.held[i].what {
+                Session(x) => x == g,
+                Remote(sub: s, owner: o, publication: _) => s == g || o == g,
+                Whole => false,
+                Cascade(link: _) => false,
+                Bridge => false,
+            }
         if mine {
             refund(mut l, i)
         } else {
@@ -279,14 +320,21 @@ pub fn release_room[S, M](mut l: Ledger[S, M], room: peer.RoomId) {
             i += 1
         }
     }
-    list.retain(mut l.rooms, scoped fn(p: Priced) -> bool {
-        p.room != room
-    })
+    list.retain(
+        mut l.rooms,
+        scoped fn(p: Priced) -> bool {
+            p.room != room
+        },
+    )
 }
 
 /// Reserve a cascade link attachment's exact `cost.cascade` term on its virtual unit (CAS-6, K8).
-pub fn reserve_cascade[S, M](mut l: Ledger[S, M], room: peer.RoomId, link: u64, amount: u64) ->
-    Result[(), PoolRefusal] {
+pub fn reserve_cascade[S, M](
+    mut l: Ledger[S, M],
+    room: peer.RoomId,
+    link: u64,
+    amount: u64,
+) -> Result[(), PoolRefusal] {
     let Some(v) = l.cascade else {
         return Error(Limits(NoParticipant))
     }
@@ -315,10 +363,11 @@ pub fn reserve_cascade[S, M](mut l: Ledger[S, M], room: peer.RoomId, link: u64, 
 pub fn release_cascade[S, M](mut l: Ledger[S, M], room: peer.RoomId, link: u64) {
     let mut i = 0u64
     while i < list.len(l.held) {
-        let mine = l.held[i].room == room && match l.held[i].what {
-            Cascade(link: k) => k == link,
-            _ => false,
-        }
+        let mine = l.held[i].room == room
+            && match l.held[i].what {
+                Cascade(link: k) => k == link,
+                _ => false,
+            }
         if mine {
             refund(mut l, i)
         } else {
@@ -329,8 +378,11 @@ pub fn release_cascade[S, M](mut l: Ledger[S, M], room: peer.RoomId, link: u64) 
 
 /// Reserve one attachment on its own virtual unit. The room must already have
 /// paid for its projection on that unit.
-pub fn reserve_bridge[S, M](mut l: Ledger[S, M], room: peer.RoomId, amount: u64) -> Result[(),
-    PoolRefusal] {
+pub fn reserve_bridge[S, M](
+    mut l: Ledger[S, M],
+    room: peer.RoomId,
+    amount: u64,
+) -> Result[(), PoolRefusal] {
     let Some(v) = l.bridge else {
         return Error(Limits(NoParticipant))
     }
@@ -357,10 +409,11 @@ pub fn reserve_bridge[S, M](mut l: Ledger[S, M], room: peer.RoomId, amount: u64)
 pub fn release_bridge[S, M](mut l: Ledger[S, M], room: peer.RoomId) {
     let mut i = 0u64
     while i < list.len(l.held) {
-        let mine = l.held[i].room == room && match l.held[i].what {
-            Bridge => true,
-            _ => false,
-        }
+        let mine = l.held[i].room == room
+            && match l.held[i].what {
+                Bridge => true,
+                _ => false,
+            }
         if mine {
             refund(mut l, i)
         } else {

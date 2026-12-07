@@ -13,10 +13,11 @@ fn leb128(data: Bytes, mut at: u64, end: u64) -> Result[u64, Error] noalloc {
     let mut reader = bitpack.cursor(data, at, end) ?=> |_| Truncated
     // AV1 permits eight octets. Check its value limit after the terminator.
     let policy = bitpack.VarintPolicy(max_octets: 8, max_value: 0xffffffffffffff, minimal: false)
-    let value = bitpack.take_uleb128(mut reader, policy) ?=> |e| match e {
-        MissingOctet(_) => Truncated,
-        _ => InvalidLength,
-    }
+    let value = bitpack.take_uleb128(mut reader, policy)
+        ?=> |e| match e {
+            MissingOctet(_) => Truncated,
+            _ => InvalidLength,
+        }
     if value > 0xffffffff {
         return Error(InvalidLength)
     }
@@ -58,8 +59,13 @@ pub fn parse_obu(data: Bytes, start: u64) -> Result[Obu, Error] {
     if size > end - at {
         return Error(Truncated)
     }
-    Ok(Obu(kind: (header >> 3) & 15, temporal: temporal, spatial: spatial, payload_start: at,
-        end: at + size))
+    Ok(Obu(
+        kind: (header >> 3) & 15,
+        temporal: temporal,
+        spatial: spatial,
+        payload_start: at,
+        end: at + size,
+    ))
 }
 
 // Read the state needed to classify a frame from a sequence-header OBU payload.
@@ -109,8 +115,12 @@ fn aggregation_header(packet: Bytes) -> Result[u8, Error] {
     Ok(header)
 }
 
-fn next_element(packet: Bytes, header: u8, mut at: u64, index: u64) -> Result[Option[Element],
-    Error] {
+fn next_element(
+    packet: Bytes,
+    header: u8,
+    mut at: u64,
+    index: u64,
+) -> Result[Option[Element], Error] {
     let end = list.len(packet)
     let fixed: u64 = int.widen((header >> 4) & 3)
     if at == 0 || at > end {
@@ -138,8 +148,12 @@ fn next_element(packet: Bytes, header: u8, mut at: u64, index: u64) -> Result[Op
     }
     let start = at
     at += size
-    Ok(Some(Element(start: start, end: at, continues_previous: index == 0 && (header & 128) != 0,
-        continues_next: at == end && (header & 64) != 0)))
+    Ok(Some(Element(
+        start: start,
+        end: at,
+        continues_previous: index == 0 && (header & 128) != 0,
+        continues_next: at == end && (header & 64) != 0,
+    )))
 }
 
 // Validate element lengths and expose the aggregation flags. OBU contents may
@@ -151,8 +165,12 @@ pub fn parse_rtp(packet: Bytes) -> Result[Aggregation, Error] {
     while let Some(_) = next_element(packet, header, mut at, count)? {
         count += 1
     }
-    Ok(Aggregation(continues_previous: (header & 128) != 0, continues_next: (header & 64) != 0,
-        starts_sequence: (header & 8) != 0, count: count))
+    Ok(Aggregation(
+        continues_previous: (header & 128) != 0,
+        continues_next: (header & 64) != 0,
+        starts_sequence: (header & 8) != 0,
+        count: count,
+    ))
 }
 
 // For the first element, use offset 1 and index 0.
@@ -353,8 +371,17 @@ pub fn sequence(obu: Bytes) -> Result[Sequence, Error] {
             position = read_bits(obu, mut b, 2)?
         }
     }
-    Ok(Sequence(profile: int.narrow(profile), level: int.narrow(level), tier: int.narrow(tier),
-        high_bitdepth: high, twelve_bit: twelve, monochrome: mono, subsampling_x: sx,
-        subsampling_y: sy, sample_position: int.narrow(position), width: int.narrow(width),
-        height: int.narrow(height)))
+    Ok(Sequence(
+        profile: int.narrow(profile),
+        level: int.narrow(level),
+        tier: int.narrow(tier),
+        high_bitdepth: high,
+        twelve_bit: twelve,
+        monochrome: mono,
+        subsampling_x: sx,
+        subsampling_y: sy,
+        sample_position: int.narrow(position),
+        width: int.narrow(width),
+        height: int.narrow(height),
+    ))
 }

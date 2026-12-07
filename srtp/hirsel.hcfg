@@ -3,11 +3,7 @@ pkg_v1.Package(
     version: "1.0.1",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
-    sources: [
-        ("session.hirsel", "srtp"),
-        ("replay.hirsel", "srtp"),
-        ("packets.hirsel", "srtp"),
-    ],
+    sources: [("session.hirsel", "srtp"), ("replay.hirsel", "srtp"), ("packets.hirsel", "srtp")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("replay", Toolchain(package: "replay", major: 1, authority: [])),

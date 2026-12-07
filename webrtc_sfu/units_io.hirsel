@@ -9,12 +9,15 @@ pub opaque type AllocationRoute: shareable + cross {
 const PORT_BITMAP_BYTES: u64 = 8192
 
 pub fn allocation_route_bytes() -> u64 {
-    option.unwrap(charge.shared(bytes[AllocationRoute])) + option.unwrap(
-        charge.seq(1, PORT_BITMAP_BYTES))
+    option.unwrap(charge.shared(bytes[AllocationRoute]))
+        + option.unwrap(charge.seq(1, PORT_BITMAP_BYTES))
 }
 
-pub fn allocation_route(bind_ip: Ip, advertised: Ip, addresses: List[Addr]) -> Option[Shared[
-    AllocationRoute]] {
+pub fn allocation_route(
+    bind_ip: Ip,
+    advertised: Ip,
+    addresses: List[Addr],
+) -> Option[Shared[AllocationRoute]] {
     if bind_ip == advertised {
         return None
     }
@@ -50,8 +53,11 @@ pub type Timing: key {
 /// The maximum delay for rechecking work after a lost unit doorbell.
 pub const MAX_IDLE_POLL_NS: u64 = 50000000
 
-pub const DEFAULT_TIMING: Timing = Timing(idle_poll_ns: MAX_IDLE_POLL_NS, media_send_ns: 5000000,
-    control_send_ns: 5000000)
+pub const DEFAULT_TIMING: Timing = Timing(
+    idle_poll_ns: MAX_IDLE_POLL_NS,
+    media_send_ns: 5000000,
+    control_send_ns: 5000000,
+)
 
 pub fn set_timing(mut u: Unit, timing: Timing) {
     u.timing = timing
@@ -96,8 +102,12 @@ fn doorbells(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
 /// waits until `until`, the control inbox again before any of it is routed, the
 /// datagrams, the timers, then the doorbells and media send. It answers the
 /// earliest deadline.
-pub fn turn(mut u: Unit, clock: Clock, mut sock: UdpSocket, until: u64) -> Result[Option[u64],
-    router.RouterError] waits {
+pub fn turn(
+    mut u: Unit,
+    clock: Clock,
+    mut sock: UdpSocket,
+    until: u64,
+) -> Result[Option[u64], router.RouterError] waits {
     let start = host.mono_ns(clock)
     take_control(mut u, start)
     take_media(mut u, start)
@@ -139,8 +149,12 @@ pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
     let n = ready(mut u)
     if n != 0 {
         let deadline = int.saturating_add(host.mono_ns(clock), u.timing.media_send_ns)
-        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, n),
-            At(clock, deadline))
+        let sent = host.udp_send(
+            mut sock,
+            u.out.data,
+            list.slice(u.out.pkts, 0, n),
+            At(clock, deadline),
+        )
         match sent {
             Ok(k) => committed(mut u, k),
             Error(TimedOut) => committed(mut u, 0),
@@ -156,8 +170,12 @@ fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64)
         if ready(mut u) == 0 {
             return
         }
-        let sent = host.udp_send(mut sock, u.out.data, list.slice(u.out.pkts, 0, 1),
-            At(clock, deadline))
+        let sent = host.udp_send(
+            mut sock,
+            u.out.data,
+            list.slice(u.out.pkts, 0, 1),
+            At(clock, deadline),
+        )
         match sent {
             Ok(1) => advance(mut u, 1, true),
             Ok(_) => return,
@@ -172,8 +190,12 @@ fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64)
 
 /// A unit's loop (RTC-5): `turns` turns, each waiting until the earliest deadline or
 /// its idle polling deadline, whichever comes first.
-pub fn run(mut u: Unit, clock: Clock, mut sock: UdpSocket, turns: u64) -> Result[(),
-    router.RouterError] waits {
+pub fn run(
+    mut u: Unit,
+    clock: Clock,
+    mut sock: UdpSocket,
+    turns: u64,
+) -> Result[(), router.RouterError] waits {
     let mut wake: Option[u64] = None
     for _ in 0u64 .. turns {
         let now = host.mono_ns(clock)
@@ -189,8 +211,12 @@ pub fn run(mut u: Unit, clock: Clock, mut sock: UdpSocket, turns: u64) -> Result
 
 /// A control call on the control unit over its socket: begin it, then turn until
 /// every unit it waits on has acknowledged it.
-pub fn call(mut u: Unit, clock: Clock, mut sock: UdpSocket, take c: router.Change) -> Result[
-    router.Answer, router.RouterError] waits {
+pub fn call(
+    mut u: Unit,
+    clock: Clock,
+    mut sock: UdpSocket,
+    take c: router.Change,
+) -> Result[router.Answer, router.RouterError] waits {
     let now = host.mono_ns(clock)
     let room = router.change_room(c)
     begin(mut u, now, take c)?

@@ -111,15 +111,23 @@ fn earlier(a: Option[u64], t: u64) -> Option[u64] {
 // it is dropped first.
 fn retry_at(l: Losses, slot: u64, tries: u8, asked_at: u64, retry: u64) -> Option[u64] {
     let again = int.saturating_add(asked_at, retry)
-    if tries >= l.config.tries || again >= int.saturating_add(l.slots.found_at[slot],
-        l.config.max_age_ns) {
+    if tries >= l.config.tries
+        || again >= int.saturating_add(l.slots.found_at[slot], l.config.max_age_ns) {
         return None
     }
     Some(again)
 }
 
-fn consider(mut l: Losses, index: u64, slot: u64, now_ns: u64, retry: u64, room: u64,
-    mut pairs: List[(u16, u16)], mut scan: Scan) {
+fn consider(
+    mut l: Losses,
+    index: u64,
+    slot: u64,
+    now_ns: u64,
+    retry: u64,
+    room: u64,
+    mut pairs: List[(u16, u16)],
+    mut scan: Scan,
+) {
     let tries = l.slots.asked[slot]
     let age = int.saturating_sub(now_ns, l.slots.found_at[slot])
     let waiting = tries > 0 && now_ns < int.saturating_add(l.slots.asked_at[slot], retry)
@@ -155,8 +163,13 @@ fn consider(mut l: Losses, index: u64, slot: u64, now_ns: u64, retry: u64, room:
     }
 }
 
-pub fn due(mut l: Losses, mut out: List[(u16, u16)], now_ns: u64, rtt_ns: Option[u64], max: u32) ->
-    Due {
+pub fn due(
+    mut l: Losses,
+    mut out: List[(u16, u16)],
+    now_ns: u64,
+    rtt_ns: Option[u64],
+    max: u32,
+) -> Due {
     let room: u64 = int.widen(max)
     if room > list.capacity(out) - list.len(out) {
         return More

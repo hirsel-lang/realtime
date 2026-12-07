@@ -23,7 +23,10 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("media_bits", Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: [])),
+        (
+            "media_bits",
+            Path(package: "hirsel.ai/media_bits", major: 1, path: "../media_bits", authority: []),
+        ),
     ],
     tests: Some(Tests(
         sources: [

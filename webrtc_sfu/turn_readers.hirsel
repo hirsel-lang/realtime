@@ -45,8 +45,13 @@ type DatagramSocket {
 fn datagram_socket(take socket: UdpSocket) -> DatagramSocket {
     let (interrupt, hand) = provide.clock(0, 0)
     let (write_interrupt, write_hand) = provide.clock(0, 0)
-    DatagramSocket(socket: take socket, interrupt, hand: take hand, write_interrupt,
-        write_hand: take write_hand)
+    DatagramSocket(
+        socket: take socket,
+        interrupt,
+        hand: take hand,
+        write_interrupt,
+        write_hand: take write_hand,
+    )
 }
 
 type DatagramWork: send {
@@ -70,8 +75,9 @@ fn datagram_reader_bytes(options: UdpOptions) -> u64 {
     let UdpOptions(slots: count, slot_bytes, ..) = options
     let slots: u64 = int.widen(count)
     let stride: u64 = int.widen(slot_bytes)
-    option.unwrap(charge.seq(1u64, slots * stride)) + option.unwrap(
-        charge.seq(bytes[UdpPacket], slots)) + 8192
+    option.unwrap(charge.seq(1u64, slots * stride))
+        + option.unwrap(charge.seq(bytes[UdpPacket], slots))
+        + 8192
 }
 
 fn forward_datagrams(take job: DatagramForward) waits {
@@ -91,13 +97,23 @@ fn forward_datagrams(take job: DatagramForward) waits {
 // This task owns both directions of a move-only UDP socket. Commands advance
 // its private clock to interrupt a blocked receive without cancelling the owner.
 fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
-    let DatagramWork(socket: take owned, interrupt, commands: take commands, writes: take writes,
-        write_interrupt, batches: take batches, ready: take ready, options) = take job
+    let DatagramWork(
+        socket: take owned,
+        interrupt,
+        commands: take commands,
+        writes: take writes,
+        write_interrupt,
+        batches: take batches,
+        ready: take ready,
+        options,
+    ) = take job
     let mut socket = take owned
     let UdpOptions(slots: count, slot_bytes, ..) = options
     let slots: u64 = int.widen(count)
-    let mut buffer = Some(DatagramBatch(data: list.with_capacity(slots * int.widen(slot_bytes)),
-        packets: list.with_capacity(slots)))
+    let mut buffer = Some(DatagramBatch(
+        data: list.with_capacity(slots * int.widen(slot_bytes)),
+        packets: list.with_capacity(slots),
+    ))
     loop {
         let next = host.mono_ns(interrupt) + 1u64
         let write_until = At(write_interrupt, host.mono_ns(write_interrupt) + 1u64)
@@ -123,8 +139,12 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
                 let mut batch = take available
                 list.clear(mut batch.data)
                 list.clear(mut batch.packets)
-                match host.udp_recv(mut socket, mut batch.data, mut batch.packets,
-                    At(interrupt, next)) {
+                match host.udp_recv(
+                    mut socket,
+                    mut batch.data,
+                    mut batch.packets,
+                    At(interrupt, next),
+                ) {
                     Error(TimedOut) => {
                         buffer = Some(take batch)
                     },
@@ -169,28 +189,66 @@ type DatagramPort {
     forwarder: Task[()]
 }
 
-fn start_datagrams(tasks: Tasks, take bound_socket: DatagramSocket, options: UdpOptions,
-    source: DatagramSource, inbox: Sender[RelayEvent]) -> Result[DatagramPort, turn.TurnError] {
-    let DatagramSocket(socket: take socket, interrupt, hand: take hand, write_interrupt,
-        write_hand: take write_hand) = take bound_socket
+fn start_datagrams(
+    tasks: Tasks,
+    take bound_socket: DatagramSocket,
+    options: UdpOptions,
+    source: DatagramSource,
+    inbox: Sender[RelayEvent],
+) -> Result[DatagramPort, turn.TurnError] {
+    let DatagramSocket(
+        socket: take socket,
+        interrupt,
+        hand: take hand,
+        write_interrupt,
+        write_hand: take write_hand,
+    ) = take bound_socket
     // A batch return can be queued when the allocation is retired.
     let (commands, input): (Sender[DatagramCommand], Receiver[DatagramCommand]) = channel.new(2)
-    let (writes, writing): (Sender[DatagramSend], Receiver[DatagramSend]) = channel.new(
-        DATAGRAM_SEND_QUEUE)
+    let (
+        writes,
+        writing,
+    ): (Sender[DatagramSend], Receiver[DatagramSend]) = channel.new(DATAGRAM_SEND_QUEUE)
     let (batches, waiting): (Sender[DatagramBatch], Receiver[DatagramBatch]) = channel.new(1)
     let (ready, notice): (Sender[bool], Receiver[bool]) = channel.new(1)
     // One batch per socket can be outstanding. A separate sender can wait for
     // inbox space while the socket owner handles writes and retirement.
     let direction = DatagramForward(source, ready: take notice, inbox: channel.sender(inbox))
-    let forwarder = task.try_spawn(tasks, bytes DATAGRAM_FORWARD_BYTES, take direction,
-        forward_datagrams) ?=> |(cap, _)| Capacity(cap)
-    let job = DatagramWork(socket: take socket, interrupt, commands: take input,
-        writes: take writing, write_interrupt, batches: take batches, ready: take ready, options)
-    let reader = task.try_spawn(tasks, bytes datagram_reader_bytes(options), take job,
-        read_datagrams) ?=> |(cap, _)| Capacity(cap)
-    Ok(DatagramPort(commands: take commands, writes: take writes, batches: take waiting, interrupt,
-        hand: take hand, write_interrupt, write_hand: take write_hand, reader: take reader,
-        forwarder: take forwarder))
+    let forwarder = task.try_spawn(
+        tasks,
+        bytes DATAGRAM_FORWARD_BYTES,
+        take direction,
+        forward_datagrams,
+    )
+        ?=> |(cap, _)| Capacity(cap)
+    let job = DatagramWork(
+        socket: take socket,
+        interrupt,
+        commands: take input,
+        writes: take writing,
+        write_interrupt,
+        batches: take batches,
+        ready: take ready,
+        options,
+    )
+    let reader = task.try_spawn(
+        tasks,
+        bytes datagram_reader_bytes(options),
+        take job,
+        read_datagrams,
+    )
+        ?=> |(cap, _)| Capacity(cap)
+    Ok(DatagramPort(
+        commands: take commands,
+        writes: take writes,
+        batches: take waiting,
+        interrupt,
+        hand: take hand,
+        write_interrupt,
+        write_hand: take write_hand,
+        reader: take reader,
+        forwarder: take forwarder,
+    ))
 }
 
 fn wake_datagrams(mut port: DatagramPort) {
@@ -216,12 +274,24 @@ fn stop_datagrams(take owned: DatagramPort) -> Result[DatagramSocket, turn.TurnE
     channel.try_send(port.commands, Stop) ?=> |_| Config
     wake_datagrams(mut port)
     clock.advance_to(mut port.write_hand, host.mono_ns(port.write_interrupt) + 1u64)
-    let DatagramPort(interrupt, hand: take hand, write_interrupt, write_hand: take write_hand,
-        reader: take reader, forwarder: take forwarder, ..) = take port
+    let DatagramPort(
+        interrupt,
+        hand: take hand,
+        write_interrupt,
+        write_hand: take write_hand,
+        reader: take reader,
+        forwarder: take forwarder,
+        ..,
+    ) = take port
     let socket = task.join(take reader) ?=> |_| Config
     let _ = std.task.cancel_join(take forwarder)
-    Ok(DatagramSocket(socket: take socket, interrupt, hand: take hand, write_interrupt,
-        write_hand: take write_hand))
+    Ok(DatagramSocket(
+        socket: take socket,
+        interrupt,
+        hand: take hand,
+        write_interrupt,
+        write_hand: take write_hand,
+    ))
 }
 
 type AcceptWork: send {
@@ -234,8 +304,9 @@ fn accept_streams(take job: AcceptWork) waits {
     let mut listener = take owned
     loop {
         match host.accept(mut listener, Never) {
-            Ok((take stream, peer)) => if let Error(_) = channel.send(inbox,
-                Accepted(take stream, peer)) {
+            Ok(
+                (take stream, peer),
+            ) => if let Error(_) = channel.send(inbox, Accepted(take stream, peer)) {
                 return
             },
             Error(_) => {
@@ -281,8 +352,13 @@ type StreamOutput: send {
 }
 
 fn write_stream(take job: StreamOutput) waits {
-    let StreamOutput(conn, clock, writer: take half, frames: take frames, inbox: take inbox) =
-        take job
+    let StreamOutput(
+        conn,
+        clock,
+        writer: take half,
+        frames: take frames,
+        inbox: take inbox,
+    ) = take job
     let mut writer = take half
     while let Ok(take data) = channel.receive(frames) {
         let until = At(clock, host.mono_ns(clock) + STREAM_WRITE_NS)

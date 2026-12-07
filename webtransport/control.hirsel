@@ -1,5 +1,11 @@
-fn typed(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, kind: u64, mut out: List[
-    Event]) {
+fn typed(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    id: quic.StreamId,
+    kind: u64,
+    mut out: List[Event],
+) {
     match h3.control.accept(mut w.conns[i].peer_streams, w.conns[i].client, id, kind) {
         Ok(true) => critical_readable(mut w, mut e, i, id, kind, mut out),
         Ok(false) => {
@@ -9,31 +15,58 @@ fn typed(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, kind:
     }
 }
 
-fn receive_qpack(mut conn: Conn, mut e: quic.Endpoint, id: quic.StreamId, encoder: bool) -> Result[
-    (), u64] {
+fn receive_qpack(
+    mut conn: Conn,
+    mut e: quic.Endpoint,
+    id: quic.StreamId,
+    encoder: bool,
+) -> Result[(), u64] {
     if encoder {
-        while h3.control.read_qpack_encoder(mut conn.decode, mut e, conn.handle, id,
-            mut conn.encoder_buf)? {}
+        while h3.control.read_qpack_encoder(
+            mut conn.decode,
+            mut e,
+            conn.handle,
+            id,
+            mut conn.encoder_buf,
+        )? {}
     } else {
-        while h3.control.read_qpack_decoder(mut conn.encode, mut e, conn.handle, id,
-            mut conn.decoder_buf)? {}
+        while h3.control.read_qpack_decoder(
+            mut conn.encode,
+            mut e,
+            conn.handle,
+            id,
+            mut conn.decoder_buf,
+        )? {}
     }
     Ok(())
 }
 
-fn critical_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, kind: u64,
-    mut out: List[Event]) {
+fn critical_readable(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    id: quic.StreamId,
+    kind: u64,
+    mut out: List[Event],
+) {
     let c = w.conns[i].handle
     if kind != h3.wire.STREAM_CONTROL {
-        if let Error(code) = receive_qpack(mut w.conns[i], mut e, id, kind ==
-            h3.wire.STREAM_QPACK_ENCODER) {
+        if let Error(
+            code,
+        ) = receive_qpack(mut w.conns[i], mut e, id, kind == h3.wire.STREAM_QPACK_ENCODER) {
             fail_conn(mut w, mut e, i, code, mut out)
         }
         return
     }
     let mut events: List[h3.control.Event] = list.new()
-    let r = h3.control.receive(mut w.conns[i].control, mut e, c, id, Some(wt_wire.SIGNAL_WT_BIDI),
-        mut events)
+    let r = h3.control.receive(
+        mut w.conns[i].control,
+        mut e,
+        c,
+        id,
+        Some(wt_wire.SIGNAL_WT_BIDI),
+        mut events,
+    )
     if let Error(code) = r {
         fail_conn(mut w, mut e, i, code, mut out)
         return
@@ -91,8 +124,13 @@ fn setting_or_zero(s: h3.wire.Settings, id: u64) -> u64 {
 
 /// The peer's SETTINGS (RFC 9114 §7.2.4.2, RFC 9220 §3, RFC 9297 §2.1.1, draft-17 §3.1);
 /// returns an H3 error code, or 0.
-fn peer_settings(mut w: Endpoint, mut e: quic.Endpoint, i: u64, s: h3.wire.Settings, mut out: List[
-    Event]) -> u64 {
+fn peer_settings(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    s: h3.wire.Settings,
+    mut out: List[Event],
+) -> u64 {
     let datagram = setting_or_zero(s, h3.wire.SETTINGS_H3_DATAGRAM)
     let connect_protocol = setting_or_zero(s, h3.wire.SETTINGS_ENABLE_CONNECT_PROTOCOL)
     let enabled = setting_or_zero(s, wt_wire.SETTINGS_WT_ENABLED)

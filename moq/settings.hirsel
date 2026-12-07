@@ -42,9 +42,17 @@ pub type SettingsError = Data(std.data.Report) | Range(String)
 pub type OpenError = Unbound | Setting(String) | Grant(Capacity)
 
 pub fn default_limits() -> Limits {
-    Limits(requests: 32, tracks: 16, control_bytes: 65536, object_bytes: 262144, filter_ranges: 8,
-        max_early_streams: 16, max_timeout_ms: 5000, max_buffered: 8388608,
-        duplicate: DEFAULT_DUPLICATES)
+    Limits(
+        requests: 32,
+        tracks: 16,
+        control_bytes: 65536,
+        object_bytes: 262144,
+        filter_ranges: 8,
+        max_early_streams: 16,
+        max_timeout_ms: 5000,
+        max_buffered: 8388608,
+        duplicate: DEFAULT_DUPLICATES,
+    )
 }
 
 /// Refuse a profile the session cannot honour, naming the setting.
@@ -126,11 +134,17 @@ pub fn session_bytes(limits: Limits) -> u64 noalloc {
     let tracks: u64 = int.widen(limits.tracks)
     let control = table_bytes(1, int.widen(limits.control_bytes))
     let buffered = int.saturating_mul(2, limits.max_buffered)
-    let request_state = int.saturating_add(table_bytes(bytes[ReqStream], requests),
-        int.saturating_mul(requests, control))
+    let request_state = int.saturating_add(
+        table_bytes(bytes[ReqStream], requests),
+        int.saturating_mul(requests, control),
+    )
     let parked = table_bytes(bytes[EarlyStream], int.widen(limits.max_early_streams))
-    let track_state = int.saturating_add(table_bytes(bytes[TrackGuard], tracks),
-        table_bytes(bytes[PubTrack], tracks))
-    int.saturating_add(int.saturating_add(buffered, control),
-        int.saturating_add(request_state, int.saturating_add(parked, track_state)))
+    let track_state = int.saturating_add(
+        table_bytes(bytes[TrackGuard], tracks),
+        table_bytes(bytes[PubTrack], tracks),
+    )
+    int.saturating_add(
+        int.saturating_add(buffered, control),
+        int.saturating_add(request_state, int.saturating_add(parked, track_state)),
+    )
 }

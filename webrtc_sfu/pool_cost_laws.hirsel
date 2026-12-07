@@ -29,12 +29,16 @@ fn shape_offer(sends: u64) -> Bytes {
     let mut b = minimal_head(bundle)
     for k in 0u64 .. sends {
         list.append(mut b, minimal_video(b"96 97", digit_mid(0x73, k), true))
-        list.append(mut b,
-            b"a=sendonly\na=rtpmap:96 VP8/90000\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtcp-fb:96 nack\n")
+        list.append(
+            mut b,
+            b"a=sendonly\na=rtpmap:96 VP8/90000\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtcp-fb:96 nack\n",
+        )
     }
     list.append(mut b, minimal_video(b"96 97", b"r", true))
-    list.append(mut b,
-        b"a=recvonly\na=rtpmap:96 VP8/90000\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtcp-fb:96 nack\n")
+    list.append(
+        mut b,
+        b"a=recvonly\na=rtpmap:96 VP8/90000\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtcp-fb:96 nack\n",
+    )
     take b
 }
 
@@ -42,11 +46,15 @@ fn shape_offer(sends: u64) -> Bytes {
 fn fec_video(mut b: Bytes, mid: Bytes, dir: Bytes) {
     list.append(mut b, b"m=video 9 UDP/TLS/RTP/SAVPF 96 97 49\na=mid:")
     list.append(mut b, mid)
-    list.append(mut b,
-        b"\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\na=rtcp-mux\na=rtcp-rsize\na=")
+    list.append(
+        mut b,
+        b"\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\na=rtcp-mux\na=rtcp-rsize\na=",
+    )
     list.append(mut b, dir)
-    list.append(mut b,
-        b"\na=rtpmap:96 VP8/90000\na=rtcp-fb:96 nack\na=rtcp-fb:96 transport-cc\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtpmap:49 flexfec-03/90000\na=rtcp-fb:49 transport-cc\na=fmtp:49 repair-window=10000000\n")
+    list.append(
+        mut b,
+        b"\na=rtpmap:96 VP8/90000\na=rtcp-fb:96 nack\na=rtcp-fb:96 transport-cc\na=rtpmap:97 rtx/90000\na=fmtp:97 apt=96\na=rtpmap:49 flexfec-03/90000\na=rtcp-fb:49 transport-cc\na=fmtp:49 repair-window=10000000\n",
+    )
 }
 
 // Opus with RED (RTP-13) and VP8 with FlexFEC, each sent and received.
@@ -72,48 +80,157 @@ fn pairs_of(from: u8, to: u8, more: Option[(u8, u8)]) -> List[(u8, u8)] {
 // participants allowed 64 down-tracks each; and RED and FlexFEC on.
 fn shapes() -> List[Filled] {
     let mut all: List[Filled] = list.new()
-    list.push(mut all, Filled(limits: router.RoomLimits(participants: 1, ids: 1, publications: 1,
-        down_tracks: 1, audio_forward: 0, pause_delay_ms: 5000, pause: false),
-        session: peer.PeerLimits(sections: 2, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
-        offer: shape_offer(1), pairs: pairs_of(0, 1, None), downs: 1))
+    list.push(
+        mut all,
+        Filled(
+            limits: router.RoomLimits(
+                participants: 1,
+                ids: 1,
+                publications: 1,
+                down_tracks: 1,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+            session: peer.PeerLimits(
+                sections: 2,
+                down_tracks: 1,
+                rtx_bytes: 1500,
+                pacer_packets: 8,
+                start_bps: 300000,
+                dtls_transport: peer.DTLS_DEFAULT,
+                repair_profile: peer.DEFAULT_REPAIR,
+                rtp_profile: peer.DEFAULT_RTP_PROFILE,
+                session_profile: peer.DEFAULT_SESSION,
+            ),
+            offer: shape_offer(1),
+            pairs: pairs_of(0, 1, None),
+            downs: 1,
+        ),
+    )
     // The smallest room again at a non-default session profile, so the price and the
     // open follow the profile's rewrite widths.
     let mut wide = peer.DEFAULT_SESSION
     wide.rewrite_ranges = 256
     wide.rewrite_frames = 16
     wide.nack_pairs = 64
-    list.push(mut all, Filled(limits: router.RoomLimits(participants: 1, ids: 1, publications: 1,
-        down_tracks: 1, audio_forward: 0, pause_delay_ms: 5000, pause: false),
-        session: peer.PeerLimits(sections: 2, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: wide), offer: shape_offer(1),
-        pairs: pairs_of(0, 1, None), downs: 1))
+    list.push(
+        mut all,
+        Filled(
+            limits: router.RoomLimits(
+                participants: 1,
+                ids: 1,
+                publications: 1,
+                down_tracks: 1,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+            session: peer.PeerLimits(
+                sections: 2,
+                down_tracks: 1,
+                rtx_bytes: 1500,
+                pacer_packets: 8,
+                start_bps: 300000,
+                dtls_transport: peer.DTLS_DEFAULT,
+                repair_profile: peer.DEFAULT_REPAIR,
+                rtp_profile: peer.DEFAULT_RTP_PROFILE,
+                session_profile: wide,
+            ),
+            offer: shape_offer(1),
+            pairs: pairs_of(0, 1, None),
+            downs: 1,
+        ),
+    )
     let mut eight: List[(u8, u8)] = list.new()
     for k in 0u8 .. 8u8 {
         list.push(mut eight, (k, 8u8))
     }
-    list.push(mut all, Filled(limits: router.RoomLimits(participants: 256, ids: 256,
-        publications: 8, down_tracks: 1, audio_forward: 0, pause_delay_ms: 5000, pause: false),
-        session: peer.PeerLimits(sections: 9, down_tracks: 1, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
-        offer: shape_offer(8), pairs: clone(eight), downs: 1))
+    list.push(
+        mut all,
+        Filled(
+            limits: router.RoomLimits(
+                participants: 256,
+                ids: 256,
+                publications: 8,
+                down_tracks: 1,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+            session: peer.PeerLimits(
+                sections: 9,
+                down_tracks: 1,
+                rtx_bytes: 1500,
+                pacer_packets: 8,
+                start_bps: 300000,
+                dtls_transport: peer.DTLS_DEFAULT,
+                repair_profile: peer.DEFAULT_REPAIR,
+                rtp_profile: peer.DEFAULT_RTP_PROFILE,
+                session_profile: peer.DEFAULT_SESSION,
+            ),
+            offer: shape_offer(8),
+            pairs: clone(eight),
+            downs: 1,
+        ),
+    )
     // Two participants publish 16 in all, so each takes every one: 16 of its 64.
-    list.push(mut all, Filled(limits: router.RoomLimits(participants: 2, ids: 2, publications: 8,
-        down_tracks: 64, audio_forward: 0, pause_delay_ms: 5000, pause: false),
-        session: peer.PeerLimits(sections: 9, down_tracks: 64, rtx_bytes: 1048576,
-        pacer_packets: 64, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION), offer: shape_offer(8), pairs: take eight,
-        downs: 16))
-    list.push(mut all, Filled(limits: router.RoomLimits(participants: 4, ids: 4, publications: 2,
-        down_tracks: 2, audio_forward: 0, pause_delay_ms: 5000, pause: false),
-        session: peer.PeerLimits(sections: 4, down_tracks: 2, rtx_bytes: 1048576, pacer_packets: 64,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION),
-        offer: red_fec_offer(), pairs: pairs_of(0, 2, Some((1u8, 3u8))), downs: 2))
+    list.push(
+        mut all,
+        Filled(
+            limits: router.RoomLimits(
+                participants: 2,
+                ids: 2,
+                publications: 8,
+                down_tracks: 64,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+            session: peer.PeerLimits(
+                sections: 9,
+                down_tracks: 64,
+                rtx_bytes: 1048576,
+                pacer_packets: 64,
+                start_bps: 300000,
+                dtls_transport: peer.DTLS_DEFAULT,
+                repair_profile: peer.DEFAULT_REPAIR,
+                rtp_profile: peer.DEFAULT_RTP_PROFILE,
+                session_profile: peer.DEFAULT_SESSION,
+            ),
+            offer: shape_offer(8),
+            pairs: take eight,
+            downs: 16,
+        ),
+    )
+    list.push(
+        mut all,
+        Filled(
+            limits: router.RoomLimits(
+                participants: 4,
+                ids: 4,
+                publications: 2,
+                down_tracks: 2,
+                audio_forward: 0,
+                pause_delay_ms: 5000,
+                pause: false,
+            ),
+            session: peer.PeerLimits(
+                sections: 4,
+                down_tracks: 2,
+                rtx_bytes: 1048576,
+                pacer_packets: 64,
+                start_bps: 300000,
+                dtls_transport: peer.DTLS_DEFAULT,
+                repair_profile: peer.DEFAULT_REPAIR,
+                rtp_profile: peer.DEFAULT_RTP_PROFILE,
+                session_profile: peer.DEFAULT_SESSION,
+            ),
+            offer: red_fec_offer(),
+            pairs: pairs_of(0, 2, Some((1u8, 3u8))),
+            downs: 2,
+        ),
+    )
     all
 }
 
@@ -125,8 +242,19 @@ fn sessions_of(room: peer.RoomId, s: Filled, seed: u64) -> List[peer.PeerSession
     let mut all: List[peer.PeerSession] = list.new()
     for i in 1u64 .. n + 1 {
         let who = peer.Participant(gen: gen_of(i), room: room)
-        let Rig(p: take p, c: _, cs: _, out: _) = established_limits(seed + 4 * i, s.offer, who,
-            addr_of(int.narrow(i)), s.session, b"server")
+        let Rig(
+            p: take p,
+            c: _,
+            cs: _,
+            out: _,
+        ) = established_limits(
+            seed + 4 * i,
+            s.offer,
+            who,
+            addr_of(int.narrow(i)),
+            s.session,
+            b"server",
+        )
         list.push(mut all, take p)
     }
     all
@@ -156,9 +284,17 @@ fn room_left(most: u64) -> u64 {
 fn pool_unsubscribe_frees_down_tracks() -> Result[(), router.RouterError] {
     let room = room_id()
     let mut r = router.router(provide.random(30390), test_lease_clock())
-    let limits = peer.PeerLimits(sections: 3, down_tracks: 8, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
+    let limits = peer.PeerLimits(
+        sections: 3,
+        down_tracks: 8,
+        rtx_bytes: 1500,
+        pacer_packets: 8,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     router.reserve_pool(mut r, router.pool_bounds(1, 1, 2, limits))
     router.open_room(mut r, room, room_limits())?
     let mut offer = minimal_head(b" a b c")
@@ -172,31 +308,37 @@ fn pool_unsubscribe_frees_down_tracks() -> Result[(), router.RouterError] {
     let sub = gen_of(2)
     for i in 1u64 .. 3 {
         let who = peer.Participant(gen: gen_of(i), room: room)
-        let Rig(p: take p, c: _, cs: _, out: _) = established_limits(30390 + 4 * i, offer, who,
-            addr_of(int.narrow(i)), limits, b"server")
+        let Rig(
+            p: take p,
+            c: _,
+            cs: _,
+            out: _,
+        ) = established_limits(30390 + 4 * i, offer, who, addr_of(int.narrow(i)), limits, b"server")
         router.join(mut r, take p)?
     }
     let a = router.publish(mut r, room, sender, 0)?
     let b = router.publish(mut r, room, sender, 1)?
     let mut out = result.unwrap(peer.outbox(65536, 64))
     let most = 4194304u64
-    let Ok(answer) = (bound bytes most {
-        let before = room_left(most)
-        for _ in 0u64 .. 4 {
-            result.unwrap(router.subscribe(mut r, room, sub, a, 2, Off, 0, mut out))
-            result.unwrap(router.subscribe(mut r, room, sub, b, 2, Off, 0, mut out))
-            let kept = option.unwrap(router.track_ssrcs(r, room, sub, b))
-            result.unwrap(router.unsubscribe(mut r, room, sub, a))
-            if router.track_ssrcs(r, room, sub, b) != Some(kept) {
-                fail("ending a track changed the live track's identity")
+    let Ok(answer) = (
+        bound bytes most {
+            let before = room_left(most)
+            for _ in 0u64 .. 4 {
+                result.unwrap(router.subscribe(mut r, room, sub, a, 2, Off, 0, mut out))
+                result.unwrap(router.subscribe(mut r, room, sub, b, 2, Off, 0, mut out))
+                let kept = option.unwrap(router.track_ssrcs(r, room, sub, b))
+                result.unwrap(router.unsubscribe(mut r, room, sub, a))
+                if router.track_ssrcs(r, room, sub, b) != Some(kept) {
+                    fail("ending a track changed the live track's identity")
+                }
+                result.unwrap(router.unsubscribe(mut r, room, sub, b))
+                if room_left(most) != before {
+                    fail("unsubscribe kept a down-track's allocations")
+                }
             }
-            result.unwrap(router.unsubscribe(mut r, room, sub, b))
-            if room_left(most) != before {
-                fail("unsubscribe kept a down-track's allocations")
-            }
+            router.live_tracks(r, room, sub)
         }
-        router.live_tracks(r, room, sub)
-    }) else {
+    ) else {
         fail("down-track churn exceeded the bound")
     }
     if answer != Some(0u64) {
@@ -262,16 +404,24 @@ fn open_charge(s: Filled, seed: u64) -> u64 {
     let mut n = sdp.negotiated(local)
     result.unwrap(sdp.answer(sdp.default_policy(), None, offer, local, mut reply, mut n))
     let who = peer.Participant(gen: gen_of(1), room: room_id())
-    let ice = option.unwrap(charge.seq(1u64, list.len(local.ice_ufrag))) + option.unwrap(
-        charge.seq(1u64, list.len(local.ice_pwd)))
+    let ice = option.unwrap(charge.seq(1u64, list.len(local.ice_ufrag)))
+        + option.unwrap(charge.seq(1u64, list.len(local.ice_pwd)))
     let most = 16777216u64
     let empty = bound bytes most {
         room_left(most)
     }
     let policy = shared.new(sdp.default_policy())
     let held = bound bytes most {
-        let p = peer.open(take local, take server_id, provide.random(seed + 2), server_addr(),
-            s.session, take policy, n, who)
+        let p = peer.open(
+            take local,
+            take server_id,
+            provide.random(seed + 2),
+            server_addr(),
+            s.session,
+            take policy,
+            n,
+            who,
+        )
         let h = room_left(most)
         let _ = p
         h
@@ -286,9 +436,14 @@ fn open_charge(s: Filled, seed: u64) -> u64 {
 // Open `room` to `s` and fill it: every participant joins, publishes on every pair's
 // section, and takes `s.downs` down-tracks, starting at the next participant's
 // publications, each on its pair's receiving section.
-fn fill_room(mut r: router.Router, room: peer.RoomId, s: Filled, take sessions: List[
-    peer.PeerSession], mut pubs: List[router.PublicationId], mut out: peer.Outbox) -> Result[(),
-    router.RouterError] {
+fn fill_room(
+    mut r: router.Router,
+    room: peer.RoomId,
+    s: Filled,
+    take sessions: List[peer.PeerSession],
+    mut pubs: List[router.PublicationId],
+    mut out: peer.Outbox,
+) -> Result[(), router.RouterError] {
     router.open_room(mut r, room, s.limits)?
     let n: u64 = int.widen(s.limits.participants)
     for take p in sessions {
@@ -315,12 +470,29 @@ fn fill_room(mut r: router.Router, room: peer.RoomId, s: Filled, take sessions: 
 
 // The room is full: one more join, publication and down-track are each refused at the
 // room's own bound (`Limit`), or the down-track exists when every publication is taken.
-fn refuses_more(mut r: router.Router, room: peer.RoomId, s: Filled, seed: u64, pubs: List[
-    router.PublicationId], mut out: peer.Outbox) {
+fn refuses_more(
+    mut r: router.Router,
+    room: peer.RoomId,
+    s: Filled,
+    seed: u64,
+    pubs: List[router.PublicationId],
+    mut out: peer.Outbox,
+) {
     let n: u64 = int.widen(s.limits.participants)
     let who = peer.Participant(gen: gen_of(n + 1), room: room)
-    let Rig(p: take p, c: _, cs: _, out: _) = established_limits(seed + 4 * (n + 1), s.offer, who,
-        addr_of(int.narrow(n + 1)), s.session, b"server")
+    let Rig(
+        p: take p,
+        c: _,
+        cs: _,
+        out: _,
+    ) = established_limits(
+        seed + 4 * (n + 1),
+        s.offer,
+        who,
+        addr_of(int.narrow(n + 1)),
+        s.session,
+        b"server",
+    )
     let Error(Limit(_)) = router.join(mut r, take p) else {
         fail("a full room took one more participant")
     }
@@ -331,8 +503,16 @@ fn refuses_more(mut r: router.Router, room: peer.RoomId, s: Filled, seed: u64, p
     let k = list.len(s.pairs)
     let j = ((1 % n) * k + s.downs) % list.len(pubs)
     let (_, to) = s.pairs[j % k]
-    let next = router.subscribe(mut r, room, gen_of(1), pubs[j], to,
-        Layer(encoding: 0, spatial: 0, temporal: 0), 0, mut out)
+    let next = router.subscribe(
+        mut r,
+        room,
+        gen_of(1),
+        pubs[j],
+        to,
+        Layer(encoding: 0, spatial: 0, temporal: 0),
+        0,
+        mut out,
+    )
     if list.len(pubs) > s.downs {
         let Error(Limit(_)) = next else {
             fail("a full participant took one more down-track")
@@ -367,8 +547,8 @@ fn pool_room_cost_is_exact() -> Result[(), router.RouterError] {
         if opened > heap {
             return Error(Capacity(Capacity(requested: opened, available: heap)))
         }
-        let budget = cost.replicated + n * (router.member_bytes(s.limits, s.session) + heap -
-            opened)
+        let budget = cost.replicated
+            + n * (router.member_bytes(s.limits, s.session) + heap - opened)
         let sessions = sessions_of(room_id(), s, seed)
         let mut r = router.router(provide.random(seed), test_lease_clock())
         let rows = router.pool_bounds(1, 1, n, s.session)
@@ -404,8 +584,14 @@ fn funded_pool_admits_declared_topology() -> Result[(), router.RouterError] {
     let mut wide = topology_room(257, 1, 1)?
     let id = room_id()
     let mut out = result.unwrap(peer.outbox(65536, 64))
-    let Error(Limit(257)) = router.apply(mut wide, 0,
-        Admit(who: peer.Participant(gen: gen_of(258), room: id), home: 0), mut out) else {
+    let Error(
+        Limit(257),
+    ) = router.apply(
+        mut wide,
+        0,
+        Admit(who: peer.Participant(gen: gen_of(258), room: id), home: 0),
+        mut out,
+    ) else {
         fail("the room did not enforce the declared participant count")
     }
     let mut tracks = topology_room(9, 9, 65)?
@@ -414,22 +600,48 @@ fn funded_pool_admits_declared_topology() -> Result[(), router.RouterError] {
         let publisher = gen_of(1 + k / 9)
         let publication: router.PublicationId = PublicationId(k + 1)
         let shape = router.Shape(codec: Vp8, pli: true, fir: false, encodings: 1)
-        let _ = router.apply(mut tracks, 0, Publish(room: id, who: publisher,
-            section: int.narrow(k % 9), id: publication, shape: Some(shape)), mut out)?
+        let _ = router.apply(
+            mut tracks,
+            0,
+            Publish(
+                room: id,
+                who: publisher,
+                section: int.narrow(k % 9),
+                id: publication,
+                shape: Some(shape),
+            ),
+            mut out,
+        )?
         router.subscribe(mut tracks, id, sub, publication, 0, Off, 0, mut out)?
     }
     Ok(())
 }
 
-fn topology_room(participants: u16, sections: u8, tracks: u16) -> Result[router.Router,
-    router.RouterError] {
-    let limits = router.RoomLimits(participants: participants, ids: participants,
-        publications: int.widen(sections), down_tracks: int.widen(tracks), audio_forward: 0,
-        pause_delay_ms: 5000, pause: false)
-    let session = peer.PeerLimits(sections: sections, down_tracks: tracks, rtx_bytes: 1500,
-        pacer_packets: 8, start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT,
-        repair_profile: peer.DEFAULT_REPAIR, rtp_profile: peer.DEFAULT_RTP_PROFILE,
-        session_profile: peer.DEFAULT_SESSION)
+fn topology_room(
+    participants: u16,
+    sections: u8,
+    tracks: u16,
+) -> Result[router.Router, router.RouterError] {
+    let limits = router.RoomLimits(
+        participants: participants,
+        ids: participants,
+        publications: int.widen(sections),
+        down_tracks: int.widen(tracks),
+        audio_forward: 0,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
+    let session = peer.PeerLimits(
+        sections: sections,
+        down_tracks: tracks,
+        rtx_bytes: 1500,
+        pacer_packets: 8,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let count: u64 = int.widen(participants)
     let rows = router.pool_bounds(2, 1, (count + 1) / 2, session)
     let mut r = router.on_unit(provide.random(35000), test_lease_clock(), router.UNITS_MAX)
@@ -444,17 +656,28 @@ fn topology_room(participants: u16, sections: u8, tracks: u16) -> Result[router.
     let mut out = result.unwrap(peer.outbox(65536, 64))
     router.open_room(mut r, id, limits)?
     for k in 1u64 .. count + 1 {
-        let _ = router.apply(mut r, 0,
+        let _ = router.apply(
+            mut r,
+            0,
             Admit(who: peer.Participant(gen: gen_of(k), room: id), home: int.narrow(k % 2)),
-            mut out)?
+            mut out,
+        )?
     }
     Ok(take r)
 }
 
 fn refused_session(text: Bytes, name: String) {
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 32,
+        collection: 16,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
     match peer.read_session(text, decode) {
         Error(Range(key)) if key == name => {},
         _ => fail("a peer session bound was accepted or refused under another name"),
@@ -473,12 +696,18 @@ fn peer_session_profile() -> Result[(), ()] {
     refused_session(b"peer.SessionSettings(report_ns: Some(0))", "place.sfu.report_ns")
     refused_session(b"peer.SessionSettings(queue_limit_ns: Some(0))", "place.sfu.queue_limit_ns")
     refused_session(b"peer.SessionSettings(probe_retry_ns: Some(0))", "place.sfu.probe_retry_ns")
-    refused_session(b"peer.SessionSettings(probe_initial_ns: Some(0))",
-        "place.sfu.probe_initial_ns")
-    refused_session(b"peer.SessionSettings(probe_initial_retry_ns: Some(0))",
-        "place.sfu.probe_initial_retry_ns")
-    refused_session(b"peer.SessionSettings(probe_retry_ns: Some(999999999))",
-        "place.sfu.probe_initial_retry_ns")
+    refused_session(
+        b"peer.SessionSettings(probe_initial_ns: Some(0))",
+        "place.sfu.probe_initial_ns",
+    )
+    refused_session(
+        b"peer.SessionSettings(probe_initial_retry_ns: Some(0))",
+        "place.sfu.probe_initial_retry_ns",
+    )
+    refused_session(
+        b"peer.SessionSettings(probe_retry_ns: Some(999999999))",
+        "place.sfu.probe_initial_retry_ns",
+    )
     refused_session(b"peer.SessionSettings(sdp_limit: Some(0))", "place.sfu.sdp_limit")
     refused_session(b"peer.SessionSettings(sdp_limit: Some(32001))", "place.sfu.sdp_limit")
     refused_session(b"peer.SessionSettings(rid_limit: Some(0))", "place.sfu.rid_limit")
@@ -487,25 +716,48 @@ fn peer_session_profile() -> Result[(), ()] {
     refused_session(b"peer.SessionSettings(min_bps: Some(20000001))", "place.sfu.min_bps")
     refused_session(b"peer.SessionSettings(max_bps: Some(29999))", "place.sfu.min_bps")
     refused_session(b"peer.SessionSettings(max_bps: Some(352547473664))", "place.sfu.max_bps")
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let most = result.unwrap(peer.read_session(
-        b"peer.SessionSettings(nack_pairs: Some(288), rewrite_ranges: Some(65))", decode))
-    if most.nack_pairs != 288 || most.rewrite_ranges != 65 || most.rewrite_frames != 64 ||
-        most.report_ns != 1000000000 {
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 32,
+        collection: 16,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let most = result
+        .unwrap(peer.read_session(
+        b"peer.SessionSettings(nack_pairs: Some(288), rewrite_ranges: Some(65))",
+        decode,
+    ))
+    if most.nack_pairs != 288
+        || most.rewrite_ranges != 65
+        || most.rewrite_frames != 64
+        || most.report_ns != 1000000000 {
         fail("the session profile did not bind its settings over the documented defaults")
     }
-    let mut limits = peer.PeerLimits(sections: 2, down_tracks: 3, rtx_bytes: 1500, pacer_packets: 8,
-        start_bps: 300000, dtls_transport: peer.DTLS_DEFAULT, repair_profile: peer.DEFAULT_REPAIR,
-        rtp_profile: peer.DEFAULT_RTP_PROFILE, session_profile: peer.DEFAULT_SESSION)
+    let mut limits = peer.PeerLimits(
+        sections: 2,
+        down_tracks: 3,
+        rtx_bytes: 1500,
+        pacer_packets: 8,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
     let base = peer.session_heap(limits)
     limits.session_profile.rewrite_ranges = 65
     let ranged = peer.session_heap(limits)
     limits.session_profile.rewrite_frames = 65
     let framed = peer.session_heap(limits)
-    if ranged <= base || framed <= ranged || (ranged - base) % 3 != 0 || (framed - ranged) % 3 !=
-        0 {
+    if ranged <= base
+        || framed <= ranged
+        || (ranged - base) % 3 != 0
+        || (framed - ranged) % 3 != 0 {
         fail("one more rewrite record did not cost each of the three down-tracks alike")
     }
     let before = peer.session_heap(limits)
@@ -523,8 +775,11 @@ fn peer_session_profile() -> Result[(), ()] {
         fail("a start estimate over the maximum was not refused under max_bps")
     }
     limits.start_bps = 300000
-    let rates = result.unwrap(peer.read_session(
-        b"peer.SessionSettings(min_bps: Some(100000), max_bps: Some(2000000))", decode))
+    let rates = result
+        .unwrap(peer.read_session(
+        b"peer.SessionSettings(min_bps: Some(100000), max_bps: Some(2000000))",
+        decode,
+    ))
     let at_20m = peer.session_heap(limits)
     limits.session_profile = rates
     let at_2m = peer.session_heap(limits)
@@ -541,9 +796,17 @@ fn peer_session_profile() -> Result[(), ()] {
 }
 
 fn refused_repair(text: Bytes, name: String) {
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 32,
+        collection: 16,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
     match peer.read_repair(text, decode) {
         Error(Range(key)) if key == name => {},
         _ => fail("a repair bound was accepted or refused under another name"),
@@ -557,26 +820,46 @@ fn peer_repair_profile() -> Result[(), ()] {
     refused_repair(b"peer.RepairSettings(repair_pps: Some(0))", "place.sfu.repair_pps")
     refused_repair(
         b"peer.RepairSettings(repair_history_ns: Some(2000000), repair_feedback_ns: Some(1000000))",
-        "place.sfu.repair_history_ns")
-    refused_repair(b"peer.RepairSettings(repair_history_ns: Some(32000000001))",
-        "place.sfu.repair_history_ns")
-    refused_repair(b"peer.RepairSettings(repair_feedback_ns: Some(0))",
-        "place.sfu.repair_feedback_ns")
-    refused_repair(b"peer.RepairSettings(repair_feedback_ns: Some(1000000001))",
-        "place.sfu.repair_feedback_ns")
-    let decode = std.data.Limits(input_bytes: 256, depth: 8, nodes: 32, collection: 16,
-        decoded_bytes: 512, comparison_bytes: 512, diagnostics: 1, validation_steps: 0,
-        validation_bytes: 0)
-    let least = result.unwrap(peer.read_repair(
+        "place.sfu.repair_history_ns",
+    )
+    refused_repair(
+        b"peer.RepairSettings(repair_history_ns: Some(32000000001))",
+        "place.sfu.repair_history_ns",
+    )
+    refused_repair(
+        b"peer.RepairSettings(repair_feedback_ns: Some(0))",
+        "place.sfu.repair_feedback_ns",
+    )
+    refused_repair(
+        b"peer.RepairSettings(repair_feedback_ns: Some(1000000001))",
+        "place.sfu.repair_feedback_ns",
+    )
+    let decode = std.data.Limits(
+        input_bytes: 256,
+        depth: 8,
+        nodes: 32,
+        collection: 16,
+        decoded_bytes: 512,
+        comparison_bytes: 512,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let least = result
+        .unwrap(peer.read_repair(
         b"peer.RepairSettings(repair_history_ns: Some(3906250), repair_feedback_ns: Some(1000000))",
-        decode))
-    let fast = result.unwrap(
-        peer.read_repair(b"peer.RepairSettings(repair_pps: Some(2048))", decode))
+        decode,
+    ))
+    let fast = result
+        .unwrap(peer.read_repair(b"peer.RepairSettings(repair_pps: Some(2048))", decode))
     if peer.repair_slots(least) != Ok(4) || peer.repair_slots(fast) != Ok(2048) {
         fail("the repair history was not sized from the profile's rate and time")
     }
-    let short = peer.RepairProfile(packets_per_second: 1024, history_ns: 2000000,
-        feedback_ns: 1000000)
+    let short = peer.RepairProfile(
+        packets_per_second: 1024,
+        history_ns: 2000000,
+        feedback_ns: 1000000,
+    )
     if peer.repair_slots(short) != Error(RepairHistoryNs) {
         fail("a three-packet history was not refused under repair_history_ns")
     }
@@ -601,8 +884,16 @@ fn opened_at(s: Filled, sdp_limit: u32, seed: u64) -> Result[(), peer.PeerError]
     let mut limits = s.session
     limits.session_profile.sdp_limit = sdp_limit
     let who = peer.Participant(gen: gen_of(1), room: room_id())
-    let _ = peer.open(take local, take server_id, provide.random(seed + 2), server_addr(), limits,
-        shared.new(sdp.default_policy()), n, who)?
+    let _ = peer.open(
+        take local,
+        take server_id,
+        provide.random(seed + 2),
+        server_addr(),
+        limits,
+        shared.new(sdp.default_policy()),
+        n,
+        who,
+    )?
     Ok(())
 }
 

@@ -179,9 +179,9 @@ pub fn reservation(c: Config, p: profile.Profile) -> Result[Reservation, OpenErr
         return Error(Size)
     }
     let slots: u64 = order.max(4, int.widen(c.arrival_slots))
-    let fixed = option.unwrap(charge.seq(bytes[Point], WINDOW + 1)) + option.unwrap(
-        charge.seq(bytes[Arrived], slots)) + option.unwrap(
-        charge.seq(bytes[Observation], OBSERVATION_SLOTS))
+    let fixed = option.unwrap(charge.seq(bytes[Point], WINDOW + 1))
+        + option.unwrap(charge.seq(bytes[Arrived], slots))
+        + option.unwrap(charge.seq(bytes[Observation], OBSERVATION_SLOTS))
     let Some(heap) = int.checked_add(fixed, probes) else {
         return Error(Size)
     }
@@ -204,17 +204,43 @@ pub fn bwe(r: Reservation, grant: u64) -> Result[Bwe, OpenError] {
     let mut window: List[Arrived] = list.new()
     list.try_reserve(mut points, WINDOW + 1) ?=> |e| Capacity(e)
     list.try_reserve(mut window, slots) ?=> |e| Capacity(e)
-    let loss = loss_bwe(int.narrow(c.min_bps), int.narrow(c.max_bps), int.narrow(
-        c.start_bps)) ?=> |e| Capacity(e)
+    let loss = loss_bwe(int.narrow(c.min_bps), int.narrow(c.max_bps), int.narrow(c.start_bps))
+        ?=> |e| Capacity(e)
     let min: f64 = float.from_int(c.min_bps)
     let max: f64 = float.from_int(c.max_bps)
     let start: f64 = float.from_int(c.start_bps)
-    Ok(Bwe(min: min, max: max, origin: None, current: None, previous: None, seen: 0,
-        accumulated: 0.0, smoothed: 0.0, zero: None, points: take points, gamma: 12.5, trend: 0.0,
-        over: None, stamped: None, usage: Normal, arrival_slots: slots, newest: None,
-        window: take window, state: Increase, a: start, changed: None, rtt: None, avg: None,
-        var: 0.4, loss: take loss, first: None, timing: r.timing, next_id: 0, probing: None,
-        members: take members))
+    Ok(Bwe(
+        min: min,
+        max: max,
+        origin: None,
+        current: None,
+        previous: None,
+        seen: 0,
+        accumulated: 0.0,
+        smoothed: 0.0,
+        zero: None,
+        points: take points,
+        gamma: 12.5,
+        trend: 0.0,
+        over: None,
+        stamped: None,
+        usage: Normal,
+        arrival_slots: slots,
+        newest: None,
+        window: take window,
+        state: Increase,
+        a: start,
+        changed: None,
+        rtt: None,
+        avg: None,
+        var: 0.4,
+        loss: take loss,
+        first: None,
+        timing: r.timing,
+        next_id: 0,
+        probing: None,
+        members: take members,
+    ))
 }
 
 // The delay estimate as whole bit/s.
@@ -233,8 +259,12 @@ pub fn target(b: Bwe) -> u64 {
     }
 }
 
-pub fn on_acked(mut b: Bwe, acked: View[List[twcc.Acked]], now_ns: u64, rtt_ns: Option[u64]) ->
-    Result[(), Capacity] {
+pub fn on_acked(
+    mut b: Bwe,
+    acked: View[List[twcc.Acked]],
+    now_ns: u64,
+    rtt_ns: Option[u64],
+) -> Result[(), Capacity] {
     if list.len(acked) == 0 {
         return Ok(())
     }
@@ -302,8 +332,13 @@ fn group(mut b: Bwe, sent_ns: u64, at: i64) {
     }
     let send: i64 = int.narrow(((sent_ns - origin) / 1000 + 500) / 1000)
     let Some(g) = b.current else {
-        b.current = Some(
-            Group(first_send: send, first_arrival: at, last_send: send, last_arrival: at))
+        b
+            .current = Some(Group(
+            first_send: send,
+            first_arrival: at,
+            last_send: send,
+            last_arrival: at,
+        ))
         return
     }
     if send < g.first_send {
@@ -311,25 +346,40 @@ fn group(mut b: Bwe, sent_ns: u64, at: i64) {
     }
     let send_delta = send - g.last_send
     let arrival_delta = at - g.last_arrival
-    let joins = send_delta == 0 || (arrival_delta - send_delta * 1000 < 0 && arrival_delta <=
-        5000 && at - g.first_arrival < 100000) || send - g.first_send <= 5
+    let joins = send_delta == 0
+        || (
+            arrival_delta - send_delta * 1000 < 0
+                && arrival_delta <= 5000
+                && at - g.first_arrival < 100000
+        )
+        || send - g.first_send <= 5
     if joins {
-        b.current = Some(Group(first_send: g.first_send, first_arrival: g.first_arrival,
+        b
+            .current = Some(Group(
+            first_send: g.first_send,
+            first_arrival: g.first_arrival,
             last_send: if send > g.last_send {
-            send
-        } else {
-            g.last_send
-        }, last_arrival: if at > g.last_arrival {
-            at
-        } else {
-            g.last_arrival
-        }))
+                send
+            } else {
+                g.last_send
+            },
+            last_arrival: if at > g.last_arrival {
+                at
+            } else {
+                g.last_arrival
+            },
+        ))
         return
     }
     if let Some(prev) = b.previous {
         let s: f64 = float.from_int(g.last_send - prev.last_send)
-        delta(mut b, s, ms_of_us(g.last_arrival - prev.last_arrival), g.last_arrival,
-            g.last_arrival)
+        delta(
+            mut b,
+            s,
+            ms_of_us(g.last_arrival - prev.last_arrival),
+            g.last_arrival,
+            g.last_arrival,
+        )
     }
     b.previous = Some(g)
     b.current = Some(Group(first_send: send, first_arrival: at, last_send: send, last_arrival: at))
@@ -408,11 +458,13 @@ fn slope(points: View[List[Point]], previous: f64) -> f64 {
 }
 
 fn detect(mut b: Bwe, trend: f64, send: f64, clock: i64) {
-    let seen: f64 = float.from_int(if b.seen < 60 {
-        b.seen
-    } else {
-        60
-    })
+    let seen: f64 = float.from_int(
+        if b.seen < 60 {
+            b.seen
+        } else {
+            60
+        },
+    )
     let m = seen * trend * 4.0
     if float.gt(m, b.gamma) {
         let (time, count) = match b.over {
@@ -451,11 +503,13 @@ fn threshold(mut b: Bwe, m: f64, clock: i64) {
         0.0087
     }
     // Whole ms since the last update, 0 when the clock went back.
-    let elapsed: f64 = float.from_int(if clock > last {
-        (clock - last) / 1000
-    } else {
-        0
-    })
+    let elapsed: f64 = float.from_int(
+        if clock > last {
+            (clock - last) / 1000
+        } else {
+            0
+        },
+    )
     b.gamma = clamp(b.gamma + k * (size - b.gamma) * fmin(elapsed, 100.0), 6.0, 600.0)
 }
 
@@ -464,10 +518,12 @@ fn update_window(mut b: Bwe, acked: View[List[twcc.Acked]]) -> Result[Option[f64
     let mut latest = b.newest
     for p in acked {
         if let Some(at) = p.arrived_us {
-            latest = Some(match latest {
-                Some(t) => order.max(t, at),
-                None => at,
-            })
+            latest = Some(
+                match latest {
+                    Some(t) => order.max(t, at),
+                    None => at,
+                },
+            )
         }
     }
     let Some(newest) = latest else {
@@ -606,18 +662,22 @@ fn increase(mut b: Bwe, r: f64, now_ns: u64) {
             b.var = 0.4
         }
     }
-    let elapsed: f64 = float.from_int(if now_ns > last {
-        now_ns - last
-    } else {
-        0
-    })
+    let elapsed: f64 = float.from_int(
+        if now_ns > last {
+            now_ns - last
+        } else {
+            0
+        },
+    )
     let t = fmin(elapsed / 1000000000.0, 1.0)
     let next = match b.avg {
         Some(_) => {
-            let rtt: f64 = float.from_int(match b.rtt {
-                Some(x) => x,
-                None => 0,
-            })
+            let rtt: f64 = float.from_int(
+                match b.rtt {
+                    Some(x) => x,
+                    None => 0,
+                },
+            )
             let response = rtt / 1000000000.0 + 0.1
             let f = b.a / 30.0
             let p = f / float.ceil(f / 9600.0)
@@ -664,8 +724,12 @@ pub fn probe(mut b: Bwe, want_bps: u64, now_ns: u64) -> Option[Cluster] {
     } else {
         double
     }
-    let c = Cluster(id: b.next_id, rate_bps: rate, packets: b.timing.packets,
-        min_ns: b.timing.min_ns)
+    let c = Cluster(
+        id: b.next_id,
+        rate_bps: rate,
+        packets: b.timing.packets,
+        min_ns: b.timing.min_ns,
+    )
     b.next_id = int.wrapping_add(b.next_id, 1u32)
     // Admission priced the same monotone formula at twice the maximum target.
     let reserve = option.unwrap(member_slots(rate, b.timing))
@@ -692,8 +756,10 @@ pub fn probe_sent(mut b: Bwe, id: u32, index: u64) {
     if n == p.reserve {
         return
     }
-    list.push(mut b.members,
-        Member(index: index, reported: false, sent_ns: 0, size: 0, arrived: None))
+    list.push(
+        mut b.members,
+        Member(index: index, reported: false, sent_ns: 0, size: 0, arrived: None),
+    )
 }
 
 // Record feedback for an outstanding cluster's member: members are sorted by
@@ -712,8 +778,15 @@ fn member(mut b: Bwe, a: twcc.Acked) {
                 Some(at) => Some(at),
                 None => a.arrived_us,
             }
-            b.members[mid] = Member(index: m.index, reported: true, sent_ns: a.sent_ns,
-                size: a.size, arrived: arrived)
+            b.members[
+                mid
+            ] = Member(
+                index: m.index,
+                reported: true,
+                sent_ns: a.sent_ns,
+                size: a.size,
+                arrived: arrived,
+            )
             return
         }
         if m.index < a.index {

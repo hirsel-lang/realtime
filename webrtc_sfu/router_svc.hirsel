@@ -23,8 +23,20 @@ const SVC_SPATIAL_SHIFT: u8 = 2
 const SVC_TEMPORAL_SHIFT: u8 = 1
 
 fn no_svc() -> SvcRates {
-    SvcRates(pairs: [0; 32], count: 0, active: 0, wire_active: 0, weight: 0, vp9_observed_top: None,
-        until: 0, start: 0, sampled_until: 0, counted: [0; 32], seen: 0, sample: [0; 32])
+    SvcRates(
+        pairs: [0; 32],
+        count: 0,
+        active: 0,
+        wire_active: 0,
+        weight: 0,
+        vp9_observed_top: None,
+        until: 0,
+        start: 0,
+        sampled_until: 0,
+        counted: [0; 32],
+        seen: 0,
+        sample: [0; 32],
+    )
 }
 
 fn svc_weight(q: u8) -> u8 {
@@ -41,8 +53,11 @@ fn active_svc(mut rates: SvcRates, mask: u64) {
     }
 }
 
-fn av1_rates(structure: View[media_bits.dependency.Structure], frame: media_bits.dependency.Frame,
-    now: u64) -> SvcRates {
+fn av1_rates(
+    structure: View[media_bits.dependency.Structure],
+    frame: media_bits.dependency.Frame,
+    now: u64,
+) -> SvcRates {
     let mut rates = no_svc()
     for d in 0u64 .. frame.decode_target_count {
         let Some((s, t)) = media_bits.dependency.target_layers(structure, d) else {
@@ -106,8 +121,13 @@ fn expire_svc(mut rates: SvcRates, now: u64) -> bool {
 
 // Called once for fresh media, before this packet reaches any subscriber.
 // Each target counts the exact packet bytes its codec says it needs.
-fn sample_svc(mut rates: SvcRates, vp9: Option[media_bits.unit.Vp9Frame], av1: Option[
-    media_bits.dependency.Frame], len: u64, now: u64) -> bool {
+fn sample_svc(
+    mut rates: SvcRates,
+    vp9: Option[media_bits.unit.Vp9Frame],
+    av1: Option[media_bits.dependency.Frame],
+    len: u64,
+    now: u64,
+) -> bool {
     if rates.count == 0 {
         return false
     }
@@ -180,8 +200,16 @@ type Step {
 // First affordable quality above the current step, or the highest reachable
 // quality for probing. A higher spatial target can cost less than a lower
 // spatial target at high frame rate, so examine every eligible pair.
-fn svc_step(p: Publication, e: u64, s: u8, t: u8, from: Target, ceiling: i64, highest: bool,
-    now: u64) -> Option[Step] {
+fn svc_step(
+    p: Publication,
+    e: u64,
+    s: u8,
+    t: u8,
+    from: Target,
+    ceiling: i64,
+    highest: bool,
+    now: u64,
+) -> Option[Step] {
     let top = rate_of(p, e)
     let enc: u8 = int.narrow(e)
     let mut begin_at = 0u64
@@ -237,8 +265,10 @@ fn svc_step(p: Publication, e: u64, s: u8, t: u8, from: Target, ceiling: i64, hi
             (top + div - 1) / div
         }
         if price <= ceiling {
-            best = Some(
-                Step(target: Layer(encoding: enc, spatial: sid, temporal: temporal), rate: price))
+            best = Some(Step(
+                target: Layer(encoding: enc, spatial: sid, temporal: temporal),
+                rate: price,
+            ))
             if !highest {
                 return best
             }
@@ -247,8 +277,15 @@ fn svc_step(p: Publication, e: u64, s: u8, t: u8, from: Target, ceiling: i64, hi
     best
 }
 
-fn allocation_step(p: Publication, request: Target, from: Target, available: i64, whole: i64,
-    highest: bool, now: u64) -> Option[Step] {
+fn allocation_step(
+    p: Publication,
+    request: Target,
+    from: Target,
+    available: i64,
+    whole: i64,
+    highest: bool,
+    now: u64,
+) -> Option[Step] {
     let Layer(encoding: top, spatial: s, temporal: t) = request else {
         return None
     }

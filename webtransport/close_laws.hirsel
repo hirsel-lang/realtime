@@ -1,10 +1,14 @@
 /// Open a raw client's CONNECTs together so they share the same QUIC connection.
-fn close_requests(mut client: Side, mut server: Side, credit: u64, count: u64) -> (
-    quic.ConnectionHandle, List[webtransport.SessionHandle]) {
+fn close_requests(
+    mut client: Side,
+    mut server: Side,
+    credit: u64,
+    count: u64,
+) -> (quic.ConnectionHandle, List[webtransport.SessionHandle]) {
     let mut transport = webtransport.transport(client.wt)
     transport.initial_max_stream_data = credit
-    let c = result.unwrap(
-        quic.connect(mut client.q, 0, SERVER_ADDR, "server", pins(), None, take transport))
+    let c = result
+        .unwrap(quic.connect(mut client.q, 0, SERVER_ADDR, "server", pins(), None, take transport))
     settle(mut client, mut server, 1)
     let _ = raw_streams(mut client, c, hex_text(CLIENT_CONTROL_FLOW), false)
     for _ in 0u64 .. count {
@@ -56,8 +60,11 @@ fn local_close_flushes_and_stops_a_peer_that_withholds_fin() -> Result[(), ()] {
     if let Error(UnknownSession) = webtransport.open(mut server.wt, mut server.q, a, true) {} else {
         fail("local close releases the session immediately")
     }
-    expect(option.unwrap(webtransport.poll(mut server.wt, mut server.q, 3, mut server.app)), due,
-        "the close arms a fixed three-PTO deadline")
+    expect(
+        option.unwrap(webtransport.poll(mut server.wt, mut server.q, 3, mut server.app)),
+        due,
+        "the close arms a fixed three-PTO deadline",
+    )
     settle(mut client, mut server, 4)
     let mut wire: Bytes = list.with_capacity(2048)
     let first_fin = result.unwrap(quic.read(mut client.q, c, aid, mut wire))
@@ -86,8 +93,11 @@ fn local_close_flushes_and_stops_a_peer_that_withholds_fin() -> Result[(), ()] {
     if body != b"still live" || !eof {
         fail("the sibling session still receives its stream")
     }
-    expect(option.unwrap(webtransport.poll(mut server.wt, mut server.q, due - 1, mut server.app)),
-        due, "traffic does not move the deadline")
+    expect(
+        option.unwrap(webtransport.poll(mut server.wt, mut server.q, due - 1, mut server.app)),
+        due,
+        "traffic does not move the deadline",
+    )
     expect(stopped_code(client.raw, aid), 0, "CONNECT remains open before the deadline")
     if let Ok(_) = quic.open(mut client.q, c, true) {
         fail("the peer still owes the first CONNECT's final size")
@@ -139,8 +149,8 @@ fn local_close_accepts_peer_terminal_frames() -> Result[(), ()] {
         }
         settle(mut client, mut server, 4)
         let mut wire: Bytes = list.with_capacity(64)
-        if !result.unwrap(quic.read(mut client.q, c, id, mut wire)) || wire != hex_text(
-            CLOSE_7_BYE) {
+        if !result.unwrap(quic.read(mut client.q, c, id, mut wire))
+            || wire != hex_text(CLOSE_7_BYE) {
             fail("peer termination leaves the local close and FIN intact")
         }
         if webtransport.poll(mut server.wt, mut server.q, 4, mut server.app) != None {

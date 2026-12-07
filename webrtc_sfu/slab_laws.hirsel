@@ -1,12 +1,40 @@
 // Use the same 750-byte video packets and 750 kbit/s pace as pacer_holds_back_a_burst.
-fn slab_forward(mut p: peer.PeerSession, track: u16, n: u16, codec: sdp.Codec, body: Bytes,
-    mut out: peer.Outbox) -> Result[peer.Sent, peer.PeerError] {
-    let unit = rtp.rewrite.Unit(start: true, end: true, keyframe: true, needs: 1, switches: 1,
-        frame: 0)
-    let leg = peer.Leg(src: gen_of(2), handle: int.widen(n), source: 2, index: int.widen(n),
-        ts: int.widen(n), marker: true, codec: codec, padding_only: false, unit: unit, level: None,
-        voice: false, from: 0, len: list.len(body), closes: 0, dd_at: 0, dd_len: 0,
-        orientation: None, capture: None)
+fn slab_forward(
+    mut p: peer.PeerSession,
+    track: u16,
+    n: u16,
+    codec: sdp.Codec,
+    body: Bytes,
+    mut out: peer.Outbox,
+) -> Result[peer.Sent, peer.PeerError] {
+    let unit = rtp.rewrite.Unit(
+        start: true,
+        end: true,
+        keyframe: true,
+        needs: 1,
+        switches: 1,
+        frame: 0,
+    )
+    let leg = peer.Leg(
+        src: gen_of(2),
+        handle: int.widen(n),
+        source: 2,
+        index: int.widen(n),
+        ts: int.widen(n),
+        marker: true,
+        codec: codec,
+        padding_only: false,
+        unit: unit,
+        level: None,
+        voice: false,
+        from: 0,
+        len: list.len(body),
+        closes: 0,
+        dd_at: 0,
+        dd_len: 0,
+        orientation: None,
+        capture: None,
+    )
     let none = result.unwrap(rtp.red.ring(0))
     peer.forward(mut p, 10 * MS, track, leg, body, none, mut out)
 }
@@ -33,8 +61,10 @@ fn audio_claims_a_full_video_slab() -> Result[(), peer.PeerError] {
     let mut offer = minimal_head(b" v a d")
     recv_section(mut offer, b"v", b"96", b"97", b"1", b"3")
     audio_section(mut offer, b"a", b"recvonly", b"", b"")
-    list.append(mut offer,
-        b"a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\n")
+    list.append(
+        mut offer,
+        b"a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\n",
+    )
     audio_section(mut offer, b"d", b"recvonly", b"", b"")
     let who = peer.Participant(gen: gen_of(1), room: room_id())
     let mut video: Bytes = list.with_capacity(738)
@@ -42,8 +72,12 @@ fn audio_claims_a_full_video_slab() -> Result[(), peer.PeerError] {
     let mut large: Bytes = list.with_capacity(peer.SLOT + 1)
     list.fill(mut large, peer.SLOT + 1, 0xaa)
     for slots in [1u32, 2u32] {
-        let Rig(p: take session, c: _, cs: take cs, out: take box_) = established_with(150, offer,
-            who, client_addr(), slots)
+        let Rig(
+            p: take session,
+            c: _,
+            cs: take cs,
+            out: take box_,
+        ) = established_with(150, offer, who, client_addr(), slots)
         let mut p = take session
         let mut out = take box_
         let mut c = Client(who: who.gen, at: client_addr(), cs: take cs)

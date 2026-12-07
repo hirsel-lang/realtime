@@ -26,8 +26,11 @@ pub type RecordHeader {
     end: u64
 }
 
-pub fn record_header(datagram: Bytes, at: u64, version: RecordVersion) -> Option[
-    RecordHeader] noalloc {
+pub fn record_header(
+    datagram: Bytes,
+    at: u64,
+    version: RecordVersion,
+) -> Option[RecordHeader] noalloc {
     let size = list.len(datagram)
     if at > size || size - at < RECORD_HEADER {
         return None
@@ -56,8 +59,13 @@ pub fn record_header(datagram: Bytes, at: u64, version: RecordVersion) -> Option
             _ => (),
         }
     }
-    Some(RecordHeader(kind: kind, epoch: epoch, sequence: number & MAX_RECORD_SEQUENCE,
-        start: start, end: end))
+    Some(RecordHeader(
+        kind: kind,
+        epoch: epoch,
+        sequence: number & MAX_RECORD_SEQUENCE,
+        start: start,
+        end: end,
+    ))
 }
 
 fn record_number(epoch: u16, sequence: u64) -> u64 noalloc {

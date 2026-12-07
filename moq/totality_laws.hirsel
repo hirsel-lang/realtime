@@ -20,55 +20,61 @@ fn moq_push_vi(mut src: std.prop.Source, rem: u64, mut out: Bytes) {
 fn moq_stream_gen(fetch_id: u64) -> std.prop.Gen[Bytes] {
     let mut arms: List[std.prop.Gen[Bytes]] = list.new()
     list.push(mut arms, std.prop.bytes_of(0, 128))
-    list.push(mut arms, std.prop.make(fn(mut src: std.prop.Source) -> Bytes {
-        let mut out: Bytes = list.new()
-        let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
-        let rem = list.len(tail)
-        if std.prop.weighted(mut src, 1, 2) {
-            let flags: u64 = 0x10u64 | std.prop.below(mut src, 0x70)
-            let _ = codec.write_vi64(flags, mut out)
-            let alias = if std.prop.weighted(mut src, 3, 4) {
-                0u64
-            } else {
-                moq_boundary_vi(mut src, rem)
-            }
-            let _ = codec.write_vi64(alias, mut out)
-            moq_push_vi(mut src, rem, mut out)
-            if (flags & 0x06) == 0x04 {
-                moq_push_vi(mut src, rem, mut out)
-            }
-            if (flags & 0x20) == 0 {
-                list.push(mut out, 10u8)
-            }
-            for _ in 0u64 .. std.prop.below(mut src, 4) {
-                moq_push_vi(mut src, rem, mut out)
-                if (flags & 0x01) != 0 {
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
+                let rem = list.len(tail)
+                if std.prop.weighted(mut src, 1, 2) {
+                    let flags: u64 = 0x10u64 | std.prop.below(mut src, 0x70)
+                    let _ = codec.write_vi64(flags, mut out)
+                    let alias = if std.prop.weighted(mut src, 3, 4) {
+                        0u64
+                    } else {
+                        moq_boundary_vi(mut src, rem)
+                    }
+                    let _ = codec.write_vi64(alias, mut out)
                     moq_push_vi(mut src, rem, mut out)
+                    if (flags & 0x06) == 0x04 {
+                        moq_push_vi(mut src, rem, mut out)
+                    }
+                    if (flags & 0x20) == 0 {
+                        list.push(mut out, 10u8)
+                    }
+                    for _ in 0u64 .. std.prop.below(mut src, 4) {
+                        moq_push_vi(mut src, rem, mut out)
+                        if (flags & 0x01) != 0 {
+                            moq_push_vi(mut src, rem, mut out)
+                        }
+                        moq_push_vi(mut src, rem, mut out)
+                    }
+                } else {
+                    let _ = codec.write_fetch_header(fetch_id, mut out)
+                    for _ in 0u64 .. 1 + std.prop.below(mut src, 4) {
+                        let flags: u64 = match std.prop.below(mut src, 4) {
+                            0 => 0x0cu64 | std.prop.below(mut src, 4),
+                            1 => 0x80u64 + std.prop.below(mut src, 16),
+                            2 => std.prop.below(mut src, 0x80),
+                            _ => moq_boundary_vi(mut src, rem),
+                        }
+                        let _ = codec.write_vi64(flags, mut out)
+                        for _ in 0u64 .. std.prop.below(mut src, 6) {
+                            moq_push_vi(mut src, rem, mut out)
+                        }
+                    }
                 }
-                moq_push_vi(mut src, rem, mut out)
-            }
-        } else {
-            let _ = codec.write_fetch_header(fetch_id, mut out)
-            for _ in 0u64 .. 1 + std.prop.below(mut src, 4) {
-                let flags: u64 = match std.prop.below(mut src, 4) {
-                    0 => 0x0cu64 | std.prop.below(mut src, 4),
-                    1 => 0x80u64 + std.prop.below(mut src, 16),
-                    2 => std.prop.below(mut src, 0x80),
-                    _ => moq_boundary_vi(mut src, rem),
-                }
-                let _ = codec.write_vi64(flags, mut out)
-                for _ in 0u64 .. std.prop.below(mut src, 6) {
-                    moq_push_vi(mut src, rem, mut out)
-                }
-            }
-        }
-        list.append(mut out, tail)
-        take out
-    }, fn(b: Bytes, mut out: String) {
-        string.push(mut out, "moq_stream(len=")
-        string.push_u64(mut out, list.len(b))
-        string.push(mut out, ")")
-    }))
+                list.append(mut out, tail)
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "moq_stream(len=")
+                string.push_u64(mut out, list.len(b))
+                string.push(mut out, ")")
+            },
+        ),
+    )
     std.prop.one_of(take arms)
 }
 
@@ -89,27 +95,31 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                 return Error(string.from("write_subgroup_header refused a decoded header"))
             }
             if list.len(re) == at && re != list.slice(wire, 0, at) {
-                return Error(
-                    string.from("subgroup header did not re-encode to the consumed prefix"))
+                return Error(string.from(
+                    "subgroup header did not re-encode to the consumed prefix",
+                ))
             }
             let mut prev: Option[u64] = None
             for _ in 0u64 .. 8 {
                 let start = at
-                let Ok(o) = codec.read_subgroup_object(wire, mut at, end, sh, prev,
-                    max_object) else {
+                let Ok(
+                    o,
+                ) = codec.read_subgroup_object(wire, mut at, end, sh, prev, max_object) else {
                     break
                 }
                 if at > end || o.length > max_object {
-                    return Error(
-                        string.from("subgroup object read past the input or above max_object"))
+                    return Error(string.from(
+                        "subgroup object read past the input or above max_object",
+                    ))
                 }
                 let mut ro: Bytes = list.new()
                 if let Error(_) = codec.write_subgroup_object(o, sh, prev, mut ro) {
                     return Error(string.from("write_subgroup_object refused a decoded object"))
                 }
                 if list.len(ro) == at - start && ro != list.slice(wire, start, at) {
-                    return Error(
-                        string.from("subgroup object did not re-encode to the consumed bytes"))
+                    return Error(string.from(
+                        "subgroup object did not re-encode to the consumed bytes",
+                    ))
                 }
                 prev = Some(o.id)
                 if o.length > end - at {
@@ -137,13 +147,15 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                         return Error(string.from("write_fetch_entry refused a decoded entry"))
                     }
                     let mut rc = 0u64
-                    let Ok(back) = codec.read_fetch_entry(re, mut rc, list.len(re), mut rst,
-                        max_object) else {
+                    let Ok(
+                        back,
+                    ) = codec.read_fetch_entry(re, mut rc, list.len(re), mut rst, max_object) else {
                         return Error(string.from("re-encoded fetch entry did not decode"))
                     }
                     if back != e || rc != list.len(re) {
-                        return Error(
-                            string.from("fetch entry did not round-trip through write_fetch_entry"))
+                        return Error(string.from(
+                            "fetch entry did not round-trip through write_fetch_entry",
+                        ))
                     }
                     if let FetchedObject(o) = e {
                         if o.length > end - c {
@@ -169,8 +181,18 @@ fn moq_receiver_total_law(wire: Bytes) -> Result[(), String] {
     let tr = track(ns1(b"tot"), b"t")
     let freq = if let Some(mut cs) = c.sess {
         let _ = result.unwrap(moq.subscribe(mut cs, mut c.io, 10, clone(tr), NoFilter, 10, None))
-        result.unwrap(moq.fetch(mut cs, mut c.io, 10, clone(tr), loc(0, 0),
-            loc(0xffffffffffffffff, 0xffffffffffffffff), 10, Descending, None))
+        result
+            .unwrap(moq.fetch(
+            mut cs,
+            mut c.io,
+            10,
+            clone(tr),
+            loc(0, 0),
+            loc(0xffffffffffffffff, 0xffffffffffffffff),
+            10,
+            Descending,
+            None,
+        ))
     } else {
         fail("missing client session")
     }
@@ -237,9 +259,16 @@ fn reviewed_moq_case(raw: Bytes) -> (String, Bytes) {
         Ok(SubgroupStream(h)) => {
             let header_end = at
             match codec.read_subgroup_object(raw, mut at, end, h, None, 16) {
-                Ok(o) if o.length <= end - at && h.subgroup == ZeroSubgroup && h.priority == None &&
-                    !h.properties && !h.end_of_group && !h.first_object && o.status == Normal &&
-                    list.len(o.properties) == 0 => {
+                Ok(
+                    o,
+                ) if o.length <= end - at
+                    && h.subgroup == ZeroSubgroup
+                    && h.priority == None
+                    && !h.properties
+                    && !h.end_of_group
+                    && !h.first_object
+                    && o.status == Normal
+                    && list.len(o.properties) == 0 => {
                     list.push(mut shown, 0u8)
                     list.put_word_be(mut shown, header_end)
                     list.put_word_be(mut shown, h.alias)
@@ -291,8 +320,12 @@ fn reviewed_moq_field(row: String, mut at: u64) -> View[String] in row {
     string.slice(row, start, end)
 }
 
-fn reviewed_moq_matches(actual: String, projection: Bytes, expected: String, fields: Bytes) ->
-    bool {
+fn reviewed_moq_matches(
+    actual: String,
+    projection: Bytes,
+    expected: String,
+    fields: Bytes,
+) -> bool {
     actual == expected && projection == fields
 }
 
@@ -325,8 +358,9 @@ fn reviewed_moq_wire() -> Result[(), ()] {
         }
         let (class, take first) = reviewed_moq_case(raw)
         let (replayed, take second) = reviewed_moq_case(raw)
-        if class != replayed || first != second || !reviewed_moq_matches(class, first, expected,
-            fields) {
+        if class != replayed
+            || first != second
+            || !reviewed_moq_matches(class, first, expected, fields) {
             fail(string.from(id))
         }
         // Feed a wrong expectation through the same comparison.

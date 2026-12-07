@@ -78,8 +78,18 @@ fn sender(take end: Sender) -> u64 waits {
             match pacer.poll(mut p, now) {
                 Send(Media(index)) => {
                     let mut out: Bytes = list.with_capacity(112)
-                    let _ = result.unwrap(header.write(mut out, header.Fields(marker: false, pt: 96,
-                        seq: int.truncate(index), ts: stamp(index), ssrc: MEDIA_SSRC), view empty))
+                    let _ = result
+                        .unwrap(header.write(
+                        mut out,
+                        header.Fields(
+                            marker: false,
+                            pt: 96,
+                            seq: int.truncate(index),
+                            ts: stamp(index),
+                            ssrc: MEDIA_SSRC,
+                        ),
+                        view empty,
+                    ))
                     let payload = original(index)
                     for b in payload {
                         list.push(mut out, b)
@@ -93,9 +103,23 @@ fn sender(take end: Sender) -> u64 waits {
                         fail("a found index without an entry")
                     }
                     let mut out: Bytes = list.with_capacity(128)
-                    let _ = result.unwrap(rtx.write(mut out, header.Fields(marker: false, pt: 97,
-                        seq: rtx_seq, ts: stamp(index), ssrc: RTX_SSRC), view empty,
-                        int.truncate(index), b"", saved, 0, list.len(saved)))
+                    let _ = result
+                        .unwrap(rtx.write(
+                        mut out,
+                        header.Fields(
+                            marker: false,
+                            pt: 97,
+                            seq: rtx_seq,
+                            ts: stamp(index),
+                            ssrc: RTX_SSRC,
+                        ),
+                        view empty,
+                        int.truncate(index),
+                        b"",
+                        saved,
+                        0,
+                        list.len(saved),
+                    ))
                     rtx_seq += 1
                     repairs += 1
                     send_one(mut socket, RECEIVER, out)
@@ -120,19 +144,22 @@ fn sender(take end: Sender) -> u64 waits {
                     let mut cursor = 0u64
                     while let Some(rtcp_packet) = result.unwrap(rtcp.next(pkt, mut cursor)) {
                         let mut entry = 0u64
-                        while let Some((pid, blp)) = result.unwrap(
-                            rtcp.nack_next(pkt, rtcp_packet, mut entry)) {
+                        while let Some(
+                            (pid, blp),
+                        ) = result.unwrap(rtcp.nack_next(pkt, rtcp_packet, mut entry)) {
                             let mut bit = 0u64
                             while bit <= 16 {
                                 let asked = bit == 0 || ((blp >> int.truncate(bit - 1)) & 1) == 1
                                 if asked {
-                                    let Index(index) = seq.estimate(highest,
-                                        pid + int.truncate(bit)) else {
+                                    let Index(
+                                        index,
+                                    ) = seq.estimate(highest, pid + int.truncate(bit)) else {
                                         fail("a NACK outside the index domain")
                                     }
                                     if let Found(i) = history.get(mut sent, index, at, 50 * MS) {
-                                        if let Error(_) = pacer.push(mut p, 1, Retransmit, 114, at,
-                                            Repair(i)) {
+                                        if let Error(
+                                            _,
+                                        ) = pacer.push(mut p, 1, Retransmit, 114, at, Repair(i)) {
                                             fail("the pacer refused a repair")
                                         }
                                     }
@@ -226,8 +253,9 @@ fn receiver(take end: Receiver) -> Log waits {
                     if scripted && scripted_loss(repair, index, repaired[index]) {
                         continue
                     }
-                    if h.ts != stamp(index) || list.compare_bytes(
-                        list.slice(pkt, from, list.len(pkt)), original(index)) != Equal {
+                    if h.ts != stamp(index)
+                        || list.compare_bytes(list.slice(pkt, from, list.len(pkt)), original(index))
+                            != Equal {
                         fail("a packet whose timestamp or payload differs from the original's")
                     }
                     delivered[index] += 1
@@ -285,14 +313,25 @@ fn receiver(take end: Receiver) -> Log waits {
 fn run(tasks: Tasks, config: std.sim.udp.Config, seed: u64, scripted: bool) -> (u64, Log) waits {
     let (network, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(seed, 0, 0)
-    let server = std.sim.udp.Server(config, plan: std.sim.world.plan(seed), world: take world,
-        clock, tasks, port: take port, captures: list.new())
+    let server = std.sim.udp.Server(
+        config,
+        plan: std.sim.world.plan(seed),
+        world: take world,
+        clock,
+        tasks,
+        port: take port,
+        captures: list.new(),
+    )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, SOCKET))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, SOCKET))
     let sending = task.spawn(tasks, bytes 4194304, Sender(socket: take send_socket, clock), sender)
-    let receiving = task.spawn(tasks, bytes 4194304,
-        Receiver(socket: take receive_socket, clock, scripted), receiver)
+    let receiving = task.spawn(
+        tasks,
+        bytes 4194304,
+        Receiver(socket: take receive_socket, clock, scripted),
+        receiver,
+    )
     let repairs = result.unwrap(task.join(take sending))
     let log = result.unwrap(task.join(take receiving))
     result.unwrap(task.join(take served))
@@ -323,8 +362,9 @@ fn asked_as_scheduled(log: Log, k: u64) -> bool {
         return false
     }
     let at = 3 * k
-    (count < 1 || log.times[at] == first * MS) && (count < 2 || log.times[at + 1] == second * MS) &&
-        (count < 3 || log.times[at + 2] == third * MS)
+    (count < 1 || log.times[at] == first * MS)
+        && (count < 2 || log.times[at + 1] == second * MS)
+        && (count < 3 || log.times[at + 2] == third * MS)
 }
 
 /// bug: Leave a gap unrepaired (no NACK, a repair never sent, a lost repair never retried), ask again before retry_ns or past tries, ask for an index already held, repair with a different OSN, timestamp or payload, or miss a last packet a later one reveals.
@@ -425,11 +465,18 @@ fn cc_sender(take end: CcSender) -> Targets waits {
     let m = transport_map()
     let slots = 8192u32
     let mut log = result.unwrap(twcc.send_log(slots))
-    let mut b = result.unwrap(bwe.bwe(result.unwrap(bwe.reservation(
-        bwe.Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: slots),
-        profile.DEFAULT)), 1048576))
-    let mut p: pacer.Pacer[u64] = result.unwrap(
-        pacer.pacer(1024, 2.5, 0, int.truncate(HEADER), profile.DEFAULT))
+    let mut b = result
+        .unwrap(bwe.bwe(
+        result
+            .unwrap(bwe.reservation(
+            bwe.Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: slots),
+            profile.DEFAULT,
+        )),
+        1048576,
+    ))
+    let mut p: pacer.Pacer[
+        u64,
+    ] = result.unwrap(pacer.pacer(1024, 2.5, 0, int.truncate(HEADER), profile.DEFAULT))
     pacer.set_rate(mut p, bwe.target(b), 0)
     let mut targets = Targets(at: list.new(), bps: list.new())
     let mut offer = 0u64
@@ -448,8 +495,10 @@ fn cc_sender(take end: CcSender) -> Targets waits {
         }
         while offer <= now {
             // A token bucket at the target, at most two packets deep.
-            credit = order.min(credit + bwe.target(b) * (offer - filled) / 1000000000, 2 * 8 *
-                PACKET)
+            credit = order.min(
+                credit + bwe.target(b) * (offer - filled) / 1000000000,
+                2 * 8 * PACKET,
+            )
             filled = offer
             if credit >= 8 * PACKET {
                 credit -= 8 * PACKET
@@ -471,9 +520,18 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     sent += 1
                     let w = numbered(m, number)
                     let mut out: Bytes = list.with_capacity(PACKET)
-                    result.unwrap(header.write(mut out, header.Fields(marker: false, pt: 96,
-                        seq: int.truncate(index), ts: int.truncate(index * 3000), ssrc: MEDIA_SSRC),
-                        view w))
+                    result
+                        .unwrap(header.write(
+                        mut out,
+                        header.Fields(
+                            marker: false,
+                            pt: 96,
+                            seq: int.truncate(index),
+                            ts: int.truncate(index * 3000),
+                            ssrc: MEDIA_SSRC,
+                        ),
+                        view w,
+                    ))
                     list.fill(mut out, PACKET - list.len(out), 0u8)
                     send_one(mut socket, to, out)
                 },
@@ -484,9 +542,13 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     sent += 1
                     let w = numbered(m, number)
                     let mut out: Bytes = list.with_capacity(size)
-                    let _ = result.unwrap(rtx.write_probe(mut out,
+                    let _ = result
+                        .unwrap(rtx.write_probe(
+                        mut out,
                         header.Fields(marker: false, pt: 97, seq: rtx_seq, ts: 0, ssrc: RTX_SSRC),
-                        view w, pad))
+                        view w,
+                        pad,
+                    ))
                     rtx_seq += 1
                     send_one(mut socket, to, out)
                 },
@@ -507,8 +569,8 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                     let mut cursor = 0u64
                     while let Some(fb) = result.unwrap(rtcp.next(pkt, mut cursor)) {
                         if let Twcc(_, _) = fb.item {
-                            let _ = result.unwrap(
-                                twcc.on_feedback(mut log, mut acked, pkt, fb, slots))
+                            let _ = result
+                                .unwrap(twcc.on_feedback(mut log, mut acked, pkt, fb, slots))
                             result.unwrap(bwe.on_acked(mut b, view acked, at, None))
                             list.clear(mut acked)
                             pacer.set_rate(mut p, bwe.target(b), 0)
@@ -560,11 +622,14 @@ fn bottleneck(take end: Bottleneck) -> List[u64] waits {
             send_one(mut socket, RECEIVER, pkt)
         }
         while tick <= now && tick < RUN_NS {
-            list.push(mut delays, if tail > tick {
-                tail - tick
-            } else {
-                0
-            })
+            list.push(
+                mut delays,
+                if tail > tick {
+                    tail - tick
+                } else {
+                    0
+                },
+            )
             tick += MS
         }
         if now >= RUN_NS {
@@ -575,8 +640,12 @@ fn bottleneck(take end: Bottleneck) -> List[u64] waits {
         } else {
             RUN_NS
         }
-        match host.udp_recv(mut socket, mut data, mut packets,
-            At(clock, order.min(order.min(wake, tick), RUN_NS))) {
+        match host.udp_recv(
+            mut socket,
+            mut data,
+            mut packets,
+            At(clock, order.min(order.min(wake, tick), RUN_NS)),
+        ) {
             Ok(_) => {
                 let at = host.mono_ns(clock)
                 for d in packets {
@@ -615,8 +684,12 @@ fn cc_receiver(take end: CcReceiver) -> u64 waits {
     let mut data: Bytes = list.with_capacity(65536)
     let mut packets: List[UdpPacket] = list.with_capacity(64)
     loop {
-        let got = host.udp_recv(mut socket, mut data, mut packets,
-            At(clock, order.min(feedback, run_ns)))
+        let got = host.udp_recv(
+            mut socket,
+            mut data,
+            mut packets,
+            At(clock, order.min(feedback, run_ns)),
+        )
         let now = host.mono_ns(clock)
         match got {
             Ok(_) => {
@@ -669,19 +742,45 @@ fn congestion_backoff(tasks: Tasks) -> Result[(), ()] waits {
     config.delay_ns = 20 * MS
     let (network, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(2477, 0, 0)
-    let server = std.sim.udp.Server(config, plan: std.sim.world.plan(2477), world: take world,
-        clock, tasks, port: take port, captures: list.new())
+    let server = std.sim.udp.Server(
+        config,
+        plan: std.sim.world.plan(2477),
+        world: take world,
+        clock,
+        tasks,
+        port: take port,
+        captures: list.new(),
+    )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
     let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
-    let sending = task.spawn(tasks, bytes 16777216, CcSender(socket: take send_socket, clock,
-        to: RELAY, offer_ns: OFFER_NS, want_bps: 3000000, run_ns: RUN_NS), cc_sender)
-    let relaying = task.spawn(tasks, bytes 8388608, Bottleneck(socket: take relay_socket, clock),
-        bottleneck)
-    let receiving = task.spawn(tasks, bytes 8388608,
-        CcReceiver(socket: take receive_socket, clock, run_ns: RUN_NS), cc_receiver)
+    let sending = task.spawn(
+        tasks,
+        bytes 16777216,
+        CcSender(
+            socket: take send_socket,
+            clock,
+            to: RELAY,
+            offer_ns: OFFER_NS,
+            want_bps: 3000000,
+            run_ns: RUN_NS,
+        ),
+        cc_sender,
+    )
+    let relaying = task.spawn(
+        tasks,
+        bytes 8388608,
+        Bottleneck(socket: take relay_socket, clock),
+        bottleneck,
+    )
+    let receiving = task.spawn(
+        tasks,
+        bytes 8388608,
+        CcReceiver(socket: take receive_socket, clock, run_ns: RUN_NS),
+        cc_receiver,
+    )
     let targets = result.unwrap(task.join(take sending))
     let delays = result.unwrap(task.join(take relaying))
     let goodput = result.unwrap(task.join(take receiving))
@@ -699,8 +798,10 @@ fn congestion_backoff(tasks: Tasks) -> Result[(), ()] waits {
         i += 1
     }
     let mut sorted: List[u64] = clone(delays)
-    if held == 0 || goodput * 8 / 5 < 700000 || list.len(delays) < 1000 || p95(mut sorted) >= 200 *
-        MS {
+    if held == 0
+        || goodput * 8 / 5 < 700000
+        || list.len(delays) < 1000
+        || p95(mut sorted) >= 200 * MS {
         return Error(())
     }
     Ok(())
@@ -774,20 +875,45 @@ fn policer_converges_to_policed_rate(tasks: Tasks) -> Result[(), ()] waits {
     config.delay_ns = 20 * MS
     let (network, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(2636, 0, 0)
-    let server = std.sim.udp.Server(config, plan: std.sim.world.plan(2636), world: take world,
-        clock, tasks, port: take port, captures: list.new())
+    let server = std.sim.udp.Server(
+        config,
+        plan: std.sim.world.plan(2636),
+        world: take world,
+        clock,
+        tasks,
+        port: take port,
+        captures: list.new(),
+    )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
     let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
-    let sending = task.spawn(tasks, bytes 16777216, CcSender(socket: take send_socket, clock,
-        to: RELAY, offer_ns: OFFER_NS, want_bps: 3000000, run_ns: POLICED_RUN_NS), cc_sender)
-    let relaying = task.spawn(tasks, bytes 8388608,
+    let sending = task.spawn(
+        tasks,
+        bytes 16777216,
+        CcSender(
+            socket: take send_socket,
+            clock,
+            to: RELAY,
+            offer_ns: OFFER_NS,
+            want_bps: 3000000,
+            run_ns: POLICED_RUN_NS,
+        ),
+        cc_sender,
+    )
+    let relaying = task.spawn(
+        tasks,
+        bytes 8388608,
         Policer(socket: take relay_socket, clock, rate_bps: POLICED_BPS, run_ns: POLICED_RUN_NS),
-        policer)
-    let receiving = task.spawn(tasks, bytes 8388608,
-        CcReceiver(socket: take receive_socket, clock, run_ns: POLICED_RUN_NS), cc_receiver)
+        policer,
+    )
+    let receiving = task.spawn(
+        tasks,
+        bytes 8388608,
+        CcReceiver(socket: take receive_socket, clock, run_ns: POLICED_RUN_NS),
+        cc_receiver,
+    )
     let targets = result.unwrap(task.join(take sending))
     result.unwrap(task.join(take relaying))
     let _ = result.unwrap(task.join(take receiving))
@@ -818,16 +944,38 @@ fn inherent_loss_does_not_collapse(tasks: Tasks) -> Result[(), ()] waits {
     config.loss = std.sim.udp.Loss(good_to_bad: 0, bad_to_good: 0, good_loss: 30000, bad_loss: 0)
     let (network, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(2636, 0, 0)
-    let server = std.sim.udp.Server(config, plan: std.sim.world.plan(2636), world: take world,
-        clock, tasks, port: take port, captures: list.new())
+    let server = std.sim.udp.Server(
+        config,
+        plan: std.sim.world.plan(2636),
+        world: take world,
+        clock,
+        tasks,
+        port: take port,
+        captures: list.new(),
+    )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
     let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
-    let sending = task.spawn(tasks, bytes 16777216, CcSender(socket: take send_socket, clock,
-        to: RECEIVER, offer_ns: LOSSY_OFFER_NS, want_bps: 6000000, run_ns: LOSSY_RUN_NS), cc_sender)
-    let receiving = task.spawn(tasks, bytes 8388608,
-        CcReceiver(socket: take receive_socket, clock, run_ns: LOSSY_RUN_NS), cc_receiver)
+    let sending = task.spawn(
+        tasks,
+        bytes 16777216,
+        CcSender(
+            socket: take send_socket,
+            clock,
+            to: RECEIVER,
+            offer_ns: LOSSY_OFFER_NS,
+            want_bps: 6000000,
+            run_ns: LOSSY_RUN_NS,
+        ),
+        cc_sender,
+    )
+    let receiving = task.spawn(
+        tasks,
+        bytes 8388608,
+        CcReceiver(socket: take receive_socket, clock, run_ns: LOSSY_RUN_NS),
+        cc_receiver,
+    )
     let targets = result.unwrap(task.join(take sending))
     let _ = result.unwrap(task.join(take receiving))
     result.unwrap(task.join(take served))
@@ -857,11 +1005,21 @@ type EmptyRig {
 
 fn empty_rig() -> EmptyRig {
     let mut acked: List[twcc.Acked] = list.with_capacity(64)
-    EmptyRig(sent_log: result.unwrap(twcc.send_log(32)), recv_log: result.unwrap(twcc.recv_log(
-        128)), shadow_log: result.unwrap(twcc.recv_log(128)), estimator: result.unwrap(bwe.bwe(
-        result.unwrap(bwe.reservation(
-        bwe.Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: 64),
-        profile.DEFAULT)), 1048576)), acked: take acked)
+    EmptyRig(
+        sent_log: result.unwrap(twcc.send_log(32)),
+        recv_log: result.unwrap(twcc.recv_log(128)),
+        shadow_log: result.unwrap(twcc.recv_log(128)),
+        estimator: result
+            .unwrap(bwe.bwe(
+            result
+                .unwrap(bwe.reservation(
+                bwe.Config(start_bps: 300000, min_bps: 30000, max_bps: 10000000, arrival_slots: 64),
+                profile.DEFAULT,
+            )),
+            1048576,
+        )),
+        acked: take acked,
+    )
 }
 
 fn empty_emit(mut r: EmptyRig, sent_ns: u64, arrival_ns: Option[u64], shadow: bool) -> u16 {
@@ -954,8 +1112,12 @@ fn run_empty_feedback_script(case: u64, noisy: bool, mut out: List[EmptyDecision
         k += 1
     }
     let _ = empty_emit(mut r, EMPTY_BASE_NS, Some(EMPTY_BASE_NS + EMPTY_NET_NS), false)
-    let _ = empty_emit(mut r, EMPTY_BASE_NS + 5 * MS, Some(EMPTY_BASE_NS + 5 * MS + EMPTY_NET_NS),
-        false)
+    let _ = empty_emit(
+        mut r,
+        EMPTY_BASE_NS + 5 * MS,
+        Some(EMPTY_BASE_NS + 5 * MS + EMPTY_NET_NS),
+        false,
+    )
     let stale = empty_feedback(mut r)
     k = 0
     while k < 40 {
@@ -1060,8 +1222,12 @@ fn empty_feedback_equal(case: u64) -> bool {
 /// leaves the noisy and clean runs making the exact same target and probe decisions.
 @test
 fn duplicate_loss_twcc_feedback_is_inert() -> Result[(), ()] {
-    for case in [EMPTY_CASE_FIRST, EMPTY_CASE_DUP_LOSS, EMPTY_CASE_DUP_RECOVERY,
-        EMPTY_CASE_EXPIRED_PROBE] {
+    for case in [
+        EMPTY_CASE_FIRST,
+        EMPTY_CASE_DUP_LOSS,
+        EMPTY_CASE_DUP_RECOVERY,
+        EMPTY_CASE_EXPIRED_PROBE,
+    ] {
         if !empty_feedback_equal(case) {
             return Error(())
         }

@@ -45,8 +45,12 @@ fn layout(pkt: Bytes, from: u64, len: u64) -> Result[(u64, Block), Error] noallo
     if redundant > end - data {
         return Error(Overrun)
     }
-    let last = Block(pt: pkt[at] & 127, offset: 0, at: data + redundant, len: end - data -
-        redundant)
+    let last = Block(
+        pt: pkt[at] & 127,
+        offset: 0,
+        at: data + redundant,
+        len: end - data - redundant,
+    )
     Ok((at, last))
 }
 
@@ -120,8 +124,10 @@ pub fn ring(depth: u8) -> Result[Ring, Capacity] {
 /// The heap bytes `ring(depth)` reserves beyond the `Ring` value (RTC-10 `room_cost`).
 pub fn ring_heap(depth: u8) -> u64 {
     let n: u64 = int.widen(depth)
-    option.unwrap(charge.seq(bytes[Bytes], n)) + n * option.unwrap(charge.seq(1u64, MAX_BLOCK)) +
-        option.unwrap(charge.seq(bytes[u64], n)) + option.unwrap(charge.seq(bytes[u32], n))
+    option.unwrap(charge.seq(bytes[Bytes], n))
+        + n * option.unwrap(charge.seq(1u64, MAX_BLOCK))
+        + option.unwrap(charge.seq(bytes[u64], n))
+        + option.unwrap(charge.seq(bytes[u32], n))
 }
 
 /// Keep the primary `pkt[from .. from + len]` of the packet at `index` and
@@ -164,13 +170,25 @@ fn past(r: Ring, index: u64, ts: u32, back: u64, since: u64) -> Option[u64] noal
 /// behind it (at most `MAX_DISTANCE`, none before `since`) as redundant blocks,
 /// oldest first. Every block is tagged `pt`. `Full` when `out`'s spare capacity
 /// is short, and nothing is appended.
-pub fn write(mut out: Bytes, pt: u8, r: Ring, index: u64, ts: u32, pkt: Bytes, from: u64, len: u64,
-    most: u8, since: u64) -> Result[(), WriteError] noalloc {
-    let d: u64 = int.widen(if most < MAX_DISTANCE {
-        most
-    } else {
-        MAX_DISTANCE
-    })
+pub fn write(
+    mut out: Bytes,
+    pt: u8,
+    r: Ring,
+    index: u64,
+    ts: u32,
+    pkt: Bytes,
+    from: u64,
+    len: u64,
+    most: u8,
+    since: u64,
+) -> Result[(), WriteError] noalloc {
+    let d: u64 = int.widen(
+        if most < MAX_DISTANCE {
+            most
+        } else {
+            MAX_DISTANCE
+        },
+    )
     let mut size = 1 + len
     let mut back = d
     while back > 0 {

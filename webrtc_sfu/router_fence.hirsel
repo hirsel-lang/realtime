@@ -139,13 +139,19 @@ pub fn purge(r: Router, mut out: peer.Outbox) -> u64 {
 }
 
 /// CAS-5: Set the room's lease on this media unit. An absent deadline blocks media.
-pub fn set_lease_deadline(mut r: Router, room: peer.RoomId, deadline_ns: Option[BootNs],
-    guard_ms: u32) {
+pub fn set_lease_deadline(
+    mut r: Router,
+    room: peer.RoomId,
+    deadline_ns: Option[BootNs],
+    guard_ms: u32,
+) {
     if let Some(ri) = room_at(r, room) {
-        r.rooms[ri].lease = Some(match deadline_ns {
-            Some(dl) => Leased(deadline_ns: dl, guard_ms: guard_ms),
-            None => AwaitingLease,
-        })
+        r.rooms[ri].lease = Some(
+            match deadline_ns {
+                Some(dl) => Leased(deadline_ns: dl, guard_ms: guard_ms),
+                None => AwaitingLease,
+            },
+        )
     }
 }
 
@@ -230,8 +236,12 @@ pub fn first(r: Router, c: Change) -> u16 {
 }
 
 /// Make the receiving section `section` of `who`'s session a publication.
-pub fn publish(mut r: Router, room: peer.RoomId, who: peer.Gen, section: u8) -> Result[
-    PublicationId, RouterError] {
+pub fn publish(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    section: u8,
+) -> Result[PublicationId, RouterError] {
     let id = PublicationId(r.next_publication)
     let _ = add_publication(mut r, room, who, section, id, None, None)?
     r.next_publication += 1
@@ -248,22 +258,36 @@ pub fn next_publication(mut r: Router) -> PublicationId {
 /// Apply one change of the control order to this unit. The first unit checks it
 /// in full; once it answers `Ok`, every other unit applies the same change, with a
 /// publication's `Shape` taken from the first unit's answer.
-pub fn apply(mut r: Router, now: u64, take c: Change, mut out: peer.Outbox) -> Result[Answer,
-    RouterError] {
+pub fn apply(
+    mut r: Router,
+    now: u64,
+    take c: Change,
+    mut out: peer.Outbox,
+) -> Result[Answer, RouterError] {
     apply_with_fmtp(mut r, now, take c, None, mut out)
 }
 
 /// Apply an order that can carry Opus parameters from the publication's home unit.
-pub fn apply_with_fmtp(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
-    mut out: peer.Outbox) -> Result[Answer, RouterError] {
+pub fn apply_with_fmtp(
+    mut r: Router,
+    now: u64,
+    take c: Change,
+    fmtp: Option[Shared[Bytes]],
+    mut out: peer.Outbox,
+) -> Result[Answer, RouterError] {
     let answer = change(mut r, now, take c, fmtp, mut out)
     // RTC-6 follows every change: allocations, the audio gate and the local masks.
     let _ = rebalance(mut r, now, mut out)
     answer
 }
 
-fn change(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
-    mut out: peer.Outbox) -> Result[Answer, RouterError] {
+fn change(
+    mut r: Router,
+    now: u64,
+    take c: Change,
+    fmtp: Option[Shared[Bytes]],
+    mut out: peer.Outbox,
+) -> Result[Answer, RouterError] {
     match take c {
         Negotiate(room: room, who: who, input: input) => {
             let Some(si) = seat_at(r, room, who) else {
@@ -340,8 +364,8 @@ fn change(mut r: Router, now: u64, take c: Change, fmtp: Option[Shared[Bytes]],
             add_down(mut r, room, who, p, section, target, now, mut out)?
             if let Some(mi) = member_at(r, room, who) {
                 let di = option.unwrap(down_at(r, room, who, p))
-                let source = option.unwrap(
-                    peer.binding_source(r.members[mi].session, r.downs[di].track))
+                let source = option
+                    .unwrap(peer.binding_source(r.members[mi].session, r.downs[di].track))
                 return Ok(Bound(source))
             }
             Ok(Done)
@@ -408,8 +432,11 @@ pub fn published_opus_fmtp(r: Router, c: Change) -> Option[Shared[Bytes]] {
 }
 
 /// Fence and erase the room at this unit, including sessions awaiting admission.
-pub fn close_room(mut r: Router, room: peer.RoomId, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+pub fn close_room(
+    mut r: Router,
+    room: peer.RoomId,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
@@ -441,28 +468,42 @@ pub fn close_room(mut r: Router, room: peer.RoomId, mut out: peer.Outbox) -> Res
         }
     }
     erase_room(mut r, ri)
-    list.retain(mut r.parked, scoped fn(m: Member) -> bool {
-        m.who.room != room
-    })
-    list.retain(mut r.posts, scoped fn(p: Post) -> bool {
-        carry_room(p.carried.carry) != room
-    })
-    list.retain(mut r.notices, scoped fn(n: Notice) -> bool {
-        match n {
-            Layers(room: id, ..) => id != room,
-            Speakers(room: id, ..) => id != room,
-            Offer(who: who, ..) => who.room != room,
-            Shut(who: who) => who.room != room,
-            Fault(room: id, ..) => id != room,
-        }
-    })
+    list.retain(
+        mut r.parked,
+        scoped fn(m: Member) -> bool {
+            m.who.room != room
+        },
+    )
+    list.retain(
+        mut r.posts,
+        scoped fn(p: Post) -> bool {
+            carry_room(p.carried.carry) != room
+        },
+    )
+    list.retain(
+        mut r.notices,
+        scoped fn(n: Notice) -> bool {
+            match n {
+                Layers(room: id, ..) => id != room,
+                Speakers(room: id, ..) => id != room,
+                Offer(who: who, ..) => who.room != room,
+                Shut(who: who) => who.room != room,
+                Fault(room: id, ..) => id != room,
+            }
+        },
+    )
     let _ = purge(r, mut out)
     Ok(())
 }
 
 // ---- Revoke and suspend on a unit ----
-fn fence(mut r: Router, room: peer.RoomId, id: u64, epoch: u64, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+fn fence(
+    mut r: Router,
+    room: peer.RoomId,
+    id: u64,
+    epoch: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
@@ -534,8 +575,13 @@ pub fn faulted(r: Router, room: peer.RoomId) -> bool {
 
 // RTC-7 Suspend and resume: routing stops for the room, and every queued entry with
 // a `src` goes from `out` and from the room's pacers. Ingress stays up.
-fn hold(mut r: Router, room: peer.RoomId, bit: u8, on: bool, mut out: peer.Outbox) -> Result[(),
-    RouterError] {
+fn hold(
+    mut r: Router,
+    room: peer.RoomId,
+    bit: u8,
+    on: bool,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
     let Some(ri) = room_at(r, room) else {
         return Error(NoRoom)
     }
@@ -603,8 +649,13 @@ fn drop_seat(mut r: Router, si: u64, notify: bool, mut out: peer.Outbox) {
 }
 
 // RTC-5: a subscription's static playout delay, written by the down-track's home.
-fn playout(mut r: Router, room: peer.RoomId, who: peer.Gen, p: PublicationId, delay: Option[
-    peer.Delay]) -> Result[(), RouterError] {
+fn playout(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    p: PublicationId,
+    delay: Option[peer.Delay],
+) -> Result[(), RouterError] {
     if let Some(d) = delay {
         if d.max > 4095 || d.min > d.max {
             return Error(Limit(4095))

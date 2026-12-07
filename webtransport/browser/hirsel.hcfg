@@ -6,19 +6,29 @@ pkg_v1.Package(
     sources: [("echo.hirsel", "main")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("quic", Published(
-            package: "hirsel.ai/quic",
-            major: 1,
-            root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/quic",
-                rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
-                reference: None,
-                dir: None,
+        (
+            "quic",
+            Published(
+                package: "hirsel.ai/quic",
+                major: 1,
+                root: "sha256:9a81ae5b6d2ebcc5d16c0cb8784c79da831e51cc79c2125c2db6ee6bbe827678",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/quic",
+                    rev: "e3e6459bbb8d8d1b9186c9b996fa078365b42a64",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Net, Clock, Random, Secret],
             ),
-            authority: [Net, Clock, Random, Secret],
-        )),
-        ("webtransport", Path(package: "hirsel.ai/webtransport", major: 1, path: "..", authority: [
-            Random, Secret])),
+        ),
+        (
+            "webtransport",
+            Path(
+                package: "hirsel.ai/webtransport",
+                major: 1,
+                path: "..",
+                authority: [Random, Secret],
+            ),
+        ),
     ],
 )
