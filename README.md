@@ -36,6 +36,9 @@ See [third-party notices](NOTICES.md).
 
 ### SFU endpoints
 
+Build the SFU service with a Hirsel toolchain that provides Runner's pre-upgrade HTTP responder,
+such as [Hirsel `95a8110d`](https://github.com/hirsel-lang/hirsel/commit/95a8110da8be0e20a518fe0042c59d3ff46d47a7).
+
 `--media IP:PORT` binds the first media unit. Each further unit binds the next UDP
 port. `--turn IP:PORT` binds TURN's UDP listener and sets the interface for its
 allocation sockets. A wildcard TURN bind uses the local media interface for its

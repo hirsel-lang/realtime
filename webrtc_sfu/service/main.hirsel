@@ -67,6 +67,7 @@ fn admit(
 }
 
 fn room(mut reg: runner.Registry[Knock, ()]) -> Result[(), runner.RegisterError] {
+    runner.site_http(mut reg, respond_site)
     let state: std.codec.Codec[List[Bytes]] = std.codec.of()
     let message: std.codec.Codec[webrtc_sfu.signal.Signal] = std.codec.of()
     runner.room(
@@ -78,8 +79,8 @@ fn room(mut reg: runner.Registry[Knock, ()]) -> Result[(), runner.RegisterError]
         runner.RoomBounds(
             peers: config.SERVICE_SEATS,
             spokes: config.WIRE_PEERS,
-            state: runner.STATE_MAX,
-            message: runner.MESSAGE_MAX,
+            state: 8192u32,
+            message: 32768u32,
         ),
         4096u64,
         config.ROOM_ARG_BYTES,
@@ -95,24 +96,29 @@ pub fn replay() -> runner.ReplayEntry[Knock, ()] {
     runner.replay_entry(code.describe(room), code.describe(schema), 1048576u64)
 }
 
-fn asset(path: Bytes) -> Option[std.wsock.Asset] {
-    let mut end = list.len(path)
-    for i in 0u64 .. list.len(path) {
-        if path[i] == b'?' && end == list.len(path) {
-            end = i
-        }
+fn respond_site(
+    method: Bytes,
+    target: Bytes,
+    dir: Dir,
+    path: String,
+    report: Option[Stderr],
+) -> Result[std.http.Response, std.http.HandlerError] waits {
+    assets.respond_site(
+        method,
+        target,
+        assets.Site(dir, path: string.from(path), find: asset, sdk: false),
+        report,
+    )
+}
+
+fn asset(path: Bytes) -> Option[assets.SiteAsset] {
+    if path == b"/" {
+        return Some(assets.SiteAsset(name: "index.html", content_type: "text/html; charset=utf-8"))
     }
-    let bare = list.slice(path, 0, end)
-    if bare == b"/" {
-        return Some(std.wsock.Asset(
-            name: string.from("index.html"),
-            content_type: string.from("text/html; charset=utf-8"),
-        ))
-    }
-    if bare == b"/client.js" {
-        return Some(std.wsock.Asset(
-            name: string.from("client.js"),
-            content_type: string.from("text/javascript; charset=utf-8"),
+    if path == b"/client.js" {
+        return Some(assets.SiteAsset(
+            name: "client.js",
+            content_type: "text/javascript; charset=utf-8",
         ))
     }
     None
@@ -164,13 +170,7 @@ fn place_config(
     let mut session = runner.wire_defaults(262144u64, take origin)
     session.n_pool = 33554432u64
     session.local_members = rooms
-    session
-        .site = Some(runner.SiteMount(
-        dir: web,
-        path: "dist",
-        sdk: false,
-        lookup: FixedLookup(asset),
-    ))
+    session.site = Some(runner.SiteMount(dir: web, path: "dist", handler: RegisteredResponder))
     let minting = runner.Mint(
         seed: Door(random: random),
         mint: knock,

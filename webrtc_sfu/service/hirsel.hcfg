@@ -1,10 +1,25 @@
 pkg_v1.Package(
     name: "hirsel.ai/webrtc_sfu_service",
     version: "1.0.1",
-    min_hirsel: "0.4.4",
+    min_hirsel: "0.4.5",
     charge: ChargeV1,
     sources: [("main.hirsel", "main"), ("config.hirsel", "config")],
     dependencies: [
+        (
+            "assets",
+            Published(
+                package: "hirsel.ai/assets",
+                major: 1,
+                root: "sha256:cb6f312e2d1ffaefb419324127476341d75efd70ac179eb285b44f50313e8d3a",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/assets",
+                    rev: "ebd21ed028b96f62a4a738f1d2c220feb329d722",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Dir, Stderr],
+            ),
+        ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         (
             "webrtc_sfu",
