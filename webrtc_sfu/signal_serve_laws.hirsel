@@ -65,7 +65,7 @@ fn sfu_place(
     random: Random,
     tasks: Tasks,
     net: Net,
-    take seats: Sender[runner.RoomHandle],
+    take seats: Sender[runner.RoomHandles],
     trace_sink: Telemetry,
 ) -> runner.PlaceConfig[(), (), (), ()] {
     let mut config = runner.wire_defaults(262144u64, std.http_origin.native_origin())
@@ -111,10 +111,11 @@ fn sfu_place(
 }
 
 // The service's seat: the handle the started place granted.
-fn sfu_seat(seats: Receiver[runner.RoomHandle]) -> signal.RoomSeat waits {
+fn sfu_seat(seats: Receiver[runner.RoomHandles], until: Until) -> signal.RoomSeat waits {
+    let handles = result.unwrap(channel.receive_until(seats, until))
     let keys = result.unwrap(runner.fixture.entry_keys(code.describe(sfu_room)))
     signal.RoomSeat(
-        handle: result.unwrap(channel.receive(seats)),
+        handle: result.unwrap(runner.local_handle(handles, until)),
         key: clone(keys[0]),
         arg: list.new(),
     )
@@ -375,7 +376,7 @@ fn answer_case(
     let (
         seats_to,
         seats,
-    ): (Sender[runner.RoomHandle], Receiver[runner.RoomHandle]) = channel.new(1u64)
+    ): (Sender[runner.RoomHandles], Receiver[runner.RoomHandles]) = channel.new(1u64)
     let running = runner.fixture.start(
         sfu_place(c, random, tasks, net, take seats_to, trace_sink),
         5000u64,
@@ -418,7 +419,7 @@ fn answer_case(
         order_to,
         Open(
             name: signal.room_name(b"room"),
-            seat: sfu_seat(seats),
+            seat: sfu_seat(seats, At(c, until)),
             limits: revoke_limits(),
             embed: take embed,
         ),
@@ -710,7 +711,7 @@ fn spoke_offers_reach_the_service_alone(
     let (
         seats_to,
         seats,
-    ): (Sender[runner.RoomHandle], Receiver[runner.RoomHandle]) = channel.new(1u64)
+    ): (Sender[runner.RoomHandles], Receiver[runner.RoomHandles]) = channel.new(1u64)
     let running = runner.fixture.start(
         sfu_place(c, random, tasks, net, take seats_to, trace_sink),
         5000u64,
@@ -788,7 +789,7 @@ fn spoke_offers_reach_the_service_alone(
         order_to,
         Open(
             name: signal.room_name(b"room"),
-            seat: sfu_seat(seats),
+            seat: sfu_seat(seats, At(c, until)),
             limits: router.RoomLimits(
                 participants: 2,
                 ids: 2,

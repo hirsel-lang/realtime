@@ -158,7 +158,7 @@ fn place_config(
     owners: u64,
     take origin: std.http_origin.OriginPolicy,
     rooms: u64,
-    take seats: Sender[runner.RoomHandle],
+    take seats: Sender[runner.RoomHandles],
     trace_sink: Telemetry,
 ) -> runner.PlaceConfig[Knock, (), Door, ()] {
     let mut session = runner.wire_defaults(262144u64, take origin)
@@ -312,14 +312,11 @@ fn run(
     } else {
         int.saturating_add(start, int.saturating_mul(c.seconds, SECOND))
     }
-    // The room place, and the room handles it grants the SFU: one per pool room.
+    // The room Place grants one pool with a handle for each SFU room.
     let (
         seats_to,
         seats,
-    ): (
-        Sender[runner.RoomHandle],
-        Receiver[runner.RoomHandle],
-    ) = channel.new(int.widen(c.pool.rooms))
+    ): (Sender[runner.RoomHandles], Receiver[runner.RoomHandles]) = channel.new(1u64)
     let room_config = place_config(
         n,
         web,
@@ -442,6 +439,13 @@ fn run(
         let _ = task.join(take running)
         return Error(Exit(status: 3u8))
     }
+    let deadline = At(clock, until)
+    let Ok(take handles) = channel.receive_until(seats, deadline) else {
+        let _ = channel.send(halt, ())
+        let _ = task.join(take relaying)
+        let _ = task.join(take running)
+        return Error(Exit(status: 3u8))
+    }
     say_number(out, "listening", int.widen(endpoints.listen.port))
     // The SFU, on this task.
     let keys = match runner.client.entry_keys(code.describe(room)) {
@@ -472,8 +476,7 @@ fn run(
         let mut arg: Bytes = list.with_capacity(config.ROOM_ARG_BYTES)
         std.codec.put_u32(mut arg, i)
         let name = webrtc_sfu.signal.room_name(arg)
-        // The Place sends its handles once it serves; none comes when it failed to start.
-        let Ok(take handle) = channel.receive(seats) else {
+        let Ok(take handle) = runner.local_handle(handles, deadline) else {
             let _ = channel.send(halt, ())
             let _ = task.join(take relaying)
             let _ = task.join(take running)

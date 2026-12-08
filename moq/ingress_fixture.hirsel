@@ -119,7 +119,7 @@ fn fixture_request(
     }
     match take result {
         Ok(Ok(take outcome)) => finish_uni_header(mut a, mut io, 0, true, take outcome, mut out),
-        Ok(Error(OutOfTime(steps: 512))) => {
+        Ok(Error(OutOfTime(steps: 512, ..))) => {
             if row != NoSteps || list.len(a.uni_heads) != 1 || list.len(out) != 0 {
                 fail("request scope lost its timeout")
             }

@@ -157,7 +157,7 @@ pub fn ingress_fixture_rtp(
                 _ => fail("unexpected fixture row completed"),
             }
         },
-        Ok(Error(OutOfTime(steps: 512))) => {
+        Ok(Error(OutOfTime(steps: 512, ..))) => {
             if row != NoSteps {
                 fail("unexpected request step timeout")
             }
