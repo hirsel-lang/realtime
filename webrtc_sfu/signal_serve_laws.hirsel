@@ -44,12 +44,7 @@ fn sfu_room(mut reg: runner.Registry[(), ()]) -> Result[(), runner.RegisterError
         runner.slots(),
         state,
         message,
-        runner.RoomBounds(
-            peers: 1u32,
-            spokes: 8u32,
-            state: runner.STATE_MAX,
-            message: runner.MESSAGE_MAX,
-        ),
+        runner.RoomBounds(peers: 1u32, spokes: 8u32, state: 8192u32, message: 32768u32),
         4096u64,
         1024u64,
         runner.DEFAULT_STEPS,

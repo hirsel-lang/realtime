@@ -1,7 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
     version: "1.0.2",
-    min_hirsel: "0.4.4",
+    min_hirsel: "0.5.0",
     charge: ChargeV1,
     sources: [
         ("wt_wire.hirsel", "wt_wire"),
@@ -22,10 +22,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/quic",
                 major: 1,
-                root: "sha256:1558bc9a0bde7cd498e10cab19882550a2be3a2fb88e12d7081c3821d7feb2a7",
+                root: "sha256:6456de9e46d3f2bfa68052af8150ae258fda8cff3bf88c60f16c4ed30ddca29d",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/quic",
-                    rev: "59d65e8371ee6562d1428e85741dfc33c399231e",
+                    rev: "c838d04bf9d2160786e7e2ff8646dfad93917054",
                     reference: None,
                     dir: None,
                 ),
@@ -37,10 +37,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 1,
-                root: "sha256:e935c08849602ce3b95d8d5faf75fd76e79f7995076cc4aaf79ce3a236e08884",
+                root: "sha256:e5d55a93a0198f5884fb41d798cd83ca5a61dd9684ca131e0127901150acadba",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h3",
-                    rev: "ebd0cf81692b2d2840e4e58c8fd8dcc3658e623c",
+                    rev: "f676cc085837b88e906388257c7d1329b36e362d",
                     reference: None,
                     dir: None,
                 ),
