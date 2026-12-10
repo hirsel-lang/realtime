@@ -222,10 +222,10 @@ async function start(o: Start) {
   });
   client.observeState(state => note(`state ${state}`));
   await client.whenReady();
-  const api: any = bind(client);
+  const api = bind(client);
   const roomNumber = Number(new URLSearchParams(location.search).get('room') ?? '0');
   if (!Number.isInteger(roomNumber) || roomNumber < 0 || roomNumber > 0xffffffff) throw new Error('invalid room number');
-  room = api.room.main.admit(roomNumber, {
+  room = api.room.modules.main.entries.admit(roomNumber, {
     onMessage: (from: number, message: Signal, direct: boolean) => { void onSignal(from, message, direct); },
     onPeers: () => wake(),
   });

@@ -6,7 +6,10 @@ import subprocess
 
 
 def export(compiler, manifest):
-    return json.loads(subprocess.check_output([compiler, "config", "export", manifest, "--json"]))["value"]
+    data = json.loads(subprocess.check_output([compiler, "config", "export", manifest, "--json"]))
+    if data.get("v") == 2:
+        data = data["result"]
+    return data["value"]
 
 
 def copy_workspace(compiler, checkout, destination):
