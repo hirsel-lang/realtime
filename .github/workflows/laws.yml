@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@0314dff189ea0df89b3021798d265dc904c6fb68
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@cbd15b3df7f60fb5066086db27f07207b7040188
     with:
       allow: '{"media_container":"Dir","dtls":"Random,Secret","replay_receive_laws":"Random,Secret","stun_ice":"Secret","turn":"Random,Secret","webtransport":"Random,Secret","webrtc_sfu":"Net,Clock,Random,Stdout,Tasks,Secret","media_record":"Clock"}'
       add-paths: |-
@@ -62,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@1b344591361cec2073d23d355f3837266d45acfb
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@cbd15b3df7f60fb5066086db27f07207b7040188
         with:
           fixtures: 'true'
       - name: Select the installed Hirsel executable
@@ -107,7 +107,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hirsel-lang/hirsel
-          ref: 100ed067e82f6dcc842d214f905483d031c6ed02 # v0.4.4-pre
+          ref: af035575a7ffafa1f1fcf60aab77fff51a562dad # v0.5.0-pre
           path: hirsel
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -123,7 +123,7 @@ jobs:
           sudo apt-get install -y ffmpeg cmake pkg-config libssl-dev openssl clang
           python3 -m pip install cryptography==44.0.0
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@1b344591361cec2073d23d355f3837266d45acfb
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@cbd15b3df7f60fb5066086db27f07207b7040188
         with:
           fixtures: 'true'
       - name: Select the installed Hirsel executable
