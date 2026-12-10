@@ -103,7 +103,6 @@ pub fn room_in[S, M: codec](
             let starts_image = match kind {
                 Complete(_) => true,
                 Delta => false,
-                Waiting(_) => return
             }
             // Peer numbers belong to an incarnation.
             if a.incarnation != None && a.incarnation != Some(inc) {
