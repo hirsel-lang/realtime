@@ -68,7 +68,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/media_container@1", LockRow(
             kind: Member(
-                version: "1.0.2",
+                version: "1.0.3",
                 dir: "media_container",
             ),
             edges: ["hirsel.ai/media_bits@1", "std@1"],
@@ -82,7 +82,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/moq@1", LockRow(
             kind: Member(
-                version: "1.0.1",
+                version: "1.0.2",
                 dir: "moq",
             ),
             edges: ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "std@1"],
@@ -111,7 +111,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/rtp_jitter@1", LockRow(
             kind: Member(
-                version: "1.0.2",
+                version: "1.0.3",
                 dir: "rtp_jitter",
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/media_bits@1", "hirsel.ai/rtp@1", "std@1"],
@@ -126,7 +126,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/sframe@1", LockRow(
             kind: Member(
-                version: "1.0.2",
+                version: "1.0.3",
                 dir: "sframe",
             ),
             edges: ["hirsel.ai/media_bits@1", "replay@1", "std@1"],
