@@ -1,3 +1,5 @@
+//! EBML and WebM/Matroska cluster and block reading and writing.
+
 // EBML framing and Matroska blocks. Offsets are local to a caller byte window.
 pub type Error =
     Truncated

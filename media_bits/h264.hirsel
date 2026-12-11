@@ -1,3 +1,5 @@
+//! H.264 NAL unit and RFC 6184 RTP payload parsing.
+
 // RFC 6184 packetization mode 0 and 1. Each input starts at the NAL or RTP
 // payload header. Offsets are in bytes relative to that input.
 pub type Error = Truncated | InvalidNal | InvalidRbsp | UnsupportedPacket | WrongParameterSet

@@ -1,3 +1,5 @@
+//! Sans-IO TURN (RFC 8656) relay client and server allocations, permissions, and channels.
+
 // TURN-6: the client's state, timers and requests. Responses are in client_rx.hirsel.
 /// Bytes the caller leaves before lo for send_to (a Send indication to an IPv6 peer).
 pub const HEADROOM: u64 = 48

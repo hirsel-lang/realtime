@@ -1,3 +1,5 @@
+//! RFC 6716 Opus TOC and frame duration parsing.
+
 // RFC 6716 §3. Frame durations are in samples at the RTP clock rate of 48 kHz.
 pub type Mode = Silk | Hybrid | Celt
 

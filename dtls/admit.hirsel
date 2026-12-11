@@ -1,3 +1,5 @@
+//! Sans-IO DTLS 1.2 handshake, cookie admission, record protection, and DTLS-SRTP key export.
+
 const CLIENT_HELLO: u8 = 1
 
 const COOKIE: u64 = 32

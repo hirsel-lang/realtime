@@ -1,3 +1,5 @@
+//! RTP receive reorder buffer and frame assembly pipeline.
+
 // The receive pipeline of one RTP stream (README §§2-4): a reorder buffer
 // keyed by the extended sequence index, frame boundaries, and the events
 // Frame, Gap and NeedKeyframe. Sans-IO: the caller passes arrival times and

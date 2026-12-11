@@ -1,3 +1,5 @@
+//! HEVC (H.265) NAL unit and parameter-set header parsing.
+
 // ITU-T H.265 §§7.3.1–7.3.2. Inputs are individual NAL units without
 // start codes or length prefixes. Parameter-set readers expose header fields.
 pub type Error = Truncated | InvalidNal | InvalidRbsp

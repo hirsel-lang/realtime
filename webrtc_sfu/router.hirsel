@@ -1,3 +1,5 @@
+//! Media-unit room router, track publications, down-tracks, and subscriber fan-out.
+
 // RTC-5, RTC-6 and RTC-7 on one media unit (webrtc spec, slices S4 and S5): rooms,
 // fences, publications, down-tracks, fan-out in the subscriber's wire identity,
 // stable target maps and negotiated keyframe requests. The router is sans-IO. Every

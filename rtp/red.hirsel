@@ -1,3 +1,5 @@
+//! RFC 2198 redundant audio payload encoding and decoding.
+
 // RTP-13: RFC 2198 redundant audio data, pure and sans-IO.
 pub type Error: key = Short | Overrun | Max | Full
 

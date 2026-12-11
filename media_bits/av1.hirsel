@@ -1,3 +1,5 @@
+//! AV1 OBU bitstream and RTP payload descriptor parsing.
+
 // AV1 bitstream §5.3 and AV1 RTP payload format §4.5.
 pub type Error = Truncated | InvalidHeader | InvalidLength
 

@@ -1,3 +1,5 @@
+//! Per-track Ogg Opus, WebM, and fragmented MP4 recording writers.
+
 // media_record's per-track files (README §4): Ogg Opus for audio, WebM for
 // VP8, VP9 and AV1, fragmented MP4 for H.264. Frames are written as they come
 // from rtp_jitter, never transcoded. Times are nanoseconds on the recording's

@@ -1,7 +1,9 @@
 pkg_v1.Package(
     name: "hirsel.ai/turn",
-    version: "1.0.2",
+    version: "1.0.3",
     min_hirsel: "0.5.0",
+    description: Some("Sans-IO TURN (RFC 8656) relay client and server allocation, channel, and permission state machines."),
+    topics: Some(["turn", "stun", "webrtc", "relay", "networking"]),
     charge: ChargeV1,
     sources: [
         ("types.hirsel", "turn"),

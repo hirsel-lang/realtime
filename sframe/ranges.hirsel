@@ -1,3 +1,5 @@
+//! SFrame clear-range layouts, Annex B escaping, and codec range rules.
+
 // Clear-range layouts, the Annex B escapes and the codec range rules (docs/spec/sframe.md SFRAME-9, SFRAME-10).
 pub type Escape = Bare | AnnexB
 

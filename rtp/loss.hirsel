@@ -1,3 +1,5 @@
+//! Packet loss tracking and RTCP NACK generation.
+
 pub type NackConfig {
     window: u32,
     retry_ns: u64,

@@ -1,3 +1,5 @@
+//! Bridge forwarding WebRTC SFU tracks into Media over QUIC (MoQ) publishers.
+
 // MOQ-8 applies RTC-7 control and socket fences to the MoQ publisher.
 pub type BridgeMode: key = StreamsOnly | DatagramsOnly | StreamsAndDatagrams
 

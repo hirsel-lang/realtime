@@ -1,3 +1,5 @@
+//! RFC 3550 RTP fixed header parsing and serialization.
+
 pub type Error = Short | Version | Csrc | Extension | Padding | Buffer | Index
 
 pub type Block =

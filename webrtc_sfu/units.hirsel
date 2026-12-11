@@ -1,3 +1,5 @@
+//! Multi-unit SFU topology and control-to-media unit fencing.
+
 // RTC-5 units and RTC-7's fence across them (webrtc spec, slice S5). Every media unit
 // runs one Router over its own socket; unit 0 is the control unit, which makes every
 // control call. A unit's steps are separate functions so a test can interleave them

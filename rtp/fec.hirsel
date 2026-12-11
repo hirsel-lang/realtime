@@ -1,3 +1,5 @@
+//! FlexFEC-03 forward error correction repair packet encoding and recovery.
+
 // RTP-14: FlexFEC-03 repair packets as libwebrtc's FlexfecReceiver reads them, pure
 // and sans-IO. A group XORs up to 15 packets of one media SSRC; its repair packet
 // carries the XOR of their first two bytes, lengths, timestamps and bytes 12 on,

@@ -1,3 +1,5 @@
+//! Multi-node SFU room cascading, remote down-tracks, and dynacast distribution.
+
 // CAS-2 & CAS-3: Thin cascade distribution adapter over `router.Observer` and a
 // virtual unit door. Room membership, publications, local down-tracks, dynacast
 // wanted masks + pause delay, keyframe coalescing, fences, suspension causes, and

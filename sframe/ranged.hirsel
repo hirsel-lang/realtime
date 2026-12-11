@@ -1,3 +1,5 @@
+//! RFC 9605 SFrame end-to-end media frame sealing, opening, and ranged framing.
+
 // The ranged framing's seal and open (docs/spec/sframe.md SFRAME-9), part of module sframe.
 // ---------------------------------------------------------------- the ranged framing (SFRAME-9)
 fn is_annexb(f: ranges.Framing) -> bool noalloc {

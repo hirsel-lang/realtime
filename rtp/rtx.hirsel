@@ -1,3 +1,5 @@
+//! RFC 4588 RTP retransmission packet wrapping and unwrapping.
+
 pub type Rtx = Repair(u16, u64) | Probe
 
 pub fn unwrap(h: header.Header, pkt: Bytes) -> Result[Rtx, header.Error] noalloc {

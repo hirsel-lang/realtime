@@ -1,3 +1,5 @@
+//! RFC 7845 Ogg Opus identification and comment header codecs.
+
 // RFC 7845 identification and comment packets for Ogg Opus.
 pub type Error =
     Truncated

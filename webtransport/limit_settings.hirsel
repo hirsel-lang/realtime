@@ -1,3 +1,5 @@
+//! Resource quota settings for WebTransport endpoints.
+
 // The resource document accepts quotas. The endpoint owner supplies origin separately.
 pkg type Limits {
     sessions: u16,

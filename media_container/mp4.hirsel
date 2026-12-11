@@ -1,3 +1,5 @@
+//! ISO BMFF and fragmented MP4 box reading and writing.
+
 // ISO BMFF box ranges. Bounds are offsets into the supplied byte window.
 pub type Error = Truncated | InvalidBox | InvalidTrack | InvalidFragment | Unsupported | ShortBuffer
 

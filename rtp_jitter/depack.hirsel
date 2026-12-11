@@ -1,3 +1,5 @@
+//! Per-codec RTP payload depacketization into complete media frames.
+
 // Per-codec frame assembly over media_bits (README §3). Each function takes
 // the RTP payloads of one frame, in sequence order, and returns the frame's
 // key flag and data, or an error when the payloads do not form one frame.

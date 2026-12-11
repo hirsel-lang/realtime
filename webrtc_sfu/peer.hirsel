@@ -1,3 +1,5 @@
+//! Per-peer ICE, DTLS, SRTP, and outbound SSRC session state.
+
 // RTC-3 PeerSession and RTC-4 outbound SSRCs (webrtc spec, slice S3).
 pub type Class: key = Stun | Dtls | Rtp | Rtcp | Drop
 

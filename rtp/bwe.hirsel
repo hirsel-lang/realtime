@@ -1,3 +1,5 @@
+//! Delay-based bandwidth estimation and overuse detection.
+
 pub type Usage: key = Normal | Overuse | Underuse
 
 pub type Config {

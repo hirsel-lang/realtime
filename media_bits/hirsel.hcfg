@@ -1,7 +1,9 @@
 pkg_v1.Package(
     name: "hirsel.ai/media_bits",
-    version: "1.0.3",
+    version: "1.0.4",
     min_hirsel: "0.5.0",
+    description: Some("Codec bitstream and RTP payload parsers for Opus, AAC, H.264, HEVC, VP8, VP9, and AV1."),
+    topics: Some(["media", "codecs", "video", "audio", "bitstream"]),
     charge: ChargeV1,
     sources: [
         ("aac.hirsel", "aac"),

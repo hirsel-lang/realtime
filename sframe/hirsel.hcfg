@@ -1,7 +1,9 @@
 pkg_v1.Package(
     name: "hirsel.ai/sframe",
-    version: "1.0.3",
+    version: "1.0.4",
     min_hirsel: "0.5.0",
+    description: Some("RFC 9605 SFrame end-to-end media encryption with clear-range and Annex B framing."),
+    topics: Some(["sframe", "e2ee", "crypto", "webrtc", "media"]),
     charge: ChargeV1,
     sources: [
         ("sframe.hirsel", "sframe"),

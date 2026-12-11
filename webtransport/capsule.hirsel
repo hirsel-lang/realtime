@@ -1,3 +1,5 @@
+//! WebTransport over HTTP/3 session lifecycle, capsules, streams, flow control, and certificate hashes.
+
 // WT-3 steps 4 to 6: a live session's CONNECT stream carries HTTP/3 DATA frames whose
 // payloads are capsules (RFC 9297 §3). WT_CLOSE_SESSION and the stream's end close the
 // session, WT_DRAIN_SESSION asks it to finish, and flow-control capsules update credit.

@@ -1,3 +1,5 @@
+//! Sent-packet ring buffer for RTX retransmission lookup and throttling.
+
 pub type Lookup = Found(u64) | Missing | Throttled | BeforeSwitch
 
 // An index is at most 2^48 - 1 (RTP-2), so this marks an empty slot.

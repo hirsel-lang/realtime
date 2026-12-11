@@ -1,3 +1,5 @@
+//! Real-host cascade node binary for three-node WebRTC SFU room verification.
+
 // KS5 real-host node binary for law K10 `three_node_room_on_boat` (docs/spec/sfu_cascade.md).
 //
 // Runs a real Hirsel SFU cascade node (`single`, `home`, or `edge`) over real OS UDP

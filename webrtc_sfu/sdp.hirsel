@@ -1,3 +1,5 @@
+//! WebRTC SDP offer/answer parsing, negotiation, and serialization.
+
 pub type Media: key = Audio | Video | Application
 
 pub type Direction: key = SendRecv | SendOnly | RecvOnly | Inactive

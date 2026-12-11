@@ -1,3 +1,5 @@
+//! WebTransport over HTTP/3 wire constants and framing helpers.
+
 pub const STREAM_WT: u64 = 0x54
 
 pub const SIGNAL_WT_BIDI: u64 = 0x41

@@ -1,3 +1,5 @@
+//! Virtual SFU down-track unit recording published room streams to container files.
+
 // media_record (README): a virtual down-track of the Router. The recorder is
 // one more unit (RTC-5): its seats live on it, the control order reaches it
 // like any unit, and the home units post it the plaintext `Media` of every

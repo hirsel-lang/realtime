@@ -1,3 +1,5 @@
+//! MoQ Transport sessions, subscriptions, publishing, and tenant-scoped relay caching.
+
 // MOQ-6 tenant-scoped relay cache with MEM-24 logical size accounting, fair-share eviction,
 // cross-publisher deduplication / malformed-track detection, and FETCH range assembly.
 pub type RelayLimits: key {

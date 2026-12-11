@@ -1,3 +1,5 @@
+//! Sans-IO room signaling adapter bridging client messages to SFU control actions.
+
 // RTC-8: signaling through runner.room (webrtc spec, slice S7). The adapter is sans-IO.
 // `room_in` takes the room client's `RoomIn` entries in order and answers with `RoomOut`;
 // `step` drives the control order on the control unit, unit 0, one call in flight, and

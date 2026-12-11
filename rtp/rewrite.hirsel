@@ -1,3 +1,5 @@
+//! Subscriber-side RTP sequence, timestamp, and SSRC rewriting.
+
 // One subscriber's outgoing stream, made from the source packets it receives
 // (RTP-11). Indices are extended source indices; timestamps are signed
 // extended source timestamps; the answers are outgoing numbers.

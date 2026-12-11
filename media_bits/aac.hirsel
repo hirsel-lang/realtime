@@ -1,3 +1,5 @@
+//! ISO/IEC 14496-3 AudioSpecificConfig and ADTS bitstream parsing.
+
 // ISO/IEC 14496-3 AudioSpecificConfig and ISO/IEC 13818-7 ADTS.
 pub type Error = Truncated | InvalidHeader | Unsupported
 

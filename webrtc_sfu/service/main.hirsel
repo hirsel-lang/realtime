@@ -1,3 +1,5 @@
+//! Single-host WebRTC SFU service running signaling, media routing, and TURN places.
+
 // The SFU deployment on one host (webrtc.md S7 and N1; turn.md U8 and TURN-8): one process
 // runs three places side by side.
 // - The room place: a runner place with numbered rooms whose message is `webrtc_sfu.signal.Signal`. It

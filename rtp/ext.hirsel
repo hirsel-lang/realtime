@@ -1,3 +1,5 @@
+//! RTP one-byte and two-byte header extension encoding and decoding.
+
 pub type Kind: key =
     Mid
     | Rid

@@ -1,3 +1,5 @@
+//! Codec-independent frame metadata extracted per RTP packet for forwarding.
+
 // The frame facts a forwarder needs per RTP packet (rtp spec RTP-11), from
 // the codec payload. Target i is bit i of the 32-bit masks:
 // - needs: target i needs this frame;

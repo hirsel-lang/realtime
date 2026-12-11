@@ -1,3 +1,5 @@
+//! RTP transport profile settings and bandwidth estimator configuration.
+
 pub type Settings {
     bwe: Option[Estimator],
     pacer: Option[Pacing],

@@ -1,3 +1,5 @@
+//! Container format detection and track metadata probing for MP4 and WebM.
+
 pub type Error = Mp4(mp4.VodError) | Webm(webm.ProbeError) | ShortRead | Io(IoError)
 
 pub type Format = Mp4Vod(mp4.Vod) | WebmVod(webm.WebmProbe)

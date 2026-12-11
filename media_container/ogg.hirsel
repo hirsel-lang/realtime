@@ -1,3 +1,5 @@
+//! RFC 3533 Ogg page framing reader and writer.
+
 // RFC 3533 page framing. Byte views are valid for the duration of the call.
 pub type Error =
     Truncated

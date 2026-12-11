@@ -1,3 +1,5 @@
+//! Per-stream RTP reception and loss statistics.
+
 pub type Seen: key = Counted | Held | Restarted
 
 // RFC 3550 A.1's MAX_DROPOUT and MAX_MISORDER.

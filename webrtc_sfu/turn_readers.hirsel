@@ -1,3 +1,5 @@
+//! Runtime TURN relay stream and datagram reader integration for the SFU.
+
 const STREAM_READ_BYTES: u64 = 4096
 
 const STREAM_READ_TASK_BYTES: u64 = 8192

@@ -1,3 +1,5 @@
+//! Prioritized RTP send pacer for audio, retransmit, video, and padding.
+
 pub type Class: key = Audio | Retransmit | Video | Padding
 
 pub type Next[Q] = Send(Q) | Probe(u32, u8) | Pad(u8) | Wait(u64) | Idle

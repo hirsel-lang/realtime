@@ -1,3 +1,5 @@
+//! MoQ Transport control message, object, and track property wire codecs.
+
 // moqt-23 §9 control messages: Type, Length, then a body that must fill the Length exactly.
 /// One control message. `properties` are Track Properties (moqt-23 §8.4), the rest of the
 /// body. `PublishSkipped`'s namespace is the suffix after its SUBSCRIBE_TRACKS prefix, and

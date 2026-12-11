@@ -1,3 +1,5 @@
+//! Container-independent media track, colour, and sample descriptions.
+
 pub type Colour {
     primaries: u16,
     transfer: u16,

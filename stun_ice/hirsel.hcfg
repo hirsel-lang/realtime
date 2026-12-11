@@ -1,7 +1,9 @@
 pkg_v1.Package(
     name: "hirsel.ai/stun_ice",
-    version: "1.0.2",
+    version: "1.0.3",
     min_hirsel: "0.5.0",
+    description: Some("STUN (RFC 8489) message codecs and ICE (RFC 8445) connectivity checks and candidate pairing."),
+    topics: Some(["stun", "ice", "webrtc", "nat", "networking"]),
     charge: ChargeV1,
     sources: [
         ("stun.hirsel", "stun_ice"),

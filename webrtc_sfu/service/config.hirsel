@@ -1,3 +1,5 @@
+//! Static launch configuration schema for the WebRTC SFU service.
+
 // The exported entry has a static schema. The service sizes the listener's live
 // connections and the SFU's media admissions from its launch plan.
 pub const WIRE_PEERS: u32 = int.narrow(runner.WIRE_OWNER_LIMIT)

@@ -1,3 +1,5 @@
+//! RTP-to-NTP wall-clock timestamp alignment from RTCP sender reports.
+
 // README §5: RTP timestamp to sender wall clock, anchored by the latest RTCP
 // sender report (RFC 3550 §6.4.1). Two streams of one sender share the NTP
 // clock, so their wall times line up audio and video.

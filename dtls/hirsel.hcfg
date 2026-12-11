@@ -1,7 +1,9 @@
 pkg_v1.Package(
     name: "hirsel.ai/dtls",
-    version: "1.0.2",
+    version: "1.0.3",
     min_hirsel: "0.5.0",
+    description: Some("Sans-IO DTLS 1.2 handshake and record layer with RFC 5764 DTLS-SRTP key export."),
+    topics: Some(["dtls", "tls", "webrtc", "srtp", "networking"]),
     charge: ChargeV1,
     sources: [
         ("wire.hirsel", "dtls"),

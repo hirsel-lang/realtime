@@ -1,3 +1,5 @@
+//! Extended 64-bit RTP sequence number unwrapping.
+
 pub type Index = Index(u64) | Before | Beyond
 
 const LAST_INDEX: u64 = 0xffffffffffff

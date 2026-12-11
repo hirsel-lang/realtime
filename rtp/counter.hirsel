@@ -1,3 +1,5 @@
+//! Outgoing codec picture-ID and dependency-descriptor counter rewriting.
+
 // A codec counter of one outgoing stream (RTP-11): picture IDs, TL0PICIDX
 // and dependency descriptor frame numbers, mapped from source pictures to
 // output values of a fixed width.

@@ -1,3 +1,5 @@
+//! Loopback WebTransport server echoing bidirectional streams and datagrams for browser interop.
+
 // T5's loopback-only server. It echoes a bidi stream in bounded chunks and
 // echoes the browser's datagrams through WebTransport.
 type Echo {
