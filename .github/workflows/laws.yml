@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@eeeda9776ad1305c35e17d9a0a47b491930e57c1
     with:
       allow: '{"media_container":"Dir","dtls":"Random,Secret","replay_receive_laws":"Random,Secret","stun_ice":"Secret","turn":"Random,Secret","webtransport":"Random,Secret","webrtc_sfu":"Net,Clock,Random,Stdout,Tasks,Secret","media_record":"Clock"}'
       add-paths: |-
