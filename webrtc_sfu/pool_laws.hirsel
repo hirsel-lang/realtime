@@ -580,7 +580,7 @@ fn m12_step_bridge(mut r: M12Rig, hold_staged: bool) waits {
     let mut batch: List[UdpPacket] = list.with_capacity(64)
     if let Ok(got) = host.udp_recv(mut r.s_bridge, mut rx, mut batch, At(r.clock, now + 1)) {
         for i in 0u64 .. got {
-            let UdpPacket(peer: from, at: at, len: len, truncated: tr, ecn: ecn) = batch[i]
+            let UdpPacket(peer: from, at: at, len: len, truncated: tr, ecn: ecn, ..) = batch[i]
             if tr {
                 continue
             }
@@ -605,7 +605,7 @@ fn m12_step_sub(mut r: M12Rig) waits {
     let mut batch: List[UdpPacket] = list.with_capacity(64)
     if let Ok(got) = host.udp_recv(mut r.s_sub, mut rx, mut batch, At(r.clock, now + 1)) {
         for i in 0u64 .. got {
-            let UdpPacket(peer: from, at: at, len: len, truncated: tr, ecn: ecn) = batch[i]
+            let UdpPacket(peer: from, at: at, len: len, truncated: tr, ecn: ecn, ..) = batch[i]
             if tr {
                 continue
             }

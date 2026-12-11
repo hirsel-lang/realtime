@@ -305,7 +305,14 @@ fn run(take s: Start) waits {
         // drain's events before the next drain starts.
         handle_events(mut adapter, mut hub, list.new(), now)
         for i in 0u64 .. got {
-            let UdpPacket(peer: from, at: at, len: len, truncated: truncated, ecn: ecn) = packets[i]
+            let UdpPacket(
+                peer: from,
+                at: at,
+                len: len,
+                truncated: truncated,
+                ecn: ecn,
+                ..,
+            ) = packets[i]
             if !truncated && len != 0 {
                 receive_datagram(mut hub, now.ns, from, ecn, mut rx, at, len, mut events)
                 if list.len(events) != 0 {

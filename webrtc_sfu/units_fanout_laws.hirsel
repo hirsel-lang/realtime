@@ -539,7 +539,7 @@ fn socket_drain(mut h: Hall, i: u64) -> List[(Addr, Bytes)] waits {
             break
         }
         for j in 0u64 .. n {
-            let UdpPacket(peer: from, at, len, truncated: _, ecn: _) = batch[j]
+            let UdpPacket(peer: from, at, len, truncated: _, ecn: _, ..) = batch[j]
             list.push(mut got, (from, copy_of(list.slice(rx, at, at + len))))
         }
     }
@@ -689,7 +689,7 @@ fn doorbell_retries_after_refusal(
     let Ok(1) = host.udp_recv(mut receiver_socket, mut data, mut packets, At(clock, until)) else {
         fail("the worker received no retried doorbell")
     }
-    let UdpPacket(peer: from, at: _, len, truncated, ecn: _) = packets[0]
+    let UdpPacket(peer: from, at: _, len, truncated, ecn: _, ..) = packets[0]
     if from != first || len != 0 || truncated {
         fail("expected the sending unit's empty UDP doorbell")
     }
@@ -747,7 +747,7 @@ fn media_queue_holds_the_unit_burst(
     let Ok(1) = host.udp_recv(mut into, mut buffer, mut packets, At(clock, until)) else {
         fail("the loopback receive failed")
     }
-    let UdpPacket(peer: _, at: _, len, truncated, ecn: _) = packets[0]
+    let UdpPacket(peer: _, at: _, len, truncated, ecn: _, ..) = packets[0]
     if truncated || len != 1500 || !same(buffer, data) {
         fail("the admitted UDP datagram was truncated")
     }

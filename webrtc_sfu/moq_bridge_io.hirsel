@@ -364,7 +364,14 @@ fn run(take s: Start) waits {
             carried(mut b, now, take msg)
         }
         for i in 0u64 .. got {
-            let UdpPacket(peer: from, at: at, len: len, truncated: truncated, ecn: ecn) = packets[i]
+            let UdpPacket(
+                peer: from,
+                at: at,
+                len: len,
+                truncated: truncated,
+                ecn: ecn,
+                ..,
+            ) = packets[i]
             if !truncated && len != 0 {
                 receive(mut b, now, from, ecn, mut rx, at, len)
             }

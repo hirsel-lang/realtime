@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
-    version: "1.0.4",
+    version: "1.0.5",
     min_hirsel: "0.5.0",
     description: Some("WebTransport over HTTP/3 sessions, bidirectional and unidirectional streams, capsules, and datagrams."),
     topics: Some(["webtransport", "http3", "quic", "networking", "realtime"]),
@@ -24,13 +24,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/quic",
                 major: 1,
-                root: "sha256:77f8e638e6104a4500e4c2dc023464884ae826d88bee86dfe459ff7c3d192397",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/quic",
-                    rev: "01446fb4207c422377d00481662633edaca13742",
-                    reference: None,
-                    dir: None,
-                ),
+                root: "sha256:f09e01f44764d370a526c128311e93469e14fe4c183ca5af88ab2ebc83f53084",
+                locator: Registry("https://pkg.hirsel.ai"),
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
@@ -39,18 +34,30 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 1,
-                root: "sha256:18fa8d5a12232c766e45e8d16023fa4df7dcf83b4b6d509238326186bfe7dbe5",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/h3",
-                    rev: "da3f7e243c9bc73cf357605fc11a20007e97be4f",
-                    reference: None,
-                    dir: None,
-                ),
+                root: "sha256:af36428ca241fb229b4a1c4a6c789bb7caeffd67f7f09f89b305b46dffa6bd45",
+                locator: Registry("https://pkg.hirsel.ai"),
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
     ],
     tests: Some(Tests(
+        dependencies: Some([
+            (
+                "http_wire",
+                Published(
+                    package: "hirsel.ai/http_wire",
+                    major: 1,
+                    root: "sha256:f6c36cb676d1c0fd43591fc7a29108259e1e6927be3fe3b3fe9a830de43156fe",
+                    locator: Git(
+                        url: "https://github.com/hirsel-lang/http_wire",
+                        rev: "57835a20d315cd1ab3105d609d5df64360ec7f08",
+                        reference: None,
+                        dir: None,
+                    ),
+                    authority: [],
+                ),
+            ),
+        ]),
         sources: [
             ("laws.hirsel", "laws"),
             ("session_laws.hirsel", "laws"),
