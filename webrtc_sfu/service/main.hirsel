@@ -532,22 +532,19 @@ fn run(
         Ok(_) => (),
         Error(Bind(e, addr)) => say(out, webrtc_sfu.signal.net_error(e, UdpBind, addr)),
         Error(e) => {
-            let mut line = string.from("served error ")
-            string.push_u64(
-                mut line,
-                match e {
-                    Router(re) => int.widen(webrtc_sfu.signal.code(re)),
-                    Bind(_, _) => 100,
-                    Identity => 101,
-                    Spawn => 102,
-                    Units => 103,
-                    Timers(_) => 104,
-                    FundingBound(_) => 108,
-                    Queues => 105,
-                    Bridge(_) => 106,
-                    AdvertisedAddress => 109,
-                },
-            )
+            let code: u64 = match e {
+                Router(re) => int.widen(webrtc_sfu.signal.code(re)),
+                Bind(_, _) => 100,
+                Identity => 101,
+                Spawn => 102,
+                Units => 103,
+                Timers(_) => 104,
+                FundingBound(_) => 108,
+                Queues => 105,
+                Bridge(_) => 106,
+                AdvertisedAddress => 109,
+            }
+            let line = "served error \(code)"
             say(out, line)
         },
     }

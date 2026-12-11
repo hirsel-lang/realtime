@@ -240,7 +240,6 @@ fn turn_uri(server: Addr) -> String {
     if let V6(..) = server.ip {
         string.push(mut uri, "]")
     }
-    string.push(mut uri, ":")
-    string.push_u64(mut uri, int.widen(server.port))
+    string.push(mut uri, ":\(server.port)")
     take uri
 }

@@ -322,7 +322,7 @@ fn wt_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "wt_varints(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b)))")
                 string.push(mut out, ")")
             },
         ),
@@ -366,7 +366,7 @@ fn wt_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "qpack_section(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b)))")
                 string.push(mut out, ")")
             },
         ),
@@ -487,7 +487,7 @@ fn reviewed_qpack_name(class: u8) -> String {
 
 fn reviewed_consumed(n: u64) -> Bytes {
     let mut text = string.from("consumed=")
-    string.push_u64(mut text, n)
+    string.push(mut text, "\(n)")
     let mut out: Bytes = list.new()
     list.append(mut out, string.as_bytes(text))
     take out

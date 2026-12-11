@@ -913,7 +913,7 @@ fn e2_hex(mut msg: String, b: Bytes) {
     string.push(mut msg, "\n ")
     for i in 0u64 .. e2_min(list.len(b), 96) {
         string.push(mut msg, " ")
-        string.push_u64(mut msg, int.widen(b[i]))
+        string.push(mut msg, "\(b[i])")
     }
 }
 
@@ -923,9 +923,9 @@ fn e2_same(a: E2Trace, b: E2Trace, what: String) {
         if a.events[i] != b.events[i] {
             let mut msg = string.from(what)
             string.push(mut msg, ": event ")
-            string.push_u64(mut msg, i)
+            string.push(mut msg, "\(i)")
             string.push(mut msg, " differs (to ")
-            string.push_u64(mut msg, int.widen(a.events[i][0]))
+            string.push(mut msg, "\(a.events[i][0])")
             string.push(mut msg, ")")
             e2_hex(mut msg, a.events[i])
             e2_hex(mut msg, b.events[i])
@@ -935,9 +935,9 @@ fn e2_same(a: E2Trace, b: E2Trace, what: String) {
     if list.len(a.events) != list.len(b.events) {
         let mut msg = string.from(what)
         string.push(mut msg, ": ")
-        string.push_u64(mut msg, list.len(a.events))
+        string.push(mut msg, "\(list.len(a.events)))")
         string.push(mut msg, " events in the clear, ")
-        string.push_u64(mut msg, list.len(b.events))
+        string.push(mut msg, "\(list.len(b.events)))")
         string.push(mut msg, " scrambled")
         fail(take msg)
     }

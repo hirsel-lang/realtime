@@ -73,7 +73,7 @@ const BRIDGE_ENCODINGS_PER_PUB: u64 = 4
 
 fn decimal_bytes(n: u64) -> Bytes {
     let mut s = string.from("")
-    string.push_u64(mut s, n)
+    string.push(mut s, "\(n)")
     let raw = string.as_bytes(s)
     let mut out: Bytes = list.with_capacity(list.len(raw))
     list.append(mut out, raw)

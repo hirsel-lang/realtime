@@ -151,8 +151,7 @@ fn say_endpoint(out: Stdout, label: String, addr: Addr) waits {
     let mut line = string.from(label)
     string.push(mut line, " ")
     std.net.push_ip(mut line, addr.ip)
-    string.push(mut line, " port ")
-    string.push_u64(mut line, int.widen(addr.port))
+    string.push(mut line, " port \(addr.port)")
     say(out, line)
 }
 

@@ -530,11 +530,11 @@ fn enumerate(case: Case, negative: bool) -> u64 {
                 if !negative {
                     let mut m = string.from(why)
                     string.push(mut m, " (case ")
-                    string.push_u64(mut m, case_number(case))
+                    string.push(mut m, "\(case_number(case)))")
                     string.push(mut m, ", schedule ")
                     for who in order {
                         let n: u64 = int.widen(who)
-                        string.push_u64(mut m, n)
+                        string.push(mut m, "\(n)")
                     }
                     string.push(mut m, ")")
                     fail(take m)

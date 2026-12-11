@@ -46,7 +46,7 @@ fn origin_route(
     std.http.websocket_upgrade(
         req,
         policy,
-        Some("hirsel.13"),
+        Some("hirsel.14"),
         4096,
         Encoded(list.new(), origin_session),
     )
@@ -101,7 +101,7 @@ fn origin_request(origin: Option[String], repeated: bool) -> Bytes {
     let mut request: Bytes = list.with_capacity(512)
     list.append(
         mut request,
-        b"GET /hirsel HTTP/1.1\r\nHost: server\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: hirsel.13\r\n",
+        b"GET /hirsel HTTP/1.1\r\nHost: server\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: hirsel.14\r\n",
     )
     if let Some(value) = origin {
         list.append(mut request, b"Origin: ")
@@ -170,7 +170,7 @@ fn wsock_origin(
     if allowed {
         if status != 101
             || response
-                != b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: hirsel.13\r\n\r\n" {
+                != b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: hirsel.14\r\n\r\n" {
             fail("wsock did not establish an admitted session")
         }
     } else if status != 403

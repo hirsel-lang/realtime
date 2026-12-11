@@ -35,7 +35,7 @@ fn endpoint_config(r: Random) -> quic.EndpointConfig {
 
 fn admission(port: u16) -> webtransport.Admission {
     let mut authority = string.from("127.0.0.1:")
-    string.push_u64(mut authority, int.widen(port))
+    string.push(mut authority, "\(port)")
     let mut authorities: List[String] = list.with_capacity(1)
     list.push(mut authorities, take authority)
     webtransport.Admission(authorities: take authorities)
@@ -62,7 +62,7 @@ fn hash_text(digest: Inline[u8, 32]) -> String {
         list.push(mut octets, digest[index])
     }
     let mut text = string.new()
-    std.hex.encode(mut text, octets)
+    string.push(mut text, "\(octets:x)")
     text
 }
 
@@ -111,7 +111,7 @@ fn echo(mut wt: webtransport.Endpoint, mut q: quic.Endpoint, mut stream: Echo) -
 
 fn ready(out: Stdout, port: u16, pins: List[quic.handshake.Pin]) waits {
     let mut msg = string.from("ready ")
-    string.push_u64(mut msg, int.widen(port))
+    string.push(mut msg, "\(port)")
     for pin in pins {
         if let Cert(digest) = pin {
             string.push(mut msg, " ")
@@ -134,7 +134,7 @@ fn report_quic(raw: List[quic.Event], out: Stdout) waits {
 
 fn report_code(out: Stdout, prefix: String, code: u64) waits {
     let mut msg = string.from(prefix)
-    string.push_u64(mut msg, code)
+    string.push(mut msg, "\(code)")
     line(out, msg)
 }
 
@@ -260,7 +260,7 @@ pub fn main(
                 Closed(s: _, code: code, reason: reason) => {
                     let mut msg = string.from("closed ")
                     string.push(mut msg, "\(code) ")
-                    std.hex.encode(mut msg, reason)
+                    string.push(mut msg, "\(reason:x)")
                     line(out, msg)
                     return Ok(())
                 },

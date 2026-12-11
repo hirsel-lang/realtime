@@ -42,12 +42,7 @@ fn invalid_rule(dir: NetDirection, ip: Ip, bits: u8, lo: u16, hi: u16) -> String
         },
     )
     std.net.push_ip(mut text, ip)
-    string.push(mut text, "/")
-    string.push_u64(mut text, int.widen(bits))
-    string.push(mut text, " ")
-    string.push_u64(mut text, int.widen(lo))
-    string.push(mut text, "-")
-    string.push_u64(mut text, int.widen(hi))
+    string.push(mut text, "/\(bits) \(lo)-\(hi)")
     take text
 }
 

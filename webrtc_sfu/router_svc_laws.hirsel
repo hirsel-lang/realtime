@@ -83,7 +83,7 @@ fn svc_bodies(l: Taken, want: Bytes, what: String) {
         let mut msg = string.from(what)
         for k in l.got {
             string.push(mut msg, " ")
-            string.push_u64(mut msg, k)
+            string.push(mut msg, "\(k)")
         }
         fail(take msg)
     }
@@ -190,9 +190,9 @@ fn svc_budget_forwards_decodable_targets() -> Result[(), router.RouterError] {
     svc_closed(mid.t)
     if router.published_mask(r, room, pv) != Some(1) || plis != 0 || firs != 2 {
         let mut msg = string.from("publisher demand must stay on one encoding. PLI ")
-        string.push_u64(mut msg, plis)
+        string.push(mut msg, "\(plis)")
         string.push(mut msg, " FIR ")
-        string.push_u64(mut msg, firs)
+        string.push(mut msg, "\(firs)")
         fail(take msg)
     }
     Ok(())

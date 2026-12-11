@@ -37,9 +37,7 @@ fn hex_of(r: Random, n: u64) -> Bytes {
 fn host_candidate(at: Addr) -> Bytes {
     let mut c = string.from("1 1 udp 2130706431 ")
     std.net.push_ip(mut c, at.ip)
-    string.push(mut c, " ")
-    string.push_u64(mut c, int.widen(at.port))
-    string.push(mut c, " typ host")
+    string.push(mut c, " \(at.port) typ host")
     string.into_bytes(take c)
 }
 

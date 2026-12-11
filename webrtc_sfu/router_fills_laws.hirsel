@@ -128,7 +128,7 @@ fn expect_taken(
         string.push(mut msg, ": got")
         for k in l.got {
             string.push(mut msg, " ")
-            string.push_u64(mut msg, k)
+            string.push(mut msg, "\(k)")
         }
         fail(take msg)
     }
@@ -181,7 +181,7 @@ fn expect_marks(l: Taken, ends: Bytes, what: String) {
         if l.heads[j].marker != want {
             let mut msg = string.from(what)
             string.push(mut msg, ": marker at capture packet ")
-            string.push_u64(mut msg, l.got[j])
+            string.push(mut msg, "\(l.got[j])")
             fail(take msg)
         }
     }
@@ -243,7 +243,7 @@ fn expect_dd(l: Taken, packets: List[Bytes], what: String) {
         if !ok {
             let mut msg = string.from(what)
             string.push(mut msg, ": descriptor at capture packet ")
-            string.push_u64(mut msg, l.got[j])
+            string.push(mut msg, "\(l.got[j])")
             fail(take msg)
         }
     }

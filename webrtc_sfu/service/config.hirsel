@@ -391,7 +391,7 @@ pub fn message(e: ConfigError) -> String {
         UnitCount => string.from(USAGE),
         OwnerLimit => {
             let mut line = string.from("room plan exceeds the signaling owner limit ")
-            string.push_u64(mut line, runner.WIRE_OWNER_LIMIT)
+            string.push(mut line, "\(runner.WIRE_OWNER_LIMIT)")
             take line
         },
         MediaPorts => string.from("media ports must be in 1..65535"),

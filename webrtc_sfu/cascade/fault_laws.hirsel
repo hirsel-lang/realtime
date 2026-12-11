@@ -1489,7 +1489,7 @@ fn cascade_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "cascade_wire(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b)))")
                 string.push(mut out, ")")
             },
         ),
@@ -1508,7 +1508,7 @@ fn cascade_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "cascade_burst(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b)))")
                 string.push(mut out, ")")
             },
         ),

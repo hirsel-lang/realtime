@@ -84,7 +84,7 @@ fn hevc_string(prefix: String, record: Bytes) -> Result[String, Error] {
             'H'
         },
     )
-    string.push_u64(mut out, int.widen(record[12]))
+    string.push(mut out, "\(record[12])")
     let mut end = 12u64
     while end > 6 && record[end - 1] == 0 {
         end -= 1
