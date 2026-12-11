@@ -96,7 +96,10 @@ fn pool_builds(mut t: PoolSig) waits {
         list.append(mut ufrag, b"ufrags")
         let digit: u8 = int.narrow(p)
         list.push(mut ufrag, 0x30 + digit)
-        let (take sock, local_at) = result.unwrap(host.udp_bind(t.h.net, addr_of(p), SOCK))
+        let (
+            take sock,
+            local_at,
+        ) = result.unwrap(host.udp_bind(t.h.net, addr_of(p), sock_options()))
         let wide: u64 = int.widen(p)
         let Rig(
             p: take session,

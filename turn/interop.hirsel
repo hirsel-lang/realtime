@@ -12,7 +12,16 @@ const MS: u64 = 1000000
 
 const SECOND: u64 = 1000000000
 
-const SOCKET: UdpOptions = UdpOptions(slots: 16, slot_bytes: 65536, recv_bytes: 0, send_bytes: 0)
+fn socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 16,
+        slot_bytes: 65536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const CONN: u64 = 1
 
@@ -172,7 +181,10 @@ fn run_client(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
         let (reader, writer) = net.split(take socket)
         Connection(take reader, take writer, list.new(), turn.framer())
     } else {
-        let (take socket, _) = result.unwrap(host.udp_bind(n, std.net.localhost(0), SOCKET))
+        let (
+            take socket,
+            _,
+        ) = result.unwrap(host.udp_bind(n, std.net.localhost(0), socket_options()))
         Datagrams(take socket)
     }
     let mut cl = result.unwrap(turn.client(c, server, take username, take password))
@@ -332,9 +344,15 @@ fn serve(
 
 fn run_relay(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
     let realm = copy_of(string.as_bytes(argument(a, 1)))
-    let (take server_socket, local) = result.unwrap(host.udp_bind(n, std.net.localhost(0), SOCKET))
+    let (
+        take server_socket,
+        local,
+    ) = result.unwrap(host.udp_bind(n, std.net.localhost(0), socket_options()))
     let mut server = take server_socket
-    let (take pool_socket, relayed) = result.unwrap(host.udp_bind(n, std.net.localhost(0), SOCKET))
+    let (
+        take pool_socket,
+        relayed,
+    ) = result.unwrap(host.udp_bind(n, std.net.localhost(0), socket_options()))
     let mut pool = take pool_socket
     let (take owned_listener, _) = result.unwrap(host.listen(n, local, 4))
     let mut listener = take owned_listener

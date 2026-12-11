@@ -455,9 +455,9 @@ fn repair_is_edge_local(tasks: Tasks) -> Result[(), ()] waits {
     cascade.register_node(mut dir, home_id, K4_HOME_ADDR, single_pin(clone(home_pin)))
     cascade.register_node(mut dir, a_id, K4_EDGE_A_ADDR, single_pin(take a_pin))
     cascade.register_node(mut dir, b_id, K4_EDGE_B_ADDR, single_pin(take b_pin))
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K4_HOME_ADDR, K_SOCKET))
-    let (take s_a, _) = result.unwrap(host.udp_bind(vnet, K4_EDGE_A_ADDR, K_SOCKET))
-    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K4_EDGE_B_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K4_HOME_ADDR, k_socket_options()))
+    let (take s_a, _) = result.unwrap(host.udp_bind(vnet, K4_EDGE_A_ADDR, k_socket_options()))
+    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K4_EDGE_B_ADDR, k_socket_options()))
     let pins = cascade.peer_pins(dir)
     let t_home = task.spawn(
         tasks,

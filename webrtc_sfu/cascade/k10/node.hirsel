@@ -21,12 +21,16 @@ fn room_name() -> Bytes {
     b"room-k10"
 }
 
-const SOCKET_OPTS: UdpOptions = UdpOptions(
-    slots: 128,
-    slot_bytes: 2048,
-    recv_bytes: 0,
-    send_bytes: 0,
-)
+fn k10_socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 128,
+        slot_bytes: 2048,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const HIST_BUCKETS: u64 = 5001
 
@@ -818,7 +822,7 @@ fn run_home(
         webrtc_sfu.cascade.hub_bytes(lim, 8),
     ))
     let mut n = new_k10_node(clock, random, nid, lim, p_start, p_count, total)
-    let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, SOCKET_OPTS))
+    let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, k10_socket_options()))
     let mut sock = take sock_in
     let start_ns = host.mono_ns(clock)
     let _ = result
@@ -973,7 +977,7 @@ fn run_edge(
         webrtc_sfu.cascade.hub_bytes(lim, 4),
     ))
     let mut n = new_k10_node(clock, random, nid, lim, p_start, p_count, total)
-    let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, SOCKET_OPTS))
+    let (take sock_in, _) = result.unwrap(host.udp_bind(net, bind_addr, k10_socket_options()))
     let mut sock = take sock_in
     let start_ns = host.mono_ns(clock)
     let _ = result

@@ -188,7 +188,7 @@ fn revoke_run(net: Net, clock: Clock, held: Held, arm: Arm) waits {
             out: _,
         ) = established_as(7490, one_recv, who, addr_of(9), 64, b"ufragp9")
         drop(take p)
-        let (take sock, _) = result.unwrap(host.udp_bind(h.net, addr_of(9), SOCK))
+        let (take sock, _) = result.unwrap(host.udp_bind(h.net, addr_of(9), sock_options()))
         list.push(
             mut h.peers,
             Peer(

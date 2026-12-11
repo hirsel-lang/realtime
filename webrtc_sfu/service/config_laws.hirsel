@@ -39,7 +39,14 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     s.relay_allocations = 2
     let c = plan(s, std.http_origin.native_origin()) ?=> |e| message(e)
     let n = webrtc_sfu.signal.narrow(c.endpoints, parent)?
-    let options = UdpOptions(slots: 1, slot_bytes: 2048, recv_bytes: 0, send_bytes: 0)
+    let options = UdpOptions(
+        slots: 1,
+        slot_bytes: 2048,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
     let media_a = Addr(ip: V4(127, 0, 0, 1), port: base + 1u16)
     let media_b = Addr(ip: V4(127, 0, 0, 1), port: base + 2u16)
     let alternate = Addr(ip: V4(127, 0, 0, 2), port: base + 1u16)

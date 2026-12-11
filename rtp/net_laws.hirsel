@@ -6,7 +6,16 @@ const MEDIA_SSRC: u32 = 0x11111111
 
 const RTX_SSRC: u32 = 0x22222222
 
-const SOCKET: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+fn socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 256,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const SENDER: Addr = Addr(ip: V4(10, 0, 0, 1), port: 5004)
 
@@ -323,8 +332,8 @@ fn run(tasks: Tasks, config: std.sim.udp.Config, seed: u64, scripted: bool) -> (
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, SOCKET))
-    let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, SOCKET))
+    let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, socket_options()))
+    let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, socket_options()))
     let sending = task.spawn(tasks, bytes 4194304, Sender(socket: take send_socket, clock), sender)
     let receiving = task.spawn(
         tasks,
@@ -752,7 +761,14 @@ fn congestion_backoff(tasks: Tasks) -> Result[(), ()] waits {
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+    let wide = UdpOptions(
+        slots: 1024,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
@@ -885,7 +901,14 @@ fn policer_converges_to_policed_rate(tasks: Tasks) -> Result[(), ()] waits {
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+    let wide = UdpOptions(
+        slots: 1024,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
@@ -954,7 +977,14 @@ fn inherent_loss_does_not_collapse(tasks: Tasks) -> Result[(), ()] waits {
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let wide = UdpOptions(slots: 1024, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+    let wide = UdpOptions(
+        slots: 1024,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))
     let sending = task.spawn(

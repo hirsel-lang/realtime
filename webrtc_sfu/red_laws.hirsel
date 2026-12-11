@@ -234,12 +234,16 @@ const PLAIN_RX: Addr = Addr(ip: V4(10, 0, 0, 3), port: 5004)
 
 const SFU_TX: Addr = Addr(ip: V4(10, 0, 0, 1), port: 5004)
 
-const RED_SOCKET: UdpOptions = UdpOptions(
-    slots: 256,
-    slot_bytes: 1536,
-    recv_bytes: 0,
-    send_bytes: 0,
-)
+fn red_socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 256,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const RED_FRAMES: u64 = 500
 
@@ -453,9 +457,12 @@ fn red_bursty(tasks: Tasks, enter: u64, seed: u64, sends_red: bool) -> (RedCount
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let (take sfu, _) = result.unwrap(host.udp_bind(network, SFU_TX, RED_SOCKET))
-    let (take red_socket, _) = result.unwrap(host.udp_bind(network, RED_RX, RED_SOCKET))
-    let (take plain_socket, _) = result.unwrap(host.udp_bind(network, PLAIN_RX, RED_SOCKET))
+    let (take sfu, _) = result.unwrap(host.udp_bind(network, SFU_TX, red_socket_options()))
+    let (take red_socket, _) = result.unwrap(host.udp_bind(network, RED_RX, red_socket_options()))
+    let (
+        take plain_socket,
+        _,
+    ) = result.unwrap(host.udp_bind(network, PLAIN_RX, red_socket_options()))
     let red_task = task.spawn(
         tasks,
         bytes 16777216,

@@ -838,11 +838,11 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     }
     // 1. Stand up sim.udp with 20% loss (200,000 ppm) and 1 ms delay.
     let (net, clock, take served) = sim_net_with(tasks, 8812, 200000, MS)
-    let (take s0, b0) = result.unwrap(host.udp_bind(net, M12_U0, SOCK))
-    let (take s1, b1) = result.unwrap(host.udp_bind(net, M12_U1, SOCK))
-    let (take s2, b2) = result.unwrap(host.udp_bind(net, M12_U2, SOCK))
-    let (take s_bridge, b_addr) = result.unwrap(host.udp_bind(net, M12_BRIDGE_ADDR, SOCK))
-    let (take s_sub, _) = result.unwrap(host.udp_bind(net, M12_SUB_ADDR, SOCK))
+    let (take s0, b0) = result.unwrap(host.udp_bind(net, M12_U0, sock_options()))
+    let (take s1, b1) = result.unwrap(host.udp_bind(net, M12_U1, sock_options()))
+    let (take s2, b2) = result.unwrap(host.udp_bind(net, M12_U2, sock_options()))
+    let (take s_bridge, b_addr) = result.unwrap(host.udp_bind(net, M12_BRIDGE_ADDR, sock_options()))
+    let (take s_sub, _) = result.unwrap(host.udp_bind(net, M12_SUB_ADDR, sock_options()))
     // 4-unit pool: u0 control, u1 X's home, u2 Y's home, u3 virtual subscriber unit (MoQ bridge).
     let (d0, take c0, take m0) = result.unwrap(units.inboxes(b0, 0, 4, TEST_PLANE))
     let (d1, take c1, take m1) = result.unwrap(units.inboxes(b1, 1, 4, TEST_PLANE))
@@ -978,7 +978,7 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
     let y = gen_of(2)
     let seat_bridge = gen_of(3)
     let one_pub = unit_offer(1, b"96", b"97", b"1", b"3")
-    let (take sx, ax) = result.unwrap(host.udp_bind(net, addr_of(1), SOCK))
+    let (take sx, ax) = result.unwrap(host.udp_bind(net, addr_of(1), sock_options()))
     let Rig(
         p: take px_s,
         c: _,
@@ -986,7 +986,7 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
         out: _,
     ) = established_as(8810, one_pub, peer.Participant(gen: x, room: room), ax, 64, b"ufragbx")
     result.unwrap(units.park(mut u1, take px_s))
-    let (take sy, ay) = result.unwrap(host.udp_bind(net, addr_of(2), SOCK))
+    let (take sy, ay) = result.unwrap(host.udp_bind(net, addr_of(2), sock_options()))
     let mut y_offer = minimal_head(b" a c m")
     let video_start = list.len(minimal_head(b" a c"))
     list.append(mut y_offer, list.slice(one_pub, video_start, list.len(one_pub)))

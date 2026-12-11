@@ -2,7 +2,16 @@
 // Every unit runs `units.turn` over its own simulated socket, and every browser has
 // a socket of its own. One task drives them all in turn, so each datagram a unit
 // writes is captured at its writer (the tap) in the order it was committed.
-const SOCK: UdpOptions = UdpOptions(slots: 256, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+fn sock_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 256,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const KIND_RTP: u8 = 0
 
@@ -72,9 +81,9 @@ fn hall(net: Net, clock: Clock, seed: u64) -> Hall waits {
 // The hall over three sockets bound at `a0`, `a1` and `a2`; the units' doors name
 // the addresses the binds return, so a port 0 bind on loopback works too.
 fn hall_at(net: Net, clock: Clock, seed: u64, a0: Addr, a1: Addr, a2: Addr) -> Hall waits {
-    let (take s0, b0) = result.unwrap(host.udp_bind(net, a0, SOCK))
-    let (take s1, b1) = result.unwrap(host.udp_bind(net, a1, SOCK))
-    let (take s2, b2) = result.unwrap(host.udp_bind(net, a2, SOCK))
+    let (take s0, b0) = result.unwrap(host.udp_bind(net, a0, sock_options()))
+    let (take s1, b1) = result.unwrap(host.udp_bind(net, a1, sock_options()))
+    let (take s2, b2) = result.unwrap(host.udp_bind(net, a2, sock_options()))
     let mut w = three_units_at(seed, b0, b1, b2)
     units.seam(mut w.u0, 0, true)
     units.seam(mut w.u1, 0, true)
@@ -301,7 +310,7 @@ fn join_unit(
     mark: u8,
 ) -> (u64, Result[router.Answer, router.RouterError]) waits {
     let who = peer.Participant(gen: g, room: room_id())
-    let (take sock, local_at) = result.unwrap(host.udp_bind(h.net, at, SOCK))
+    let (take sock, local_at) = result.unwrap(host.udp_bind(h.net, at, sock_options()))
     let Rig(
         p: take p,
         c: _,

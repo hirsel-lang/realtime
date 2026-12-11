@@ -7,7 +7,16 @@ const K_EDGE_ADDR: Addr = Addr(ip: V4(10, 1, 0, 2), port: 4501)
 
 const K_ROGUE_ADDR: Addr = Addr(ip: V4(10, 1, 0, 3), port: 4502)
 
-const K_SOCKET: UdpOptions = UdpOptions(slots: 64, slot_bytes: 1792, recv_bytes: 0, send_bytes: 0)
+fn k_socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 64,
+        slot_bytes: 1792,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 const K_END: u64 = 5000 * MS
 
@@ -473,9 +482,9 @@ fn cascade_path_case(tasks: Tasks, limits: cascade.LinkLimits) -> Result[(), ()]
     if term != 1 {
         fail("first claim did not yield term 1")
     }
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K_HOME_ADDR, K_SOCKET))
-    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, K_EDGE_ADDR, K_SOCKET))
-    let (take s_rogue, _) = result.unwrap(host.udp_bind(vnet, K_ROGUE_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K_HOME_ADDR, k_socket_options()))
+    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, K_EDGE_ADDR, k_socket_options()))
+    let (take s_rogue, _) = result.unwrap(host.udp_bind(vnet, K_ROGUE_ADDR, k_socket_options()))
     let allowed = cascade.peer_pins(dir)
     let t_home = task.spawn(
         tasks,
@@ -767,7 +776,7 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
     let mut twice: Bytes = list.new()
     hello_bytes(a_id, mut twice)
     hello_bytes(a_id, mut twice)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K9B_HOME_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K9B_HOME_ADDR, k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 16777216,
@@ -789,7 +798,7 @@ fn listed_node_hello_bound_to_pin(tasks: Tasks) -> Result[(), ()] waits {
     let mut n = 0u64
     for take sc in take scripts {
         let addr = Addr(ip: V4(10, 1, 0, int.narrow(32 + n)), port: 4520)
-        let (take s, _) = result.unwrap(host.udp_bind(vnet, addr, K_SOCKET))
+        let (take s, _) = result.unwrap(host.udp_bind(vnet, addr, k_socket_options()))
         list.push(
             mut raws,
             task.spawn(

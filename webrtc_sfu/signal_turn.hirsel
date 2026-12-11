@@ -52,7 +52,14 @@ pub fn relay_allocation_limit(p: RelaySocketPlan) -> u64 {
 }
 
 pub fn relay_udp_options(p: RelaySocketPlan) -> UdpOptions {
-    UdpOptions(slots: p.slots, slot_bytes: p.slot_bytes, recv_bytes: 0, send_bytes: 0)
+    UdpOptions(
+        slots: p.slots,
+        slot_bytes: p.slot_bytes,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
 }
 
 pub fn relay_udp_buffer_bytes(p: RelaySocketPlan) -> u64 {

@@ -664,7 +664,14 @@ fn doorbell_retries_after_refusal(
     network: Net,
     clock: Clock,
 ) -> Result[(), router.RouterError] waits {
-    let options = UdpOptions(slots: 8, slot_bytes: 1536, recv_bytes: 0, send_bytes: 0)
+    let options = UdpOptions(
+        slots: 8,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
     let (take socket0, first) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket1, second) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket2, third) = result.unwrap(host.udp_bind(network, LOOPBACK, options))

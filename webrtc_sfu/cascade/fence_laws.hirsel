@@ -402,8 +402,8 @@ fn run_k1_drift_arm(tasks: Tasks, seed: u64, home_ppm: i64, edge_ppm: i64) waits
     let b_id = cascade.node_id(b"edge-b-k1")
     let mut pins: List[cascade.PeerPins] = list.with_capacity(1)
     push_node_pin(mut pins, b_id, take b_pin)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K1_HOME_ADDR, K_SOCKET))
-    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K1_EDGE_B_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K1_HOME_ADDR, k_socket_options()))
+    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K1_EDGE_B_ADDR, k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 14680064,
@@ -1234,9 +1234,9 @@ fn fence_reaches_every_node(tasks: Tasks) -> Result[(), ()] waits {
     let mut pins: List[cascade.PeerPins] = list.with_capacity(2)
     push_node_pin(mut pins, a_id, take a_pin)
     push_node_pin(mut pins, b_id, take b_pin)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K2_HOME_ADDR, K_SOCKET))
-    let (take s_a, _) = result.unwrap(host.udp_bind(vnet, K2_EDGE_A_ADDR, K_SOCKET))
-    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K2_EDGE_B_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K2_HOME_ADDR, k_socket_options()))
+    let (take s_a, _) = result.unwrap(host.udp_bind(vnet, K2_EDGE_A_ADDR, k_socket_options()))
+    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, K2_EDGE_B_ADDR, k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 14680064,
@@ -1557,15 +1557,17 @@ fn impostor_hello_keeps_fence_waiting(tasks: Tasks) -> Result[(), ()] waits {
     let mut pins: List[cascade.PeerPins] = list.with_capacity(2)
     push_node_pin(mut pins, a_id, take a_pin)
     push_node_pin(mut pins, b_id, take b_pin)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K9F_HOME_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K9F_HOME_ADDR, k_socket_options()))
     let (
         take s_a,
         _,
-    ) = result.unwrap(host.udp_bind(vnet, Addr(ip: V4(10, 10, 0, 2), port: 4591), K_SOCKET))
+    ) = result
+        .unwrap(host.udp_bind(vnet, Addr(ip: V4(10, 10, 0, 2), port: 4591), k_socket_options()))
     let (
         take s_b,
         _,
-    ) = result.unwrap(host.udp_bind(vnet, Addr(ip: V4(10, 10, 0, 3), port: 4592), K_SOCKET))
+    ) = result
+        .unwrap(host.udp_bind(vnet, Addr(ip: V4(10, 10, 0, 3), port: 4592), k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 14680064,

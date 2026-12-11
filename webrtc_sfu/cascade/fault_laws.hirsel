@@ -728,9 +728,9 @@ fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
     let a_id = cascade.node_id(b"edge-a-k6")
     let mut pins: List[cascade.PeerPins] = list.with_capacity(1)
     push_node_pin(mut pins, a_id, take a_pin)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K6_HOME_ADDR, K_SOCKET))
-    let (take s_a1, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A_ADDR, K_SOCKET))
-    let (take s_a2, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A2_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, K6_HOME_ADDR, k_socket_options()))
+    let (take s_a1, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A_ADDR, k_socket_options()))
+    let (take s_a2, _) = result.unwrap(host.udp_bind(vnet, K6_EDGE_A2_ADDR, k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 14680064,
@@ -1137,9 +1137,9 @@ fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] wa
     let old_id = cascade.node_id(b"old-home-term")
     let new_id = cascade.node_id(b"new-home-term")
     let edge_id = cascade.node_id(b"edge-term")
-    let (take s_old, _) = result.unwrap(host.udp_bind(vnet, KT_OLD_HOME_ADDR, K_SOCKET))
-    let (take s_new, _) = result.unwrap(host.udp_bind(vnet, KT_NEW_HOME_ADDR, K_SOCKET))
-    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KT_EDGE_ADDR, K_SOCKET))
+    let (take s_old, _) = result.unwrap(host.udp_bind(vnet, KT_OLD_HOME_ADDR, k_socket_options()))
+    let (take s_new, _) = result.unwrap(host.udp_bind(vnet, KT_NEW_HOME_ADDR, k_socket_options()))
+    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KT_EDGE_ADDR, k_socket_options()))
     let t_old = task.spawn(
         tasks,
         bytes 12582912,
@@ -1382,8 +1382,8 @@ fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
     }
     let mut pins: List[cascade.PeerPins] = list.with_capacity(1)
     push_node_pin(mut pins, e_id, take e_pin)
-    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, KD_HOME_ADDR, K_SOCKET))
-    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KD_EDGE_ADDR, K_SOCKET))
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, KD_HOME_ADDR, k_socket_options()))
+    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KD_EDGE_ADDR, k_socket_options()))
     let t_home = task.spawn(
         tasks,
         bytes 14680064,

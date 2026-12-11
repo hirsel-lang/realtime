@@ -789,7 +789,7 @@ fn relay_net_datagram(mut net: RelayNet, client: turn.Client, payload: Bytes) {
     let mut read = relay_net_call(mut net, key)
     let n = provide.fill(mut net.port, mut read, payload)
     let mut packets: List[UdpStaged] = list.with_capacity(1)
-    list.push(mut packets, UdpStaged(peer: SFU_MEDIA, len: n, appended: n, ecn: 0))
+    list.push(mut packets, UdpStaged(peer: SFU_MEDIA, len: n, appended: n, ecn: 0, stamp: None))
     if n != list.len(payload) || provide.fill_packets(mut net.port, mut read, take packets) != 1 {
         fail("could not stage a datagram on the virtual allocation")
     }

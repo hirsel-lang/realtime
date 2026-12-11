@@ -402,12 +402,16 @@ const SEND_NS: u64 = 10000000000
 
 const UDP_PAYLOAD: u64 = 100
 
-const LOSS_SOCKET: UdpOptions = UdpOptions(
-    slots: 256,
-    slot_bytes: 1536,
-    recv_bytes: 0,
-    send_bytes: 0,
-)
+fn loss_socket_options() -> UdpOptions noalloc {
+    UdpOptions(
+        slots: 256,
+        slot_bytes: 1536,
+        recv_bytes: 0,
+        send_bytes: 0,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+}
 
 /// UDP payload k: k in its first 8 bytes, then payload k's pattern.
 fn numbered(k: u64) -> Bytes {
@@ -599,9 +603,12 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
         captures: list.new(),
     )
     let served = task.spawn(tasks, bytes 8388608, take server, std.sim.udp.serve)
-    let (take server_socket, _) = result.unwrap(host.udp_bind(network, SERVER, LOSS_SOCKET))
-    let (take pool_socket, _) = result.unwrap(host.udp_bind(network, POOL_1, LOSS_SOCKET))
-    let (take peer_socket, _) = result.unwrap(host.udp_bind(network, PEER_1, LOSS_SOCKET))
+    let (
+        take server_socket,
+        _,
+    ) = result.unwrap(host.udp_bind(network, SERVER, loss_socket_options()))
+    let (take pool_socket, _) = result.unwrap(host.udp_bind(network, POOL_1, loss_socket_options()))
+    let (take peer_socket, _) = result.unwrap(host.udp_bind(network, PEER_1, loss_socket_options()))
     let relaying = task.spawn(
         tasks,
         bytes 8388608,
@@ -614,7 +621,7 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
         EchoPeer(socket: take peer_socket, clock),
         echo_peer,
     )
-    let mut socket = result.unwrap(host.udp_open(network, false, LOSS_SOCKET))
+    let mut socket = result.unwrap(host.udp_open(network, false, loss_socket_options()))
     let rnd = provide.random(seed + 1)
     let mut cl = result
         .unwrap(turn.client(turn.client_defaults(), SERVER, username(), user_password()))
