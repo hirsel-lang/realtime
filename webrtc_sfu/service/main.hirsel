@@ -184,53 +184,53 @@ fn place_config(
         (),
         Door,
     ] = runner.Grants(attempt: None, call: None, claim: None, bind: Some(take minting))
-    let mut place: runner.PlaceConfig[
+    let mut serving: runner.ServingConfig[
         Knock,
         (),
         Door,
         (),
-    ] = runner.PlaceConfig(
-        startup: None,
-        backing: runner.memory_backing(),
-        sizes: store.default_settings(),
-        selection: Current(0u64),
-        place: code.describe(room),
-        n_place: 1048576u64,
-        schema: code.describe(schema),
-        session: session,
-        max_sessions: owners,
-        proxies: list.new(),
-        publisher_bytes: Some(4194304u64),
-        listen: Network(listen),
-        net: n,
-        tasks: tasks,
-        clock: c,
-        random: random,
-        telemetry: trace_sink,
-        stop: runner.Stop(lag_ms: 1u64, grace_ms: 1000u64),
-        wire: Some(runner.wire(code.describe(bind_caller), 4096u64, 65536u64)),
-        grants: Some(take grants),
-        triggers: None,
-        idle: None,
-        http: None,
-        members: Some(runner.local_members(
-            store.Caller(issuer: SERVICE_ISSUER, subject: list.new()),
-            take seats,
-        )),
+    ] = result
+        .unwrap(runner.authenticated(
+        n,
+        trace_sink,
+        runner.wire(code.describe(bind_caller), 4096u64, 65536u64),
+        take grants,
+        None,
+    ))
+    runner.serve_session(mut serving, take session)
+    runner.serve_max_sessions(mut serving, owners)
+    runner.serve_publisher_bytes(mut serving, Some(4194304u64))
+    runner.serve_stop(mut serving, runner.Stop(lag_ms: 1u64, grace_ms: 1000u64))
+    runner.serve_members(
+        mut serving,
+        runner.local_members(store.Caller(issuer: SERVICE_ISSUER, subject: list.new()), take seats),
     )
     // config.plan refused an owner count above the Wire limit, and the argument bound is
     // ROOM_ARG_BYTES, so the relay is always sized.
-    place
-        .session
-        .n_relay = option
-        .unwrap(runner.room_relay_bytes(
-        place,
+    assert(runner.serve_room_relay(
+        mut serving,
         rooms,
         config.SERVICE_SEATS,
         config.WIRE_PEERS,
         config.ROOM_ARG_BYTES,
     ))
-    take place
+    result
+        .unwrap(runner.serving_place_config(
+        runner.memory_backing(),
+        Current(0u64),
+        code.describe(room),
+        code.describe(schema),
+        runner.StorePolicy(
+            settings: store.default_settings(),
+            triggers: runner.triggers.empty_entries(),
+            allowance: 1048576u64,
+        ),
+        Network(listen),
+        tasks,
+        c,
+        random,
+        take serving,
+    ))
 }
 
 // The relay-only plan (TURN-7): relay only to the media units' ports, from the TURN host.

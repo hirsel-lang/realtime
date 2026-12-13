@@ -67,27 +67,17 @@ fn sfu_place(
     config.n_pool = 33554432u64
     config.n_relay = 4194304u64
     config.local_members = 1u64
-    runner.PlaceConfig(
-        startup: None,
-        backing: runner.memory_backing(),
-        sizes: store.default_settings(),
-        selection: Current(0u64),
-        place: code.describe(sfu_room),
-        n_place: 1048576u64,
-        schema: code.describe(sfu_schema),
-        session: config,
-        max_sessions: 8u64,
-        proxies: list.new(),
-        publisher_bytes: Some(4194304u64),
-        listen: Network(std.net.localhost(0u16)),
+    let mut serving: runner.ServingConfig[
+        (),
+        (),
+        (),
+        (),
+    ] = result
+        .unwrap(runner.authenticated(
         net,
-        tasks,
-        clock: c,
-        random,
-        telemetry: trace_sink,
-        stop: runner.Stop(lag_ms: 1u64, grace_ms: 1000u64),
-        wire: Some(runner.wire(code.describe(sfu_bound), 4096u64, 65536u64)),
-        grants: Some(runner.Grants(
+        trace_sink,
+        runner.wire(code.describe(sfu_bound), 4096u64, 65536u64),
+        runner.Grants(
             attempt: None,
             call: None,
             claim: None,
@@ -97,12 +87,33 @@ fn sfu_place(
                 mint_bytes: 4096u64,
                 mint_steps: runner.DEFAULT_STEPS,
             )),
-        )),
-        triggers: None,
-        idle: None,
-        http: None,
-        members: Some(runner.local_members(store.Caller(issuer: 2u8, subject: b"sfu"), take seats)),
+        ),
+        None,
+    ))
+    runner.serve_session(mut serving, take config)
+    runner.serve_publisher_bytes(mut serving, Some(4194304u64))
+    runner.serve_stop(mut serving, runner.Stop(lag_ms: 1u64, grace_ms: 1000u64))
+    runner.serve_members(
+        mut serving,
+        runner.local_members(store.Caller(issuer: 2u8, subject: b"sfu"), take seats),
     )
+    result
+        .unwrap(runner.serving_place_config(
+        runner.memory_backing(),
+        Current(0u64),
+        code.describe(sfu_room),
+        code.describe(sfu_schema),
+        runner.StorePolicy(
+            settings: store.default_settings(),
+            triggers: runner.triggers.empty_entries(),
+            allowance: 1048576u64,
+        ),
+        Network(std.net.localhost(0u16)),
+        tasks,
+        c,
+        random,
+        take serving,
+    ))
 }
 
 // The service's seat: the handle the started place granted.
