@@ -54,7 +54,7 @@ pkg_v1.Lock(
         ("hirsel.ai/h3@1", LockRow(
             kind: Published(
                 version: "1.0.7",
-                root: "sha256:3dcf264aab905708b5ebe38b0b3fe3c245aebac85a67ba338eb034ca5ee672b2",
+                root: "sha256:c51f854e603b762252c7fd95592d8181977325fd5f77889f96c4d3e85cec66e1",
                 source: Via("runner@1"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/http_wire@1", "hirsel.ai/quic@1", "std@1"],
