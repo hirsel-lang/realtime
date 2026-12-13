@@ -1,0 +1,15 @@
+pub fn compose() -> app.App {
+    let sfu = app.place("sfu", "webrtc_sfu/service")
+    let signaling = http.site("sfu.example", sfu)
+    let relay = turn.site("turn.example", sfu, 3600u64)
+
+    app.new(
+        "realtime",
+        [
+            app.host(sfu),
+            http.publish(signaling),
+            turn.publish(relay),
+            app.sdk(sfu, "ts", "webrtc_sfu/service/generated/place"),
+        ],
+    )
+}
