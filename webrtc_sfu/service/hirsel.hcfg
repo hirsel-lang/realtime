@@ -2,7 +2,9 @@ pkg_v1.Package(
     name: "hirsel.ai/webrtc_sfu_service",
     version: "1.0.4",
     min_hirsel: "0.6.0",
-    description: Some("Single-host WebRTC SFU deployment combining signaling, media routing, and TURN relay places."),
+    description: Some(
+        "Single-host WebRTC SFU deployment combining signaling, media routing, and TURN relay places.",
+    ),
     topics: Some(["webrtc", "sfu", "turn", "service", "realtime"]),
     charge: ChargeV1,
     sources: [("main.hirsel", "main"), ("config.hirsel", "config")],
@@ -50,5 +52,20 @@ pkg_v1.Package(
         ],
         runs: [],
     )),
-    program: Some(Program(exports: Some([("replay", Export(role: Replay, function: "replay"))]))),
+    program: Some(Program(
+        exports: Some([("replay", Export(role: Replay, function: "replay"))]),
+        grants: Some([
+            ReadOnlyDir("web"),
+            Clock,
+            Random,
+            Tasks,
+            Stdout,
+            Stderr,
+            Telemetry,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(UdpBind(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(UdpSend(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+        ]),
+    )),
 )
