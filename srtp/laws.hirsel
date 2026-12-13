@@ -700,7 +700,7 @@ fn swept_session(
 }
 
 fn show_count(n: u64, mut out: String) {
-    string.push_u64(mut out, n)
+    string.push(mut out, "\(n)")
     string.push(mut out, " packets back")
 }
 

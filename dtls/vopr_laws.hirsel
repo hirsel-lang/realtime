@@ -1123,7 +1123,7 @@ fn vopr_attacker_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
     let (why, _) = vopr_attack_verdict(tasks, hit.script)
     let mut message: String = clone(why)
     string.push(mut message, " at campaign case ")
-    string.push_u64(mut message, hit.index)
+    string.push(mut message, "\(hit.index)")
     string.push(mut message, ": ")
     std.sim.world.show_script(hit.script, mut message)
     fail(take message)

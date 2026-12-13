@@ -19,7 +19,7 @@ fn e2ee_import(take raw: Bytes, uses: String) -> schedule.Schedule {
 
 fn e2ee_sender(base: Bytes, kid: u64, start_ctr: u64) -> sframe.Sender {
     let mut uses = string.from("sframe_import(send,")
-    string.push_u64(mut uses, kid)
+    string.push(mut uses, "\(kid)")
     string.push(mut uses, ",0)")
     let keys = e2ee_import(e2ee_copy(base), uses)
     let mut s = match sframe.sender(

@@ -1,7 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
-    version: "1.0.5",
-    min_hirsel: "0.5.0",
+    version: "1.0.6",
+    min_hirsel: "0.6.0",
     description: Some("WebTransport over HTTP/3 sessions, bidirectional and unidirectional streams, capsules, and datagrams."),
     topics: Some(["webtransport", "http3", "quic", "networking", "realtime"]),
     charge: ChargeV1,
@@ -24,8 +24,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/quic",
                 major: 1,
-                root: "sha256:f09e01f44764d370a526c128311e93469e14fe4c183ca5af88ab2ebc83f53084",
-                locator: Registry("https://pkg.hirsel.ai"),
+                root: "sha256:7d9e7e6275c248d6b992cebb97e9bc21a2e22a8bca4372604dc962454c5716a9",
+                locator: Store,
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
@@ -34,8 +34,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 1,
-                root: "sha256:af36428ca241fb229b4a1c4a6c789bb7caeffd67f7f09f89b305b46dffa6bd45",
-                locator: Registry("https://pkg.hirsel.ai"),
+                root: "sha256:3dcf264aab905708b5ebe38b0b3fe3c245aebac85a67ba338eb034ca5ee672b2",
+                locator: Store,
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
@@ -47,13 +47,8 @@ pkg_v1.Package(
                 Published(
                     package: "hirsel.ai/http_wire",
                     major: 1,
-                    root: "sha256:f6c36cb676d1c0fd43591fc7a29108259e1e6927be3fe3b3fe9a830de43156fe",
-                    locator: Git(
-                        url: "https://github.com/hirsel-lang/http_wire",
-                        rev: "57835a20d315cd1ab3105d609d5df64360ec7f08",
-                        reference: None,
-                        dir: None,
-                    ),
+                    root: "sha256:27b50779c8c29356e181ad30a68db6dc2cf6327689dccc3c1a4ce9db5ef57e27",
+                    locator: Store,
                     authority: [],
                 ),
             ),

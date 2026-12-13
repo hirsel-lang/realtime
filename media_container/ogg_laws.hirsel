@@ -7,7 +7,7 @@ fn digest(packet: Bytes) -> String {
         list.push(mut raw, byte)
     }
     let mut text = string.new()
-    std.hex.encode(mut text, raw)
+    string.push(mut text, "\(raw:x)")
     text
 }
 

@@ -1222,9 +1222,9 @@ fn terminal_peer_refusals() -> Result[(), turn.TurnError] {
             if !terminal_peer_refusal(rnd, code, method)? {
                 passed = false
                 string.push(mut failures, " ")
-                string.push_u64(mut failures, int.widen(method))
+                string.push(mut failures, "\(method)")
                 string.push(mut failures, "/")
-                string.push_u64(mut failures, int.widen(code))
+                string.push(mut failures, "\(code)")
             }
         }
     }

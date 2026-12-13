@@ -98,9 +98,9 @@ fn import(take raw: Bytes, uses: String) -> schedule.Schedule {
 // A send import of `base` for the KID block [first, first + 2^bits). A run imports each send key once.
 fn sending(base: Bytes, first: u64, bits: u64) -> schedule.Schedule {
     let mut uses = string.from("sframe_import(send,")
-    string.push_u64(mut uses, first)
+    string.push(mut uses, "\(first)")
     string.push(mut uses, ",")
-    string.push_u64(mut uses, bits)
+    string.push(mut uses, "\(bits)")
     string.push(mut uses, ")")
     import(copy_of(base), uses)
 }
