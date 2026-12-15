@@ -28,6 +28,9 @@ fn echo_embed() -> signal.Embed[signal.Signal] {
         admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: j.peer != YOU, expires_unix_s: None)
         },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
+        },
     )
 }
 
@@ -252,7 +255,7 @@ fn per_room_loss_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 39000)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, law_ledger(2, 2)),
+        p: signal.rooms(4, 1, law_ledger(2, 2)),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),

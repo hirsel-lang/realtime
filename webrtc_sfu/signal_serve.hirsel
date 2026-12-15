@@ -28,7 +28,8 @@ pub fn advertised(e: Endpoint, port: u16) -> Option[Addr] {
 /// monotonic time every unit stops at (`u64` max in a service that runs until killed).
 /// `relay` is the sibling TURN relay place, if the deployment runs one (TURN-8): every
 /// room mints its admissions' credentials from it. The application sends `orders` and
-/// reads `reports`.
+/// reads `reports`. `term` is the owner's serving term: the pool fences it at the relay
+/// place before any drain proof and stamps it on every `SealProof`.
 /// The Runner room uses the state codec of `S` and the message codec of `M`.
 /// A supplied `cascade` link is refused until the pool has a term authority.
 pub type Pool[S, M] {
@@ -45,17 +46,19 @@ pub type Pool[S, M] {
     orders: Receiver[PoolOrder[M]],
     reports: Sender[PoolReport],
     until: u64,
+    term: u64,
     relay: Option[RelayLink],
     bridge: Option[bridge.BridgeLink]
 }
 
-/// What signaling shares with the relay place (TURN-11): the master it mints with (it
-/// needs `mac`), the plan both places were configured from, and where acknowledged revokes go.
+/// What signaling shares with the relay place (TURN-11): the base master both places key
+/// each serving term from (it needs `kdf`; `term_master`), the plan both places were
+/// configured from, and where acknowledged revokes and term fences go.
 pub type RelayLink {
     allocations: Option[Shared[units.AllocationRoute]],
     master: Secret,
     plan: RelayPlan,
-    revokes: Sender[RelayRevokeRequest]
+    revokes: Sender[RelayRequest]
 }
 
 type InflightRevoke {
@@ -63,31 +66,82 @@ type InflightRevoke {
     ack: Receiver[RelayRevokeOutcome]
 }
 
-/// Reliable acknowledged revoke pump shared by `serve_pool`: retains revokes on a full
-/// channel, polls relay acknowledgements without blocking media, and re-drives pending
-/// or unacknowledged revokes when the relay channel is replaced.
+/// Reliable acknowledged revoke pump shared by `serve_pool`: retains revokes and the
+/// serving-term fence on a full channel, polls relay acknowledgements without blocking
+/// media, and re-drives pending or unacknowledged ones when the relay channel is replaced.
 pub opaque type RevokePump {
-    to: Option[Sender[RelayRevokeRequest]],
+    to: Option[Sender[RelayRequest]],
     unsent: List[RoomRevoke],
-    inflight: List[InflightRevoke]
+    inflight: List[InflightRevoke],
+    term_unsent: Option[u64],
+    term_inflight: Option[Receiver[RelayTermOutcome]]
 }
 
-pub fn revoke_pump(take to: Option[Sender[RelayRevokeRequest]]) -> RevokePump {
-    RevokePump(to: take to, unsent: list.new(), inflight: list.new())
+pub fn revoke_pump(take to: Option[Sender[RelayRequest]]) -> RevokePump {
+    RevokePump(
+        to: take to,
+        unsent: list.new(),
+        inflight: list.new(),
+        term_unsent: None,
+        term_inflight: None,
+    )
 }
 
 pub fn replace_relay_pump[S, M](
     mut pump: RevokePump,
     mut pool: Rooms[S, M],
-    take to: Sender[RelayRevokeRequest],
+    take to: Sender[RelayRequest],
 ) {
     pump.to = Some(take to)
+    pump.term_unsent = None
+    if let Some(take stale) = replace(mut pump.term_inflight, None) {
+        drop(take stale)
+    }
     for take stale in replace(mut pump.inflight, list.new()) {
         let InflightRevoke(item: take item, ..) = take stale
         list.push(mut pump.unsent, take item)
     }
     for take r in retry_room_revokes(mut pool) {
         list.push(mut pump.unsent, take r)
+    }
+}
+
+// Send the serving-term fence and take its answer, without blocking.
+fn pump_term[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
+    if let Some(t) = take_room_term(mut pool) {
+        pump.term_unsent = Some(t)
+    }
+    if let Some(t) = pump.term_unsent {
+        if let Some(to) = pump.to {
+            let (
+                ack_to,
+                ack_from,
+            ): (Sender[RelayTermOutcome], Receiver[RelayTermOutcome]) = channel.new(1u64)
+            match channel.try_send(to, Term(RelayTermRequest(term: t, ack: take ack_to))) {
+                Ok(()) => {
+                    pump.term_unsent = None
+                    pump.term_inflight = Some(take ack_from)
+                },
+                Error(Full(_)) => (),
+                Error(Closed(_)) => {
+                    pump.term_unsent = None
+                    ack_room_term(mut pool, Refused(Closed))
+                },
+            }
+        } else {
+            pump.term_unsent = None
+            ack_room_term(mut pool, Refused(Closed))
+        }
+    }
+    let Some(take waiting) = replace(mut pump.term_inflight, None) else {
+        return
+    }
+    match channel.try_receive(waiting) {
+        Ok(outcome) => ack_room_term(mut pool, outcome),
+        Error(Closed) => ack_room_term(mut pool, Refused(Closed)),
+        Error(Empty) => {
+            pump.term_inflight = Some(take waiting)
+        },
     }
 }
 
@@ -105,7 +159,7 @@ pub fn pump_revokes[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
             ): (Sender[RelayRevokeOutcome], Receiver[RelayRevokeOutcome]) = channel.new(1u64)
             match channel.try_send(
                 to,
-                RelayRevokeRequest(revoke: clone(revoke), ack: take ack_to),
+                Revoke(RelayRevokeRequest(revoke: clone(revoke), ack: take ack_to)),
             ) {
                 Ok(
                     (),
@@ -130,6 +184,8 @@ pub fn pump_revokes[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
             ack_room_revoke(mut pool, room, name, id, Refused(Closed))
         }
     }
+    // The term fence rides behind queued revokes; a seal needs both answered, in any order.
+    pump_term(mut pump, mut pool)
     let mut r_idx = 0u64
     while r_idx < list.len(pump.inflight) {
         match channel.try_receive(pump.inflight[r_idx].ack) {
@@ -681,11 +737,14 @@ pub fn serve_pool[S: codec + send, M: codec + send](
         orders: take orders,
         reports: take reports,
         until: until,
+        term: term,
         relay: take linked,
         bridge: take bridge_link,
     ) = take p
+    let mut signing: Option[Secret] = None
     if let Some(link) = linked {
         let _ = relay_config(link.plan) ?=> |_| RelayPlan
+        signing = Some(term_master(link.master, term, "mac") ?=> |_| RelayPlan)
     }
     let state: Option[S] = None
     let message: Option[M] = None
@@ -906,16 +965,12 @@ pub fn serve_pool[S: codec + send, M: codec + send](
     if let Some(v) = virtual_door {
         ledger_bridge(mut room_ledger, v, limits.unit_bytes - bridge_fixed) ?=> |_| Units
     }
-    let mut pool: Rooms[S, M] = rooms(limits.rooms, take room_ledger)
+    let mut pool: Rooms[S, M] = rooms(limits.rooms, term, take room_ledger)
     empty_idle(mut pool, timing.empty_idle_ns)
-    let mut revokes_to: Option[Sender[RelayRevokeRequest]] = None
+    let mut revokes_to: Option[Sender[RelayRequest]] = None
     if let Some(take link) = take linked {
-        let RelayLink(
-            allocations: _,
-            master: take master,
-            plan: take plan,
-            revokes: take to,
-        ) = take link
+        let RelayLink(allocations: _, master: _, plan: take plan, revokes: take to) = take link
+        let master = option.unwrap(take signing)
         relay_rooms(mut pool, Relaying(master: take master, plan: take plan, random: random))
         revokes_to = Some(take to)
     }
@@ -945,7 +1000,8 @@ pub fn serve_pool[S: codec + send, M: codec + send](
         let after = host.mono_ns(clock)
         wall_rooms(mut pool, host.wall_ms(clock) / 1000)
         // The application's orders. Under report backpressure, non-cleanup room/bridge
-        // orders are backpressured while Close, ReplaceRelay, and TightenDeadline always run.
+        // orders are backpressured while Close, ReplaceRelay, TightenDeadline, Seal and
+        // PriorRetired always run.
         while let Ok(o) = channel.try_receive(orders) {
             match take o {
                 Open(name: name, seat: take seat, limits: room_limits, embed: take embed) => {
@@ -1010,6 +1066,10 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 TightenDeadline(name: name, peer: peer, deadline_unix_s: deadline_unix_s) => {
                     let _ = tighten_room_deadline(mut pool, name, peer, deadline_unix_s)
                 },
+                Seal(key: key, through: through, token: token) => {
+                    seal_rooms(mut pool, key, through, token)
+                },
+                PriorRetired(term: retired) => retire_prior(mut pool, retired),
             }
         }
         // The rooms marked ready, and only those.

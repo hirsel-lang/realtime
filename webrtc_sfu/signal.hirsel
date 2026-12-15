@@ -61,13 +61,28 @@ pub type PeerJoin: send {
     roster: List[PeerMember]
 }
 
+/// The caller's opaque name for a set of admissions it fences together. The pool never
+/// interprets it.
+pub type ScopeKey: key + codec + send = ScopeKey(Inline[u8, 32])
+
+/// The caller's classification of one admission: its scope and the scope's monotone
+/// epoch the admission belongs to. A seal of `key` through `e` fences every admission
+/// classified `(key, e')` with `e' <= e`.
+pub type Scope: key + codec + send {
+    key: ScopeKey,
+    epoch: u64
+}
+
 /// The application's message type `M`, the signal inside it, and join-time
 /// capability admission (RTC-8). `admit` runs once per admission `(incarnation, peer)`
 /// and returns the typed `PeerRights` capability carried on the seat for its life.
+/// `scope` classifies an admission's authenticated `Caller` before `admit` runs; an
+/// admission it leaves unclassified (`None`) is outside every seal.
 pub type Embed[M]: send {
     wrap: own[send] fn(take Signal) -> M,
     unwrap: own[send] fn(take M) -> Option[Signal],
-    admit: own[send] fn(PeerJoin) -> PeerRights
+    admit: own[send] fn(PeerJoin) -> PeerRights,
+    scope: own[send] fn(store.Caller) -> Option[Scope]
 }
 
 /// A session the adapter asks the home unit `home` to build from a peer's offer
@@ -96,6 +111,10 @@ pub const REFUSED_OFFER_TOO_LARGE: u32 = 11
 pub const REFUSED_PUBLISH_DENIED: u32 = 12
 
 pub const REFUSED_ADMISSION_EXPIRED: u32 = 13
+
+/// The join's scope is sealed through its epoch: it is refused before `admit`, seating
+/// or minting.
+pub const REFUSED_ADMISSION_SEALED: u32 = 14
 
 /// The longest offer SDP any adapter builds a session from: RTC-1's text bound, inside
 /// one `runner.MESSAGE_MAX` room message (RTC-8 Offer size). A pool's session profile
@@ -127,7 +146,9 @@ type Seat {
     // The ICE ufrag and password minted at admission with the TURN credentials.
     ice: Option[(Bytes, Bytes)],
     // The TURN credential expiry minted for this admission, if any.
-    turn_expiry: Option[u64]
+    turn_expiry: Option[u64],
+    // The caller's classification of the admission, fixed at join.
+    scope: Option[Scope]
 }
 
 // A publication: its id, its owner's peer number and generation, its kind and its
@@ -182,17 +203,34 @@ pub type FencedAdmission: key + send {
     epoch: u64
 }
 
+// An SFU revoke in flight. `admission` is false for a rejoin's old generation: that
+// fence is renegotiation inside one relay admission, never the admission's completion.
 type FenceWait {
     gen: peer.Gen,
     peer: u32,
-    notify_room: bool
+    notify_room: bool,
+    admission: bool,
+    scope: Option[Scope]
 }
 
 type GoneBuild {
     gen: peer.Gen,
     peer: u32,
-    home: u16
+    home: u16,
+    scope: Option[Scope]
 }
+
+// An admission whose own fences hold, waiting for its peer's earlier rejoin generations.
+type Deferred {
+    peer: u32,
+    epoch: u64,
+    notify_room: bool,
+    scope: Option[Scope]
+}
+
+/// What `tighten_deadline` found for a peer: a seat it tightened (and ended when due),
+/// an admission already ending whose completion is still pending, or neither.
+pub type Tightened: key = Seated | Ending | Absent
 
 type RelayAckState: key = Pending | Confirmed | Unacknowledged(RelayRevokeError)
 
@@ -203,7 +241,8 @@ type RelayWait {
     gen: peer.Gen,
     revoke: RelayRevoke,
     sfu_fenced: bool,
-    relay: RelayAckState
+    relay: RelayAckState,
+    scope: Option[Scope]
 }
 
 /// The TURN side of signaling (TURN-5, TURN-9; turn.md's U8 decisions): the master that
@@ -265,6 +304,11 @@ pub opaque type Adapter[M] {
     builds: List[Build],
     // Exact admissions whose SFU fence and any associated TURN relay revoke both completed.
     fenced_admissions: List[FencedAdmission],
+    deferred: List[Deferred],
+    // The pool's seal floors, per scope key: no admission at or below one is seated.
+    floors: List[(ScopeKey, u64)],
+    // Scopes of admissions whose SFU teardown a failed `Close` left unproven.
+    unproven: List[Option[Scope]],
     // The relay this room's admissions get TURN credentials for, the wall clock in
     // Unix seconds the driver last gave, and acknowledged revokes for the relay place.
     relaying: Option[Relaying],
@@ -315,6 +359,9 @@ pub fn adapter[M: codec](
         gone: list.new(),
         builds: list.new(),
         fenced_admissions: list.new(),
+        deferred: list.new(),
+        floors: list.new(),
+        unproven: list.new(),
         relaying: None,
         unix_s: 0,
         revokes: list.new(),
@@ -356,19 +403,148 @@ pub fn take_fenced_admissions[M](mut a: Adapter[M]) -> List[FencedAdmission] {
     replace(mut a.fenced_admissions, list.new())
 }
 
+// Whether a rejoin generation of `peer` is still being fenced on the SFU.
+fn rejoin_fencing[M](a: Adapter[M], peer: u32) -> bool {
+    for w in a.fencing {
+        if w.peer == peer && !w.admission {
+            return true
+        }
+    }
+    false
+}
+
 fn complete_fence[S, M](
     mut a: Adapter[M],
     peer: u32,
     epoch: u64,
     notify_room: bool,
+    scope: Option[Scope],
     mut out: Output[S, M],
 ) {
-    if peer != 0 {
-        list.push(mut a.fenced_admissions, FencedAdmission(peer: peer, epoch: epoch))
-        if notify_room && a.life == Serving {
-            to_room(a, Fenced(int.widen(peer), epoch), mut out)
+    if peer == 0 {
+        return
+    }
+    if rejoin_fencing(a, peer) {
+        list.push(
+            mut a.deferred,
+            Deferred(peer: peer, epoch: epoch, notify_room: notify_room, scope: scope),
+        )
+        return
+    }
+    list.push(mut a.fenced_admissions, FencedAdmission(peer: peer, epoch: epoch))
+    if notify_room && a.life == Serving {
+        to_room(a, Fenced(int.widen(peer), epoch), mut out)
+    }
+}
+
+// Complete the admissions of `peer` that waited for its rejoin generations' fences.
+fn release_deferred[S, M](mut a: Adapter[M], peer: u32, mut out: Output[S, M]) {
+    if rejoin_fencing(a, peer) {
+        return
+    }
+    let mut i = 0u64
+    while i < list.len(a.deferred) {
+        if a.deferred[i].peer == peer {
+            let d = list.remove(mut a.deferred, i)
+            complete_fence(mut a, d.peer, d.epoch, d.notify_room, d.scope, mut out)
+            continue
+        }
+        i += 1
+    }
+}
+
+fn scope_in(scope: Option[Scope], key: ScopeKey, through: u64) -> bool {
+    match scope {
+        Some(s) => s.key == key && s.epoch <= through,
+        None => false,
+    }
+}
+
+fn floor_of(floors: List[(ScopeKey, u64)], key: ScopeKey) -> Option[u64] {
+    for (k, e) in floors {
+        if k == key {
+            return Some(e)
         }
     }
+    None
+}
+
+// Whether an admission classified `scope` lies at or below its key's seal floor.
+fn below_floor[M](a: Adapter[M], scope: Option[Scope]) -> bool {
+    let Some(s) = scope else {
+        return false
+    }
+    match floor_of(a.floors, s.key) {
+        Some(floor) => s.epoch <= floor,
+        None => false,
+    }
+}
+
+/// Seal scope `key` through epoch `through` in this room: the floor only rises, every
+/// seat classified at or below it is ended through the SFU + TURN barrier, and from now
+/// on a join, snapshot re-admission or rejoin at or below it is refused before effect.
+pub fn seal_scope[S, M](mut a: Adapter[M], key: ScopeKey, through: u64, mut out: Output[S, M]) {
+    let mut raised = false
+    for i in 0u64 .. list.len(a.floors) {
+        if a.floors[i].0 == key {
+            if a.floors[i].1 < through {
+                a.floors[i].1 = through
+            }
+            raised = true
+        }
+    }
+    if !raised {
+        list.push(mut a.floors, (key, through))
+    }
+    if a.life != Serving {
+        return
+    }
+    let mut i = 0u64
+    while i < list.len(a.seats) {
+        if below_floor(a, a.seats[i].scope) {
+            end_seat(mut a, i, mut out)
+            continue
+        }
+        i += 1
+    }
+}
+
+/// The admissions of this room classified in `key` at or below `through` whose SFU and
+/// RTC teardown or TURN `Applied` has not been positively confirmed, including ones a
+/// failed `Close` left unproven.
+pub fn scope_outstanding[M](a: Adapter[M], key: ScopeKey, through: u64) -> u64 {
+    let mut n = 0u64
+    for s in a.seats {
+        if scope_in(s.scope, key, through) {
+            n += 1
+        }
+    }
+    for w in a.fencing {
+        if scope_in(w.scope, key, through) {
+            n += 1
+        }
+    }
+    for g in a.gone {
+        if scope_in(g.scope, key, through) {
+            n += 1
+        }
+    }
+    for w in a.pending_relays {
+        if scope_in(w.scope, key, through) {
+            n += 1
+        }
+    }
+    for d in a.deferred {
+        if scope_in(d.scope, key, through) {
+            n += 1
+        }
+    }
+    for u in a.unproven {
+        if scope_in(u, key, through) {
+            n += 1
+        }
+    }
+    n
 }
 
 fn has_pending_relay[M](a: Adapter[M], g: peer.Gen) -> bool {
@@ -397,7 +573,14 @@ pub fn ack_revoke[S, M](
                     if a.pending_relays[i].sfu_fenced {
                         let done = list.remove(mut a.pending_relays, i)
                         let Gen(id: _, epoch: epoch) = done.gen
-                        complete_fence(mut a, done.peer, epoch, done.notify_room, mut out)
+                        complete_fence(
+                            mut a,
+                            done.peer,
+                            epoch,
+                            done.notify_room,
+                            done.scope,
+                            mut out,
+                        )
                     } else {
                         a.pending_relays[i].relay = Confirmed
                     }
@@ -463,6 +646,7 @@ fn queue_relay_revoke[M](
     gen: peer.Gen,
     sfu_fenced: bool,
     turn_expiry: Option[u64],
+    scope: Option[Scope],
 ) -> bool {
     let Some(subject) = subject_of(a, peer) else {
         return false
@@ -487,22 +671,53 @@ fn queue_relay_revoke[M](
             revoke: take rv,
             sfu_fenced: sfu_fenced,
             relay: Pending,
+            scope: scope,
         ),
     )
     true
 }
 
+// Whether an admission of `peer` has ended but its completion is still pending.
+fn ending[M](a: Adapter[M], peer: u32) -> bool {
+    for w in a.fencing {
+        if w.peer == peer && w.admission {
+            return true
+        }
+    }
+    for g in a.gone {
+        if g.peer == peer {
+            return true
+        }
+    }
+    for w in a.pending_relays {
+        if w.peer == peer {
+            return true
+        }
+    }
+    for d in a.deferred {
+        if d.peer == peer {
+            return true
+        }
+    }
+    false
+}
+
 /// Tighten peer `peer`'s absolute grant deadline; never loosens an existing deadline.
 /// If the tightened deadline is at or before `a.unix_s`, ends the seat immediately
-/// through the acknowledged SFU + TURN revocation barrier.
+/// through the acknowledged SFU + TURN revocation barrier. A peer no longer seated whose
+/// admission is still ending (its SFU fence or TURN revoke pending, including one in
+/// `pending_relays`) is `Ending`: its barrier already covers any deadline.
 pub fn tighten_deadline[S, M](
     mut a: Adapter[M],
     peer: u32,
     deadline_unix_s: u64,
     mut out: Output[S, M],
-) -> bool {
+) -> Tightened {
     let Some(i) = seat_at(a, peer) else {
-        return false
+        if ending(a, peer) {
+            return Ending
+        }
+        return Absent
     }
     let tighter = match a.seats[i].rights.expires_unix_s {
         Some(existing) => order.min(existing, deadline_unix_s),
@@ -512,7 +727,7 @@ pub fn tighten_deadline[S, M](
     if a.unix_s >= tighter {
         end_seat(mut a, i, mut out)
     }
-    true
+    Seated
 }
 
 fn expire_seats[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
@@ -569,9 +784,18 @@ pub fn close[M](mut a: Adapter[M]) {
     let seats = replace(mut a.seats, list.new())
     for s in seats {
         let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
-        let relay_wait = queue_relay_revoke(mut a, s.peer, false, g, false, s.turn_expiry)
+        let relay_wait = queue_relay_revoke(mut a, s.peer, false, g, false, s.turn_expiry, s.scope)
         if !relay_wait {
-            list.push(mut a.fencing, FenceWait(gen: g, peer: s.peer, notify_room: false))
+            list.push(
+                mut a.fencing,
+                FenceWait(
+                    gen: g,
+                    peer: s.peer,
+                    notify_room: false,
+                    admission: true,
+                    scope: s.scope,
+                ),
+            )
         }
     }
     a.life = Closing
@@ -773,6 +997,11 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
     if is_self(a, peer) || seat_at(a, peer) != None {
         return
     }
+    let scope = (a.embed.scope)(caller)
+    if below_floor(a, scope) {
+        to_peer(a, peer, Refused(REFUSED_ADMISSION_SEALED, ForJoin), mut out)
+        return
+    }
     let Some(id) = free_id(a) else {
         to_peer(a, peer, Refused(code(Limit(int.widen(a.limits.ids))), ForJoin), mut out)
         return
@@ -841,6 +1070,7 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
             offered: None,
             ice: take ice,
             turn_expiry: turn_expiry,
+            scope: scope,
         ),
     )
     // A joining peer learns the publications made before it joined (RTC-8 Joining).
@@ -901,15 +1131,22 @@ fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
         g,
         s.stage == Waiting,
         s.turn_expiry,
+        s.scope,
     )
     drop_pubs(mut a, g, mut out)
     match s.stage {
         Waiting => if !relay_wait {
-            complete_fence(mut a, s.peer, s.epoch, true, mut out)
+            complete_fence(mut a, s.peer, s.epoch, true, s.scope, mut out)
         },
-        Building => list.push(mut a.gone, GoneBuild(gen: g, peer: s.peer, home: s.home)),
+        Building => list.push(
+            mut a.gone,
+            GoneBuild(gen: g, peer: s.peer, home: s.home, scope: s.scope),
+        ),
         _ => {
-            list.push(mut a.fencing, FenceWait(gen: g, peer: s.peer, notify_room: true))
+            list.push(
+                mut a.fencing,
+                FenceWait(gen: g, peer: s.peer, notify_room: true, admission: true, scope: s.scope),
+            )
             list.push(
                 mut a.jobs,
                 Job(
@@ -922,15 +1159,32 @@ fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
 }
 
 // A required offer could not be made or delivered. The participant renegotiates by
-// rejoining. Its admission at the old epoch is revoked as `end_seat` revokes it, and
-// the seat waits at the next epoch for the peer's fresh offer.
+// rejoining inside the same relay admission: its old SFU generation is revoked and the
+// seat waits at the next epoch for the peer's fresh offer, keeping its TURN credentials.
+// That old generation's fence is never the admission's completion (`admission: false`),
+// so no `FencedAdmission` is emitted while the shared TURN subject is live, and the
+// admission's eventual completion waits for it. An admission past its deadline or at or
+// below its scope's seal floor is not renegotiated: it ends through `end_seat`, whose
+// acknowledged TURN revoke tears the shared relay authority down first.
 fn rejoin_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
+    let expired = match a.seats[i].rights.expires_unix_s {
+        Some(deadline) => a.unix_s >= deadline,
+        None => false,
+    }
+    if expired || below_floor(a, a.seats[i].scope) {
+        end_seat(mut a, i, mut out)
+        return
+    }
     let number = a.seats[i].peer
     let id = a.seats[i].id
     let epoch = a.seats[i].epoch
+    let scope = a.seats[i].scope
     let g: peer.Gen = Gen(id: id, epoch: epoch)
     drop_pubs(mut a, g, mut out)
-    list.push(mut a.fencing, FenceWait(gen: g, peer: number, notify_room: true))
+    list.push(
+        mut a.fencing,
+        FenceWait(gen: g, peer: number, notify_room: true, admission: false, scope: scope),
+    )
     list.push(
         mut a.jobs,
         Job(change: Revoke(room: a.room, id: id, epoch: epoch), after: Fence(number, g)),
@@ -989,6 +1243,7 @@ pub fn built[S, M](
     let mut was_gone = false
     let mut gone_peer = 0u32
     let mut gone_home = 0u16
+    let mut gone_scope: Option[Scope] = None
     list.retain(
         mut a.gone,
         scoped fn(x: GoneBuild) -> bool {
@@ -996,6 +1251,7 @@ pub fn built[S, M](
                 was_gone = true
                 gone_peer = x.peer
                 gone_home = x.home
+                gone_scope = x.scope
                 false
             } else {
                 true
@@ -1009,7 +1265,16 @@ pub fn built[S, M](
             if let Ok(_) = result {
                 list.push(mut a.jobs, Job(change: Admit(who: who, home: gone_home), after: Discard))
             }
-            list.push(mut a.fencing, FenceWait(gen: g, peer: gone_peer, notify_room: false))
+            list.push(
+                mut a.fencing,
+                FenceWait(
+                    gen: g,
+                    peer: gone_peer,
+                    notify_room: false,
+                    admission: true,
+                    scope: gone_scope,
+                ),
+            )
             list.push(
                 mut a.jobs,
                 Job(
@@ -1179,20 +1444,35 @@ fn fenced[S, M](mut a: Adapter[M], mut l: Ledger[S, M], g: peer.Gen, mut out: Ou
     for i in 0u64 .. list.len(a.fencing) {
         if a.fencing[i].gen == g {
             let fw = list.remove(mut a.fencing, i)
+            let Gen(id: _, epoch: epoch) = g
+            if !fw.admission {
+                // A rejoin generation: the room learns it is fenced, and the peer's
+                // admissions that waited on it may now complete.
+                if fw.notify_room && fw.peer != 0 && a.life == Serving {
+                    to_room(a, Fenced(int.widen(fw.peer), epoch), mut out)
+                }
+                release_deferred(mut a, fw.peer, mut out)
+                return
+            }
             for k in 0u64 .. list.len(a.pending_relays) {
                 if a.pending_relays[k].gen == g {
                     if a.pending_relays[k].relay == Confirmed {
                         let done = list.remove(mut a.pending_relays, k)
-                        let Gen(id: _, epoch: epoch) = g
-                        complete_fence(mut a, done.peer, epoch, done.notify_room, mut out)
+                        complete_fence(
+                            mut a,
+                            done.peer,
+                            epoch,
+                            done.notify_room,
+                            done.scope,
+                            mut out,
+                        )
                     } else {
                         a.pending_relays[k].sfu_fenced = true
                     }
                     return
                 }
             }
-            let Gen(id: _, epoch: epoch) = g
-            complete_fence(mut a, fw.peer, epoch, fw.notify_room, mut out)
+            complete_fence(mut a, fw.peer, epoch, fw.notify_room, fw.scope, mut out)
             return
         }
     }
@@ -1226,8 +1506,10 @@ fn answered[S, M](
                 Error(_) => false,
             }
             if sfu_torn_down {
+                // Every unit dropped the room: every SFU generation of it, rejoin
+                // generations included, is fenced.
                 for fw in replace(mut a.fencing, list.new()) {
-                    if !has_pending_relay(a, fw.gen) && fw.peer != 0 {
+                    if fw.admission && !has_pending_relay(a, fw.gen) && fw.peer != 0 {
                         let Gen(id: _, epoch: epoch) = fw.gen
                         list.push(
                             mut a.fenced_admissions,
@@ -1243,6 +1525,12 @@ fn answered[S, M](
                             FencedAdmission(peer: gb.peer, epoch: epoch),
                         )
                     }
+                }
+                for d in replace(mut a.deferred, list.new()) {
+                    list.push(
+                        mut a.fenced_admissions,
+                        FencedAdmission(peer: d.peer, epoch: d.epoch),
+                    )
                 }
                 let mut k = 0u64
                 while k < list.len(a.pending_relays) {
@@ -1261,8 +1549,21 @@ fn answered[S, M](
                     }
                 }
             } else {
-                let _ = replace(mut a.fencing, list.new())
-                let _ = replace(mut a.gone, list.new())
+                // No unit confirmed the teardown: the admissions still fencing are
+                // unproven, and nothing may report them complete.
+                for fw in replace(mut a.fencing, list.new()) {
+                    if !has_pending_relay(a, fw.gen) {
+                        list.push(mut a.unproven, fw.scope)
+                    }
+                }
+                for gb in replace(mut a.gone, list.new()) {
+                    if !has_pending_relay(a, gb.gen) {
+                        list.push(mut a.unproven, gb.scope)
+                    }
+                }
+                for d in replace(mut a.deferred, list.new()) {
+                    list.push(mut a.unproven, d.scope)
+                }
                 let mut k = 0u64
                 while k < list.len(a.pending_relays) {
                     if a.pending_relays[k].sfu_fenced && a.pending_relays[k].relay == Confirmed {
@@ -1274,6 +1575,9 @@ fn answered[S, M](
                                 FencedAdmission(peer: done.peer, epoch: epoch),
                             )
                         }
+                    } else if a.pending_relays[k].relay == Confirmed {
+                        let done = list.remove(mut a.pending_relays, k)
+                        list.push(mut a.unproven, done.scope)
                     } else {
                         k += 1
                     }

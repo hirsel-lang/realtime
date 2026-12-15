@@ -1,0 +1,664 @@
+// ---- Confirmed sealed-set drain and the serving term (4761e) ----
+// The pool over one law unit (`law_pool`), relay revokes taken and answered by hand as the
+// relay place answers them. A caller subject `<key><digit>...` is classified scope `key`
+// at epoch `digit`; any shorter subject is outside every seal.
+fn seal_key(b: u8) -> signal.ScopeKey {
+    let mut k: Inline[u8, 32] = [0u8; 32]
+    k[0] = b
+    ScopeKey(k)
+}
+
+fn seal_embed() -> signal.Embed[signal.Signal] {
+    signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
+            signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+        scope: fn(c: store.Caller) -> Option[signal.Scope] {
+            if list.len(c.subject) < 2 {
+                return None
+            }
+            let mut k: Inline[u8, 32] = [0u8; 32]
+            k[0] = c.subject[0]
+            let digit: u64 = int.widen(c.subject[1] - 0x30u8)
+            Some(signal.Scope(key: ScopeKey(k), epoch: digit))
+        },
+    )
+}
+
+fn seal_inc() -> runner.room_client.Incarnation {
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x5e
+    Incarnation(inc)
+}
+
+fn seal_open(
+    mut rooms: signal.Rooms[u32, signal.Signal],
+    mut u: units.Unit,
+    label: Bytes,
+) -> peer.RoomId {
+    let room = option
+        .unwrap(signal.open_room(
+        mut rooms,
+        mut u,
+        signal.room_name(label),
+        revoke_limits(),
+        seal_embed(),
+    ))
+    signal.step_rooms(mut rooms, mut u, 100)
+    room
+}
+
+// One roster part naming `who`: the room's first image when `first`, else a delta.
+fn seal_join(
+    mut rooms: signal.Rooms[u32, signal.Signal],
+    room: peer.RoomId,
+    revision: u64,
+    first: bool,
+    who: u32,
+    take subject: Bytes,
+) {
+    let part: runner.room_client.RoomIn[u32, signal.Signal] = if first {
+        Part(seal_inc(), revision, Complete(Some(1u32)), true)
+    } else {
+        Part(seal_inc(), revision, Delta, false)
+    }
+    let joined: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(who, store.Caller(issuer: 2, subject: take subject))
+    let end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room, take part)
+    signal.enter(mut rooms, room, take joined)
+    signal.enter(mut rooms, room, take end)
+}
+
+fn seal_leave(mut rooms: signal.Rooms[u32, signal.Signal], room: peer.RoomId, who: u32) {
+    let left: runner.room_client.RoomIn[u32, signal.Signal] = Left(who)
+    signal.enter(mut rooms, room, take left)
+}
+
+// Fence the serving term at the relay and retire every earlier owner, as `serve_pool`
+// does once the relay place answers `Serving` and the caller sends `PriorRetired`.
+fn seal_prove[S](mut rooms: signal.Rooms[S, signal.Signal]) {
+    if let Some(t) = signal.take_room_term(mut rooms) {
+        signal.ack_room_term(mut rooms, Serving(t))
+    }
+    signal.retire_prior(mut rooms, signal.serving_term(rooms))
+}
+
+// A pool at term 1 whose relay place has not yet answered the term fence.
+fn unfenced_pool(seed: u64) -> signal.Rooms[u32, signal.Signal] {
+    let (_, take r) = law_pool(seed, false)
+    let mut rooms = take r
+    signal.relay_rooms(
+        mut rooms,
+        signal.Relaying(
+            master: master("mac"),
+            plan: plan_with_lifetime(600, None),
+            random: provide.random(seed),
+        ),
+    )
+    take rooms
+}
+
+fn sealed(reports: List[signal.PoolReport], token: u64) -> u64 {
+    let mut n = 0u64
+    for r in reports {
+        if let ScopeSealed(proof: p) = r {
+            if p.token == token {
+                n += 1
+            }
+        }
+    }
+    n
+}
+
+fn sealed_any(reports: List[signal.PoolReport]) -> u64 {
+    let mut n = 0u64
+    for r in reports {
+        if let ScopeSealed(..) = r {
+            n += 1
+        }
+    }
+    n
+}
+
+fn proof_of(reports: List[signal.PoolReport], token: u64) -> signal.SealProof {
+    for r in reports {
+        if let ScopeSealed(proof: p) = r {
+            if p.token == token {
+                return p
+            }
+        }
+    }
+    fail("no seal proof for the token")
+}
+
+fn refused_sealed(
+    mut rooms: signal.Rooms[u32, signal.Signal],
+    room: peer.RoomId,
+    who: u32,
+) -> bool {
+    let mut saw = false
+    for take o in signal.take_out(mut rooms, room) {
+        if let ToPeer(p, Refused(c, _)) = take o {
+            if p == who && c == signal.REFUSED_ADMISSION_SEALED {
+                saw = true
+            }
+        }
+    }
+    saw
+}
+
+fn seal_ack_all[S](
+    mut rooms: signal.Rooms[S, signal.Signal],
+    take revokes: List[signal.RoomRevoke],
+    outcome: signal.RelayRevokeOutcome,
+) {
+    for take r in take revokes {
+        let signal.RoomRevoke(name: name, room: room, id: id, ..) = take r
+        signal.ack_room_revoke(mut rooms, room, name, id, outcome)
+    }
+}
+
+/// bug: a seal over a set that is already empty never answers (the caller can never
+/// prove it), or answers on a bare term number before the relay place fenced the earlier
+/// terms' TURN authority and the caller retired the earlier owner; or a successor accepts
+/// a proof minted under an earlier term.
+/// oracle: docs-by-hand from the 4761e contract: an empty `(A, 3)` seal answers exactly
+/// once, and only after both `Serving(1)` from the relay and `PriorRetired(1)`; evidence
+/// for term 2, a lost or refused term fence, and a `Superseded(2)` answer are never proof;
+/// the proof carries term 1, which `proof_admissible` accepts at term 1 and refuses at 2;
+/// a replay after the answer is answered again.
+@test
+fn seal_of_an_empty_set_answers_only_under_a_proven_term() -> Result[(), turn.TurnError] {
+    let key = seal_key(0x41)
+    // An owner whose relay answers that a later term already serves is never proven.
+    let mut stale = unfenced_pool(7480)
+    signal.seal_rooms(mut stale, key, 3, 11)
+    signal.retire_prior(mut stale, 1)
+    let Some(1u64) = signal.take_room_term(mut stale) else {
+        fail("the relay pool did not ask the relay to fence term 1")
+    }
+    signal.ack_room_term(mut stale, Superseded(2))
+    signal.ack_room_term(mut stale, Serving(1))
+    let mut saw_superseded = false
+    let reps0 = signal.take_reports(mut stale)
+    for r in reps0 {
+        if let TermSuperseded(term: 1, by: 2) = r {
+            saw_superseded = true
+        }
+    }
+    if !saw_superseded || sealed_any(reps0) != 0 || signal.term_proven(stale) {
+        fail("a superseded owner proved its seal or hid that it was superseded")
+    }
+    // A fresh owner at term 1.
+    let mut rooms = unfenced_pool(7481)
+    signal.seal_rooms(mut rooms, key, 3, 11)
+    if signal.seal_outstanding(rooms, key, 3) != 0 || signal.pending_seals(rooms) != 1 {
+        fail("an empty seal counted an admission or was not held")
+    }
+    // Retiring another term's owner is not evidence for this term.
+    signal.retire_prior(mut rooms, 2)
+    if sealed_any(signal.take_reports(mut rooms)) != 0 {
+        fail("evidence for term 2 proved term 1")
+    }
+    signal.retire_prior(mut rooms, 1)
+    if sealed_any(signal.take_reports(mut rooms)) != 0 {
+        fail("a seal answered before the relay fenced the term")
+    }
+    // A term fence lost on the way is retried, never taken as proof.
+    let Some(1u64) = signal.take_room_term(mut rooms) else {
+        fail("the relay pool did not ask the relay to fence term 1")
+    }
+    signal.ack_room_term(mut rooms, Refused(Closed))
+    let reps1 = signal.take_reports(mut rooms)
+    let mut saw_unack = false
+    for r in reps1 {
+        if let TermUnacknowledged(term: 1, error: Closed) = r {
+            saw_unack = true
+        }
+    }
+    if !saw_unack || sealed_any(reps1) != 0 {
+        fail("a lost term fence was not surfaced or was taken as proof")
+    }
+    let _ = signal.retry_room_revokes(mut rooms)
+    let Some(1u64) = signal.take_room_term(mut rooms) else {
+        fail("the retried term fence was not sent again")
+    }
+    signal.ack_room_term(mut rooms, Serving(1))
+    let reps2 = signal.take_reports(mut rooms)
+    let mut serving = 0u64
+    for r in reps2 {
+        if let TermServing(term: 1) = r {
+            serving += 1
+        }
+    }
+    if serving != 1 || sealed(reps2, 11) != 1 || signal.pending_seals(rooms) != 0 {
+        fail("the empty seal did not answer exactly once under the proven term")
+    }
+    let proof = proof_of(reps2, 11)
+    if proof.key != key || proof.through != 3 || proof.term != 1 {
+        fail("the seal proof names another scope, floor or term")
+    }
+    if !signal.proof_admissible(proof, 1) || signal.proof_admissible(proof, 2) {
+        fail("a proof was judged by something other than its serving term")
+    }
+    // A replay after the answer is a new hold over the same (empty) set.
+    signal.seal_rooms(mut rooms, key, 3, 11)
+    let reps3 = signal.take_reports(mut rooms)
+    if sealed(reps3, 11) != 1 {
+        fail("a replayed seal was not answered again")
+    }
+    Ok(())
+}
+
+/// bug: a seal answers when one room's teardown of a shared Caller is confirmed while
+/// another room (or another tab with the same Caller) still holds a live TURN subject, or
+/// takes a relay timeout, a full queue or a closed relay as proof, or a replay while held
+/// double-answers.
+/// oracle: by hand: Caller `A1x` is admitted in two rooms; seal `(A, 1)` ends both seats
+/// and leaves bystander `B1` seated; the proof waits for two `Applied` revokes and survives
+/// `Refused(Capacity)` and `Refused(Closed)`; a replay while held adds no hold; exactly one
+/// `ScopeSealed` follows the last `Applied`.
+@test
+fn seal_waits_for_every_room_holding_the_caller() -> Result[(), turn.TurnError] {
+    let (take u0, take r0) = law_pool(7482, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    seal_prove(mut rooms)
+    let key = seal_key(0x41)
+    let room1 = seal_open(mut rooms, mut u, b"seal-a")
+    let room2 = seal_open(mut rooms, mut u, b"seal-b")
+    seal_join(mut rooms, room1, 1, true, 5, b"A1x")
+    seal_join(mut rooms, room1, 2, false, 7, b"B1y")
+    seal_join(mut rooms, room2, 1, true, 6, b"A1x")
+    signal.step_rooms(mut rooms, mut u, 200)
+    let _ = signal.take_reports(mut rooms)
+    if signal.seal_outstanding(rooms, key, 1) != 2 {
+        fail("the shared Caller was not counted in both rooms")
+    }
+    signal.seal_rooms(mut rooms, key, 1, 21)
+    signal.step_rooms(mut rooms, mut u, 300)
+    if signal.room_participant(rooms, room1, 5) != None
+        || signal.room_participant(rooms, room2, 6) != None
+        || signal.room_participant(rooms, room1, 7) == None {
+        fail("the seal ended other than exactly the scope's seats")
+    }
+    let revokes = signal.take_room_revokes(mut rooms)
+    if list.len(revokes) != 2 || signal.seal_outstanding(rooms, key, 1) != 2 {
+        fail("ending the scope's seats did not hold both TURN subjects as outstanding")
+    }
+    // A replay while held is the same hold.
+    signal.seal_rooms(mut rooms, key, 1, 21)
+    if signal.pending_seals(rooms) != 1 {
+        fail("a replayed held seal added a second hold")
+    }
+    let signal.RoomRevoke(name: n1, room: rm1, id: id1, ..) = revokes[0]
+    let signal.RoomRevoke(name: n2, room: rm2, id: id2, ..) = revokes[1]
+    signal.ack_room_revoke(mut rooms, rm1, n1, id1, Applied(1))
+    signal.ack_room_revoke(mut rooms, rm2, n2, id2, Refused(Capacity))
+    signal.step_rooms(mut rooms, mut u, 400)
+    if sealed(signal.take_reports(mut rooms), 21) != 0 {
+        fail("one room's Applied proved a seal while the other room's subject was live")
+    }
+    let retry1 = signal.retry_room_revokes(mut rooms)
+    if list.len(retry1) != 1 {
+        fail("the refused revoke was not retried")
+    }
+    seal_ack_all(mut rooms, take retry1, Refused(Closed))
+    signal.step_rooms(mut rooms, mut u, 500)
+    if sealed(signal.take_reports(mut rooms), 21) != 0
+        || signal.seal_outstanding(rooms, key, 1) != 1 {
+        fail("a closed relay was taken as proof of teardown")
+    }
+    let retry2 = signal.retry_room_revokes(mut rooms)
+    seal_ack_all(mut rooms, take retry2, Applied(1))
+    signal.step_rooms(mut rooms, mut u, 600)
+    let reps = signal.take_reports(mut rooms)
+    if sealed(reps, 21) != 1
+        || count_any_admission_fenced(reps) != 1
+        || signal.pending_seals(rooms) != 0 {
+        fail("the last Applied did not answer the seal exactly once")
+    }
+    Ok(())
+}
+
+/// bug: after a seal's cut, a late `Joined` or a `Gap` resync re-admits a fenced Caller (a
+/// delayed roster after the Caller left, or the same name in a reopened room), or an
+/// earlier hold's completion clears a newer hold over a wider floor.
+/// oracle: by hand: `A1p` left room 1 with its revoke in flight; seal `(A, 1)` holds on that
+/// revoke through the room's close; every later `A1*` admission (delta, resync image,
+/// reopened room) is refused with code 14 and counts nothing; `A3n` above the floor is
+/// admitted; seal `(A, 2)` also ends `A2q`; the closed room's `Applied` answers `(A, 1)`
+/// only, and `A2q`'s `Applied` then answers `(A, 2)`, leaving `A3n` seated.
+@test
+fn seal_cut_refuses_late_rosters_and_keeps_newer_holds() -> Result[(), turn.TurnError] {
+    let (take u0, take r0) = law_pool(7483, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    seal_prove(mut rooms)
+    let key = seal_key(0x41)
+    let name1 = signal.room_name(b"seal-c")
+    let room1 = seal_open(mut rooms, mut u, b"seal-c")
+    let room2 = seal_open(mut rooms, mut u, b"seal-d")
+    seal_join(mut rooms, room1, 1, true, 5, b"A1p")
+    seal_join(mut rooms, room2, 1, true, 6, b"A2q")
+    signal.step_rooms(mut rooms, mut u, 200)
+    // A1p disconnects: its TURN revoke is in flight, not answered.
+    seal_leave(mut rooms, room1, 5)
+    signal.step_rooms(mut rooms, mut u, 300)
+    let r5 = signal.take_room_revokes(mut rooms)
+    if list.len(r5) != 1 {
+        fail("the departure did not send its revoke")
+    }
+    let _ = signal.take_reports(mut rooms)
+    signal.seal_rooms(mut rooms, key, 1, 31)
+    if signal.seal_outstanding(rooms, key, 1) != 1 {
+        fail("the departed Caller's live TURN subject was not outstanding")
+    }
+    // A delayed roster after the disconnect names A1p again.
+    let _ = signal.take_out(mut rooms, room1)
+    seal_join(mut rooms, room1, 2, false, 5, b"A1p")
+    if !refused_sealed(mut rooms, room1, 5) || signal.room_participant(rooms, room1, 5) != None {
+        fail("a delayed roster re-admitted a sealed Caller")
+    }
+    // A Gap resync whose image names a sealed Caller admits nothing of it.
+    let gap: runner.room_client.RoomIn[u32, signal.Signal] = Gap(3)
+    signal.enter(mut rooms, room2, take gap)
+    seal_join(mut rooms, room2, 4, true, 6, b"A2q")
+    let _ = signal.take_out(mut rooms, room2)
+    seal_join(mut rooms, room2, 5, false, 8, b"A1z")
+    if !refused_sealed(mut rooms, room2, 8) || signal.room_participant(rooms, room2, 8) != None {
+        fail("a resync image re-admitted a sealed Caller")
+    }
+    if signal.room_participant(rooms, room2, 6) == None {
+        fail("the resync ended an admission above the floor")
+    }
+    signal.step_rooms(mut rooms, mut u, 400)
+    // Room 1 closes while A1p's revoke is in flight; its name reopens.
+    let Some(_) = signal.close_room(mut rooms, name1) else {
+        fail("close_room did not find room 1")
+    }
+    signal.step_rooms(mut rooms, mut u, 500)
+    signal.step_rooms(mut rooms, mut u, 600)
+    if sealed_any(signal.take_reports(mut rooms)) != 0
+        || signal.seal_outstanding(rooms, key, 1) != 1 {
+        fail("closing a room proved its in-flight revoke")
+    }
+    let room3 = seal_open(mut rooms, mut u, b"seal-c")
+    seal_join(mut rooms, room3, 1, true, 9, b"A1w")
+    if !refused_sealed(mut rooms, room3, 9) || signal.room_participant(rooms, room3, 9) != None {
+        fail("a reopened room admitted a sealed Caller")
+    }
+    seal_join(mut rooms, room3, 2, false, 10, b"A3n")
+    if signal.room_participant(rooms, room3, 10) == None {
+        fail("an admission above the floor was refused")
+    }
+    // A wider seal ends A2q.
+    signal.seal_rooms(mut rooms, key, 2, 32)
+    signal.step_rooms(mut rooms, mut u, 700)
+    let r6 = signal.take_room_revokes(mut rooms)
+    if list.len(r6) != 1 || signal.seal_outstanding(rooms, key, 2) != 2 {
+        fail("the wider seal did not hold both subjects")
+    }
+    // The earlier hold completes; the newer one still waits for A2q.
+    seal_ack_all(mut rooms, take r5, Applied(1))
+    signal.step_rooms(mut rooms, mut u, 800)
+    let reps1 = signal.take_reports(mut rooms)
+    if sealed(reps1, 31) != 1 || sealed(reps1, 32) != 0 || signal.pending_seals(rooms) != 1 {
+        fail("the earlier hold's completion did not answer it alone")
+    }
+    seal_ack_all(mut rooms, take r6, Applied(1))
+    signal.step_rooms(mut rooms, mut u, 900)
+    let reps2 = signal.take_reports(mut rooms)
+    if sealed(reps2, 32) != 1 || sealed(reps2, 31) != 0 || signal.pending_seals(rooms) != 0 {
+        fail("the newer hold did not answer once its own set was torn down")
+    }
+    if signal.room_participant(rooms, room3, 10) == None {
+        fail("a seal ended an admission above its floor")
+    }
+    Ok(())
+}
+
+/// bug: `tighten_room_deadline` reports a peer whose TURN subject is still live (departed,
+/// revoke in flight, or held by a closed room) as absent, so the caller treats an
+/// unrevoked credential as gone.
+/// oracle: by hand: a seated peer is `Seated`; after it leaves with the revoke unanswered,
+/// and after its room closes, it is `Ending`; once `Applied` returns it is `Absent`, as is
+/// a peer never seen.
+@test
+fn tighten_room_deadline_reports_live_turn_subjects_until_applied() -> Result[(), turn.TurnError] {
+    let (take u0, take r0) = law_pool(7484, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    let name = signal.room_name(b"tighten")
+    let room = seal_open(mut rooms, mut u, b"tighten")
+    seal_join(mut rooms, room, 1, true, 5, b"A1t")
+    signal.step_rooms(mut rooms, mut u, 200)
+    if signal.tighten_room_deadline(mut rooms, name, 5, MINT_UNIX + 600) != Seated
+        || signal.tighten_room_deadline(mut rooms, name, 6, MINT_UNIX) != Absent {
+        fail("a seated or unknown peer was misreported")
+    }
+    seal_leave(mut rooms, room, 5)
+    signal.step_rooms(mut rooms, mut u, 300)
+    let revokes = signal.take_room_revokes(mut rooms)
+    if signal.tighten_room_deadline(mut rooms, name, 5, MINT_UNIX) != Ending {
+        fail("a departed peer with its revoke in flight was reported absent")
+    }
+    let Some(_) = signal.close_room(mut rooms, name) else {
+        fail("close_room did not find the room")
+    }
+    signal.step_rooms(mut rooms, mut u, 400)
+    signal.step_rooms(mut rooms, mut u, 500)
+    if signal.tighten_room_deadline(mut rooms, name, 5, MINT_UNIX) != Ending {
+        fail("a closed room's live TURN subject was reported absent")
+    }
+    seal_ack_all(mut rooms, take revokes, Applied(1))
+    signal.step_rooms(mut rooms, mut u, 600)
+    if signal.tighten_room_deadline(mut rooms, name, 5, MINT_UNIX) != Absent {
+        fail("an applied revoke left the peer ending")
+    }
+    Ok(())
+}
+
+fn term_ask(to: Sender[signal.RelayRequest], term: u64) -> signal.RelayTermOutcome waits {
+    let (
+        ack_to,
+        ack_from,
+    ): (Sender[signal.RelayTermOutcome], Receiver[signal.RelayTermOutcome]) = channel.new(1)
+    result.unwrap(channel.send(to, Term(signal.RelayTermRequest(term: term, ack: take ack_to))))
+    let Ok(outcome) = channel.receive(ack_from) else {
+        fail("the relay place dropped a term fence unanswered")
+    }
+    outcome
+}
+
+fn revoke_ask(
+    to: Sender[signal.RelayRequest],
+    take subject: Bytes,
+) -> signal.RelayRevokeOutcome waits {
+    let (
+        ack_to,
+        ack_from,
+    ): (Sender[signal.RelayRevokeOutcome], Receiver[signal.RelayRevokeOutcome]) = channel.new(1)
+    result
+        .unwrap(channel.send(
+        to,
+        Revoke(signal.RelayRevokeRequest(
+            revoke: signal.RelayRevoke(subject: take subject, until_unix_s: MINT_UNIX + 3600),
+            ack: take ack_to,
+        )),
+    ))
+    let Ok(outcome) = channel.receive(ack_from) else {
+        fail("the relay place dropped a revoke unanswered")
+    }
+    outcome
+}
+
+/// bug: the relay place answers a later serving term without re-keying, so an earlier
+/// owner's live allocation and its credentials outlive the term fence; or it answers an
+/// earlier term `Serving` again, so a stale owner believes it serves.
+/// oracle: by hand: a term-1 allocation for subject `test` is live; `Term(1)` answers
+/// `Serving(1)`; `Term(2)` answers `Serving(2)` only after the term-1 allocation is gone
+/// (a revoke of `test` must find none of it); `Term(1)` then answers `Superseded(2)`; a client with term-2 credentials for the same
+/// subject allocates, and a revoke of `test` then deletes exactly 1 allocation, not 2.
+@test
+fn turn_runtime_term_fence_rekeys_and_tears_down_earlier_terms(
+    tasks: Tasks,
+    out: Stdout,
+) -> Result[(), turn.TurnError] waits {
+    let (take network, take hand, rnd, take requests, take relay) = relay_net_start(tasks, out)
+    let mut served = take network
+    let mut time = take hand
+    let earlier = relay_net_open(mut served, 5, rnd)
+    let Allocated(_) = turn.client_state(earlier) else {
+        fail("the term-1 client did not allocate")
+    }
+    let Serving(1u64) = term_ask(requests, 1) else {
+        fail("the serving term was not answered Serving again")
+    }
+    let Serving(2u64) = term_ask(requests, 2) else {
+        fail("the later term was not answered Serving")
+    }
+    relay_net_drain(mut served)
+    let Superseded(2u64) = term_ask(requests, 1) else {
+        fail("an earlier term was not answered Superseded")
+    }
+    let later = relay_net_open_in(mut served, 6, rnd, 2)
+    let Allocated(_) = turn.client_state(later) else {
+        fail("term-2 credentials did not allocate after the re-key")
+    }
+    // Both clients are subject `test`: had the term-1 allocation survived, this deletes 2.
+    let Applied(1u64) = revoke_ask(requests, b"test") else {
+        fail("a term-1 allocation outlived the term-2 fence")
+    }
+    clock.advance_to(mut time, RELAY_NET_UNTIL)
+    let _ = take requests
+    let _ = result.unwrap(task.join(take relay))?
+    Ok(())
+}
+
+fn rejoin_roster(mut t: PoolSig, b: peer.RoomId, revision: u64) {
+    signal.enter(mut t.p, b, Part(inc_of(1), revision, Complete(None), true))
+    signal.enter(mut t.p, b, Joined(YOU, anon_caller()))
+    signal.enter(mut t.p, b, Joined(2, anon_caller()))
+    signal.enter(mut t.p, b, Joined(3, law_caller(b"A1r")))
+    signal.enter(mut t.p, b, PartEnd)
+}
+
+fn rejoin_run(net: Net, clock: Clock) waits {
+    let fixture = hall(net, clock, 39300)
+    let mut t = PoolSig(
+        h: take fixture,
+        p: signal.rooms(4, 1, law_ledger(2, 2)),
+        stalled: None,
+        answered: list.new(),
+        pubs: list.new(),
+        offers: list.new(),
+        refused: list.new(),
+        fenced: list.new(),
+        refused_out: 0,
+    )
+    signal.relay_rooms(
+        mut t.p,
+        signal.Relaying(master: master("mac"), plan: plan(), random: provide.random(39301)),
+    )
+    signal.wall_rooms(mut t.p, MINT_UNIX)
+    seal_prove(mut t.p)
+    let key = seal_key(0x41)
+    let b = option
+        .unwrap(signal.open_room(
+        mut t.p,
+        mut t.h.w.u0,
+        signal.room_name(b"rejoin"),
+        revoke_limits(),
+        seal_embed(),
+    ))
+    signal.you_in(mut t.p, b, Some(YOU))
+    // Publisher 2 is outside every seal; subscriber 3 is Caller `A1r`, scope (A, 1).
+    rejoin_roster(mut t, b, 5)
+    pool_say(mut t, b, 2, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
+    pool_say(mut t, b, 3, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
+    pool_idle(mut t)
+    if !answered_in(t, b, 2) || !answered_in(t, b, 3) {
+        fail("a peer was not admitted")
+    }
+    let Gen(id: _, epoch: before) = option.unwrap(signal.room_participant(t.p, b, 3))
+    let _ = signal.take_reports(mut t.p)
+    // The subscription's re-offer reaches the room while its signaling is lost, so the
+    // subscriber rejoins inside its TURN admission.
+    let of_b = pub_in(t, b, 2)
+    let offered = list.len(t.offers)
+    pool_say(mut t, b, 3, Subscribe(of_b, base_layer()))
+    pool_tick(mut t)
+    if list.len(t.offers) != offered {
+        fail("the re-offer reached the subscriber before the loss")
+    }
+    signal.enter(mut t.p, b, Lost)
+    for _ in 0u64 .. 40 {
+        pool_tick(mut t)
+    }
+    let Some(Gen(id: _, epoch: after)) = signal.room_participant(t.p, b, 3) else {
+        fail("the rejoin ended the admission")
+    }
+    if after == before {
+        fail("the lost re-offer did not rejoin the subscriber")
+    }
+    if count_any_admission_fenced(signal.take_reports(mut t.p)) != 0
+        || signal.pool_pending_revokes(t.p) != 0 {
+        fail("a rejoin completed the admission while its shared TURN subject is live")
+    }
+    // The room's signaling returns with the same roster.
+    rejoin_roster(mut t, b, 6)
+    pool_idle(mut t)
+    // The seal ends the rejoined admission; it completes only on TURN Applied.
+    signal.seal_rooms(mut t.p, key, 1, 41)
+    for _ in 0u64 .. 20 {
+        pool_tick(mut t)
+    }
+    let revokes = signal.take_room_revokes(mut t.p)
+    let held = signal.take_reports(mut t.p)
+    if list.len(revokes) != 1
+        || count_any_admission_fenced(held) != 0
+        || sealed_any(held) != 0
+        || signal.seal_outstanding(t.p, key, 1) != 1 {
+        fail("the sealed rejoined admission completed before its TURN revoke")
+    }
+    seal_ack_all(mut t.p, take revokes, Applied(1))
+    for _ in 0u64 .. 4 {
+        pool_tick(mut t)
+    }
+    let done = signal.take_reports(mut t.p)
+    if count_any_admission_fenced(done) != 1 || sealed(done, 41) != 1 {
+        fail("Applied did not complete the rejoined admission and its seal exactly once")
+    }
+    if signal.room_participant(t.p, b, 2) == None {
+        fail("the seal ended an admission outside its scope")
+    }
+    let PoolSig(h: take h, ..) = take t
+    close_hall(take h)
+}
+
+/// bug: a rejoin (a re-offer the lost room could not deliver) completed its admission
+/// (`AdmissionFenced`) on the old SFU generation's fence while the admission's shared TURN
+/// subject stayed live, so a caller drained a scope that still held relay authority.
+/// oracle: by hand, over real units on sim.udp: the rejoined subscriber keeps its seat at
+/// a later epoch with no `AdmissionFenced` and no TURN revoke; seal `(A, 1)` ends it and
+/// holds until the one TURN revoke returns `Applied`, then `AdmissionFenced` and
+/// `ScopeSealed` fire once each, and the publisher outside the scope stays seated.
+@test
+fn rejoin_holds_shared_turn_admission_until_applied(
+    tasks: Tasks,
+) -> Result[(), router.RouterError] waits {
+    let (net, clock, take served) = sim_net(tasks, 39300)
+    rejoin_run(net, clock)
+    result.unwrap(task.join(take served))
+    Ok(())
+}

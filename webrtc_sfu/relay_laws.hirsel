@@ -591,7 +591,7 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
     let (
         revoke,
         revokes,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1)
     let (
         ready,
         started,
@@ -612,6 +612,7 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
         media: relay_media_route(),
         master: master("mac kdf"),
         nonce: master("mac"),
+        term: 1,
         config: take config,
         sockets,
         revokes: take revokes,
@@ -764,12 +765,18 @@ fn relay_net_request(mut net: RelayNet, socket: u64, mut client: turn.Client, rn
 }
 
 fn relay_net_open(mut net: RelayNet, socket: u64, rnd: Random) -> turn.Client waits {
+    relay_net_open_in(mut net, socket, rnd, 1)
+}
+
+// A stream client holding credentials minted under serving term `term`'s signing master.
+fn relay_net_open_in(mut net: RelayNet, socket: u64, rnd: Random, term: u64) -> turn.Client waits {
     let accept = relay_net_call(mut net, 4)
     let from = Addr(ip: V4(198, 51, 100, 1), port: int.narrow(50000u64 + socket))
     result.unwrap(provide.reply(mut net.port, take accept, provide.net_reply(Socket(socket, from))))
     relay_net_drain(mut net)
+    let signing = result.unwrap(signal.term_master(master("kdf"), term, "mac"))
     let creds = result
-        .unwrap(signal.mint_session(master("mac"), rnd, b"test", MINT_UNIX, plan(), None))
+        .unwrap(signal.mint_session(take signing, rnd, b"test", MINT_UNIX, plan(), None))
     let mut client = relay_client(true, creds)
     relay_net_request(mut net, socket, mut client, rnd)
     relay_net_request(mut net, socket, mut client, rnd)
@@ -807,7 +814,7 @@ fn relay_net_start(
     RelayNet,
     ClockHand,
     Random,
-    Sender[signal.RelayRevokeRequest],
+    Sender[signal.RelayRequest],
     Task[Result[u64, turn.TurnError]],
 ) waits {
     let sockets = option.unwrap(signal.relay_socket_plan(2, 1200, 1))
@@ -823,7 +830,7 @@ fn relay_net_start(
     let (
         revoke,
         revokes,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1)
     let (
         ready,
         started,
@@ -845,6 +852,7 @@ fn relay_net_start(
         media: relay_media_route(),
         master: master("mac kdf"),
         nonce: master("mac"),
+        term: 1,
         config: take config,
         sockets,
         revokes: take revokes,
@@ -1119,10 +1127,10 @@ fn turn_runtime_acknowledges_revoke_and_surfaces_failure(
     result
         .unwrap(channel.send(
         revoke,
-        signal.RelayRevokeRequest(
+        Revoke(signal.RelayRevokeRequest(
             revoke: signal.RelayRevoke(subject: b"", until_unix_s: MINT_UNIX + 600),
             ack: take bad_ack_to,
-        ),
+        )),
     ))
     let Ok(Refused(InvalidSubject)) = channel.receive(bad_ack_from) else {
         fail("turn_runtime did not surface Refused(InvalidSubject) for bad revoke")
@@ -1135,10 +1143,10 @@ fn turn_runtime_acknowledges_revoke_and_surfaces_failure(
     result
         .unwrap(channel.send(
         revoke,
-        signal.RelayRevokeRequest(
+        Revoke(signal.RelayRevokeRequest(
             revoke: signal.RelayRevoke(subject: b"test", until_unix_s: MINT_UNIX + 3600),
             ack: take ok_ack_to,
-        ),
+        )),
     ))
     let Ok(Applied(1u64)) = channel.receive(ok_ack_from) else {
         fail("turn_runtime did not acknowledge Applied(1) for live allocation revoke")
@@ -1162,6 +1170,9 @@ fn law_relay_adapter(
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
         },
     )
     let mut a = signal.adapter(RoomId(1), revoke_limits(), take embed)
@@ -1407,6 +1418,9 @@ fn law_deadline_adapter(
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: true, expires_unix_s: Some(deadline_unix_s))
         },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
+        },
     )
     let mut a = signal.adapter(RoomId(2), revoke_limits(), take embed)
     signal.relay(
@@ -1591,7 +1605,7 @@ fn admit_new_clamps_to_absolute_deadline_and_tightens_with_ack() -> Result[(), t
     let Allocated(_) = turn.client_state(leg9.cl) else {
         fail("peer 9 did not allocate before tightening")
     }
-    if !signal.tighten_deadline(mut at, 9, MINT_UNIX + 100u64, mut out_t) {
+    if signal.tighten_deadline(mut at, 9, MINT_UNIX + 100u64, mut out_t) != Seated {
         fail("tighten_deadline did not find seated peer 9")
     }
     if count_fenced(signal.take_messages(mut out_t), 9) != 0 || signal.pending_revokes(at) != 1 {
@@ -1666,7 +1680,7 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
     let mut rooms: signal.Rooms[
         u32,
         signal.Signal,
-    ] = signal.rooms(4, signal.ledger(take free, 16, session, client))
+    ] = signal.rooms(4, 1, signal.ledger(take free, 16, session, client))
     let p600 = plan_with_lifetime(600, None)
     signal.relay_rooms(
         mut rooms,
@@ -1682,6 +1696,9 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
         },
     )
     let room = option
@@ -1777,17 +1794,17 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
     let (
         rev1_to,
         rev1_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1u64)
     let (
         sent_ack,
         _sent_rx,
     ): (Sender[signal.RelayRevokeOutcome], Receiver[signal.RelayRevokeOutcome]) = channel.new(1u64)
     let _ = channel.try_send(
         rev1_to,
-        signal.RelayRevokeRequest(
+        Revoke(signal.RelayRevokeRequest(
             revoke: signal.RelayRevoke(subject: b"sentinel", until_unix_s: MINT_UNIX),
             ack: take sent_ack,
-        ),
+        )),
     )
     let mut rp = signal.revoke_pump(Some(take rev1_to))
     // Both peers depart while channel is full.
@@ -1818,7 +1835,9 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
     let Ok(take req1) = channel.try_receive(rev1_from) else {
         fail("revoke #1 did not arrive on rev1_from")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack1) = take req1
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack1)) = take req1 else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack1, Refused(Capacity))
     drop(take rev1_from)
     signal.pump_revokes(mut rp, mut rooms)
@@ -1843,7 +1862,7 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
     let (
         rev2_to,
         rev2_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
     signal.pump_revokes(mut rp, mut rooms)
     if signal.revoke_pump_queued(rp) != 0 || signal.revoke_pump_inflight(rp) != 2 {
@@ -1854,7 +1873,9 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
         let Ok(take req) = channel.try_receive(rev2_from) else {
             fail("re-driven revoke did not arrive on restarted relay")
         }
-        let signal.RelayRevokeRequest(revoke: take rv, ack: take ack) = take req
+        let Revoke(signal.RelayRevokeRequest(revoke: take rv, ack: take ack)) = take req else {
+            fail("expected a revoke request")
+        }
         let del = signal.apply_revoke(mut rl, take rv, t1)?
         if del != 1 {
             fail("restarted relay did not delete the live allocation")
@@ -1941,13 +1962,18 @@ fn law_pool(seed: u64, with_relay: bool) -> (units.Unit, signal.Rooms[u32, signa
     let mut rooms: signal.Rooms[
         u32,
         signal.Signal,
-    ] = signal.rooms(4, signal.ledger(take free, 16, session, client))
+    ] = signal.rooms(4, 1, signal.ledger(take free, 16, session, client))
     if with_relay {
         let p600 = plan_with_lifetime(600, None)
         signal.relay_rooms(
             mut rooms,
             signal.Relaying(master: master("mac"), plan: take p600, random: rnd),
         )
+        // The relay place already serves this term; only revokes cross the pump.
+        let Some(t) = signal.take_room_term(mut rooms) else {
+            fail("the relay pool did not ask the relay to fence its term")
+        }
+        signal.ack_room_term(mut rooms, Serving(t))
     }
     signal.wall_rooms(mut rooms, MINT_UNIX)
     (take u, take rooms)
@@ -1963,6 +1989,9 @@ fn law_embed() -> signal.Embed[signal.Signal] {
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
         },
     )
 }
@@ -2034,7 +2063,7 @@ fn pool_admission_fenced_closed_room_retry_and_reopen_disambiguates_peer_reuse()
     let (
         rev1_to,
         rev1_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     let mut rp = signal.revoke_pump(Some(take rev1_to))
     // Peer 5 (ep1) leaves -> revoke #1 is in flight, NOT yet acked.
     let p_l1: runner.room_client.RoomIn[u32, signal.Signal] = Left(5)
@@ -2047,7 +2076,9 @@ fn pool_admission_fenced_closed_room_retry_and_reopen_disambiguates_peer_reuse()
     let Ok(take req1) = channel.try_receive(rev1_from) else {
         fail("missing revoke #1 for peer 5 epoch 1")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack1) = take req1
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack1)) = take req1 else {
+        fail("expected a revoke request")
+    }
     // Peer ID 5 is reused at a new epoch (ep2) while revoke #1 is still in flight.
     let p_j2: runner.room_client.RoomIn[
         u32,
@@ -2125,7 +2156,9 @@ fn pool_admission_fenced_closed_room_retry_and_reopen_disambiguates_peer_reuse()
     let Ok(take req2) = channel.try_receive(rev1_from) else {
         fail("closed-room revoke #2 did not arrive on relay 1")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack2) = take req2
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack2)) = take req2 else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack2, Refused(Closed))
     drop(take rev1_from)
     signal.pump_revokes(mut rp, mut rooms)
@@ -2146,13 +2179,15 @@ fn pool_admission_fenced_closed_room_retry_and_reopen_disambiguates_peer_reuse()
     let (
         rev2_to,
         rev2_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
     signal.pump_revokes(mut rp, mut rooms)
     let Ok(take req2_retry) = channel.try_receive(rev2_from) else {
         fail("replace_relay_pump did not re-drive closed-room revoke #2")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack2_retry) = take req2_retry
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack2_retry)) = take req2_retry else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack2_retry, Applied(1))
     signal.pump_revokes(mut rp, mut rooms)
     let reps_done = signal.take_reports(mut rooms)
@@ -2315,7 +2350,7 @@ fn pool_report_backpressure_never_drops_fenced_completion() -> Result[(), turn.T
     let (
         rev_to,
         rev_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     let mut rp = signal.revoke_pump(Some(take rev_to))
     // Close room -> Closed, fail revoke -> RelayRevokeUnacknowledged, retry + Applied -> AdmissionFenced,
     // all while rep_to is 100% FULL!
@@ -2327,20 +2362,24 @@ fn pool_report_backpressure_never_drops_fenced_completion() -> Result[(), turn.T
     let Ok(take req) = channel.try_receive(rev_from) else {
         fail("missing revoke under report backpressure")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack) = take req
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack)) = take req else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack, Refused(Capacity))
     signal.pump_revokes(mut rp, mut rooms)
     let _ = signal.pump_reports(mut rooms, rep_to)
     let (
         rev2_to,
         rev2_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
     signal.pump_revokes(mut rp, mut rooms)
     let Ok(take req2) = channel.try_receive(rev2_from) else {
         fail("missing retried revoke under report backpressure")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack2) = take req2
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack2)) = take req2 else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack2, Applied(1))
     signal.pump_revokes(mut rp, mut rooms)
     let Ok(buffered) = signal.pump_reports(mut rooms, rep_to) else {
@@ -2472,9 +2511,9 @@ fn pool_report_sustained_stall_bounds_state_without_starving_cleanup_and_recover
     let (
         rev1_to,
         rev1_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     let mut rp = signal.revoke_pump(Some(take rev1_to))
-    if !signal.tighten_room_deadline(mut rooms, name, 10, MINT_UNIX) {
+    if signal.tighten_room_deadline(mut rooms, name, 10, MINT_UNIX) != Seated {
         fail("tighten_room_deadline was starved under report backpressure")
     }
     let Some(_) = signal.close_room(mut rooms, name) else {
@@ -2487,25 +2526,31 @@ fn pool_report_sustained_stall_bounds_state_without_starving_cleanup_and_recover
     let Ok(take req1) = channel.try_receive(rev1_from) else {
         fail("missing revoke #1 under sustained report backpressure")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack1) = take req1
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack1)) = take req1 else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack1, Refused(Capacity))
     let Ok(take req2) = channel.try_receive(rev1_from) else {
         fail("missing revoke #2 under sustained report backpressure")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack2) = take req2
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack2)) = take req2 else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack2, Applied(1))
     signal.pump_revokes(mut rp, mut rooms)
     // Retry revoke #1 via replace_relay_pump and ack Applied(1).
     let (
         rev2_to,
         rev2_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(4u64)
     signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
     signal.pump_revokes(mut rp, mut rooms)
     let Ok(take req1_retry) = channel.try_receive(rev2_from) else {
         fail("missing retried revoke #1 under sustained report backpressure")
     }
-    let signal.RelayRevokeRequest(revoke: _, ack: take ack1_retry) = take req1_retry
+    let Revoke(signal.RelayRevokeRequest(revoke: _, ack: take ack1_retry)) = take req1_retry else {
+        fail("expected a revoke request")
+    }
     let _ = channel.try_send(ack1_retry, Applied(1))
     signal.pump_revokes(mut rp, mut rooms)
     if signal.pool_pending_revokes(rooms) != 0 {

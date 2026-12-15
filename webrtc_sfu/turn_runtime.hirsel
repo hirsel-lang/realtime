@@ -29,11 +29,14 @@ pub type Start: send {
     endpoint: signal.Endpoint,
     tcp_ip: Ip,
     media: MediaRoute,
+    // The base master each serving term's key derives from (`signal.term_master`; it
+    // needs `kdf`), and the term the relay starts keyed to.
     master: Secret,
+    term: u64,
     nonce: Secret,
     config: turn.RelayConfig,
     sockets: signal.RelaySocketPlan,
-    revokes: Receiver[signal.RelayRevokeRequest],
+    revokes: Receiver[signal.RelayRequest],
     // Signals that the UDP and TCP listeners, allocation pool and relay are ready.
     ready: Sender[Option[Shared[units.AllocationRoute]]],
     until: u64
@@ -122,7 +125,13 @@ type Runtime {
     allocation_revision: u64,
     live: u64,
     stream_drops: u64,
-    discards: turn.RelayDiscards
+    discards: turn.RelayDiscards,
+    // What a term fence re-keys the relay from, and the term it is keyed to now.
+    master: Secret,
+    nonce: Secret,
+    config: turn.RelayConfig,
+    pool: List[Addr],
+    term: u64
 }
 
 fn now_of(clock: Clock) -> turn.Now {
@@ -500,6 +509,65 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
     resume_datagrams(s.active[i].port, take batch)
 }
 
+fn on_request(mut s: Runtime, take req: signal.RelayRequest) -> Result[(), turn.TurnError] waits {
+    match take req {
+        Revoke(take r) => on_revoke(mut s, take r),
+        Term(take t) => on_term(mut s, take t),
+    }
+}
+
+// The effect owner's serving-term fence. A later term re-keys the relay to that term's
+// master: every TCP stream is closed, every allocation of an earlier term is torn down and
+// its socket returned before `Serving` is answered, and every credential minted under an
+// earlier term fails authentication from then on. The current term answers `Serving`
+// again (idempotent); an earlier one is answered `Superseded`.
+fn on_term(mut s: Runtime, take req: signal.RelayTermRequest) -> Result[(), turn.TurnError] waits {
+    let signal.RelayTermRequest(term: term, ack: take ack) = take req
+    if term < s.term {
+        let _ = channel.try_send(ack, Superseded(s.term))
+        return Ok(())
+    }
+    if term == s.term {
+        let _ = channel.try_send(ack, Serving(term))
+        return Ok(())
+    }
+    let rekeyed = match signal.term_master(s.master, term, "mac kdf") {
+        Ok(
+            take key,
+        ) => turn.relay(clone(s.config), s.random, take key, secret.share(s.nonce), clone(s.pool)),
+        Error(e) => Error(e),
+    }
+    let fresh = match take rekeyed {
+        Ok(take r) => take r,
+        Error(e) => {
+            report_error(s.out, e)
+            let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
+            return Ok(())
+        },
+    }
+    while list.len(s.streams) != 0 {
+        let conn = s.streams[0].conn
+        disconnect(mut s, conn)
+    }
+    let old = replace(mut s.relay, take fresh)
+    drop(take old)
+    s.discards = turn.relay_discards(s.relay)
+    s.allocation_revision = 0xffffffffffffffffu64
+    match sync_allocations(mut s) {
+        Ok(()) => {
+            s.term = term
+            say_number(s.out, "turn term", term)
+            let _ = channel.try_send(ack, Serving(term))
+            Ok(())
+        },
+        Error(e) => {
+            report_error(s.out, e)
+            let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
+            Error(e)
+        },
+    }
+}
+
 // N1 (n1.mjs relay_only_*) reads this line as the relay's TURN-9 revocation.
 fn on_revoke(
     mut s: Runtime,
@@ -578,6 +646,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         tcp_ip,
         media,
         master: take master,
+        term,
         nonce: take nonce,
         config: take config,
         sockets,
@@ -629,7 +698,14 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         map.insert(mut spare, pool_addrs[i], datagram_socket(take socket))
         i += 1
     }
-    let relay = turn.relay(take config, random, take master, take nonce, take pool_addrs)?
+    let keyed = signal.term_master(master, term, "mac kdf")?
+    let relay = turn.relay(
+        clone(config),
+        random,
+        take keyed,
+        secret.share(nonce),
+        clone(pool_addrs),
+    )?
     let (to, inbox): (Sender[RelayEvent], Receiver[RelayEvent]) = channel.new(128)
     let server = start_datagrams(tasks, datagram_socket(take server_socket), options, Server, to)?
     let intake = AcceptWork(listener: take listener, inbox: channel.sender(to))
@@ -663,6 +739,11 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         live: 0,
         stream_drops: 0,
         discards,
+        master: take master,
+        nonce: take nonce,
+        config: take config,
+        pool: take pool_addrs,
+        term: term,
     )
     say_endpoint(out, "turn UDP bound", local)
     say_endpoint(out, "turn TCP bound", tcp_bound)
@@ -697,7 +778,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
             StreamDropped => {
                 state.stream_drops += 1
             },
-            Revoked(take req) => on_revoke(mut state, take req)?,
+            Revoked(take req) => on_request(mut state, take req)?,
         }
     }
     if state.stream_drops != 0 {

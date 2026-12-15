@@ -458,10 +458,10 @@ fn answer_case(
     let (
         revokes,
         _revoked,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(8u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(8u64)
     let relay = signal.RelayLink(
         allocations: None,
-        master: master("mac"),
+        master: master("kdf"),
         plan: plan(),
         revokes: take revokes,
     )
@@ -485,6 +485,7 @@ fn answer_case(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
+        term: 1,
         net: net,
         clock: c,
         random: random,
@@ -563,6 +564,9 @@ fn sfu_embed() -> signal.Embed[signal.Signal] {
         },
         admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
         },
     )
 }
@@ -814,6 +818,7 @@ fn spoke_offers_reach_the_service_alone(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
+        term: 1,
         net: net,
         clock: c,
         random: random,
@@ -932,6 +937,7 @@ fn startup_pool(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
+        term: 1,
         net: net,
         clock: c,
         random: random,
@@ -1054,7 +1060,7 @@ fn serve_pool_rejects_invalid_relay_plan(
     let (
         bad_rev_to,
         _bad_rev_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1u64)
     let mut bad_plan = plan()
     bad_plan.lifetime_s = 0
     bad_pool
@@ -1072,7 +1078,7 @@ fn serve_pool_rejects_invalid_relay_plan(
     let (
         over_rev_to,
         _over_rev_from,
-    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    ): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1u64)
     let limits = std.data.Limits(
         input_bytes: 1024,
         depth: 16,
@@ -1142,6 +1148,7 @@ fn serve_pool_returns_reports_closed_on_owner_loss(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
+        term: 1,
         net: net,
         clock: c,
         random: random,

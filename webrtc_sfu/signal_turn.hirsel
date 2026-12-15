@@ -128,6 +128,35 @@ pub type RelayRevokeRequest: send {
     ack: Sender[RelayRevokeOutcome]
 }
 
+/// The relay place's answer to a serving-term fence. `Serving(t)`: the relay is keyed to
+/// term `t`, every allocation made under an earlier term is torn down and every credential
+/// minted under one is refused. `Superseded(t)`: the relay already serves the later term `t`.
+pub type RelayTermOutcome: key + codec + send =
+    Serving(u64)
+    | Superseded(u64)
+    | Refused(RelayRevokeError)
+
+/// Fence the relay place at serving term `term`: the effect owner's own proof that no
+/// earlier-term owner's TURN authority survives.
+pub type RelayTermRequest: send {
+    term: u64,
+    ack: Sender[RelayTermOutcome]
+}
+
+/// What signaling sends the relay place: an admission's revoke or a serving-term fence.
+pub type RelayRequest: send = Revoke(RelayRevokeRequest) | Term(RelayTermRequest)
+
+/// The TURN master of serving term `term`, derived from the base `master` (which needs
+/// `kdf`) with `uses`. Signaling mints with `uses` "mac", the relay place keys with "mac kdf".
+/// Credentials minted under one term never authenticate at a relay keyed to another.
+pub fn term_master(master: Secret, term: u64, uses: String) -> Result[Secret, turn.TurnError] {
+    let mut data: Bytes = list.with_capacity(20)
+    put_decimal(mut data, term)
+    let keyed = secret.derive_hmac_sha256(master, b"hirsel.ai/webrtc_sfu serving term ", data, uses)
+        ?=> |_| Config
+    Ok(keyed)
+}
+
 pub fn revoke_error(e: turn.TurnError) -> RelayRevokeError {
     match e {
         Config => InvalidSubject,

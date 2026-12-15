@@ -366,6 +366,9 @@ fn adapter_room(net: Net, clock: Clock, seed: u64, loss: Loss) -> Sig waits {
         admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
             signal.PeerRights(publish: j.peer != YOU, expires_unix_s: None)
         },
+        scope: fn(_c: store.Caller) -> Option[signal.Scope] {
+            None
+        },
     )
     let mut a = signal.adapter(room_id(), revoke_limits(), take embed)
     signal.you(mut a, Some(YOU))

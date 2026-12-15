@@ -49,7 +49,7 @@ fn room_fault_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 36000)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, law_ledger(2, 3)),
+        p: signal.rooms(4, 1, law_ledger(2, 3)),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),

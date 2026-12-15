@@ -27,7 +27,7 @@ type RelayEvent: send =
     | StreamBytes(u64, Bytes)
     | StreamEnded(u64)
     | StreamDropped
-    | Revoked(signal.RelayRevokeRequest)
+    | Revoked(signal.RelayRequest)
 
 type DatagramCommand: send = Resume(DatagramBatch) | Stop
 
@@ -375,7 +375,7 @@ fn write_stream(take job: StreamOutput) waits {
     let _ = channel.send(inbox, StreamEnded(conn))
 }
 
-fn forward_revokes(take job: (Receiver[signal.RelayRevokeRequest], Sender[RelayEvent])) waits {
+fn forward_revokes(take job: (Receiver[signal.RelayRequest], Sender[RelayEvent])) waits {
     let (take revokes, take inbox) = take job
     while let Ok(take revoke) = channel.receive(revokes) {
         if let Error(_) = channel.send(inbox, Revoked(take revoke)) {

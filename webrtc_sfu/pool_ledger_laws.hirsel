@@ -56,7 +56,7 @@ fn ledger_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 34500)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, signal.ledger(take free, 2, session, law_client())),
+        p: signal.rooms(4, 1, signal.ledger(take free, 2, session, law_client())),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),

@@ -79,6 +79,14 @@ pub type RoomSeat: send {
 /// For `Close`, supply a fresh one-slot reply channel. It receives the handle after
 /// the SFU fence and Runner leave. It receives `None` if the room is absent, a
 /// close is already pending, the client failed, or the pool stops before the fence.
+///
+/// `Seal(key, through, token)` raises scope `key`'s monotone floor to `through` in every
+/// open and later room and drains every admission classified `(key, e <= through)`;
+/// `ScopeSealed` answers it once that whole set, seen or not, is positively torn down and
+/// the pool's serving term is proven. Replaying the same seal is idempotent and answers
+/// again. `PriorRetired(term)` is the caller's positive evidence (never a timeout, a lost
+/// connection or an orphaned owner) that every owner before serving term `term` has torn
+/// its SFU and RTC authority down.
 pub type PoolOrder[
     M,
 ]: send =
@@ -86,8 +94,27 @@ pub type PoolOrder[
     | Close(name: RoomName, returned: Sender[Option[runner.RoomHandle]])
     | AttachBridge(name: RoomName, max_frame_bytes: u64)
     | DetachBridge(name: RoomName)
-    | ReplaceRelay(revokes: Sender[RelayRevokeRequest])
+    | ReplaceRelay(revokes: Sender[RelayRequest])
     | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
+    | Seal(key: ScopeKey, through: u64, token: u64)
+    | PriorRetired(term: u64)
+
+/// A positive drain proof: under serving term `term`, every admission the pool ever
+/// classified `(key, e)` with `e <= through` is torn down on the SFU and RTC and its TURN
+/// relay authority acknowledged `Applied`, and no such admission can be seated again by
+/// this owner. `token` is the caller's own correlation value from `Seal`.
+pub type SealProof: key + codec + send {
+    key: ScopeKey,
+    through: u64,
+    token: u64,
+    term: u64
+}
+
+/// Whether a drain proof may settle state under the applying transaction's own
+/// authoritative serving term: a proof from any other term is stale and refused.
+pub fn proof_admissible(proof: SealProof, serving_term: u64) -> bool {
+    proof.term == serving_term
+}
 
 pub type PoolReport: send =
     Opened(name: RoomName, room: peer.RoomId)
@@ -106,6 +133,10 @@ pub type PoolReport: send =
         error: RelayRevokeError,
     )
     | AdmissionFenced(name: RoomName, room: peer.RoomId, peer: u32, epoch: u64)
+    | ScopeSealed(proof: SealProof)
+    | TermServing(term: u64)
+    | TermSuperseded(term: u64, by: u64)
+    | TermUnacknowledged(term: u64, error: RelayRevokeError)
 
 /// A room-scoped relay revoke emitted by `Rooms` awaiting acknowledgement under `id`.
 pub type RoomRevoke: send {
@@ -120,7 +151,18 @@ type ClosedRelayWait {
     peer: u32,
     epoch: u64,
     sfu_fenced: bool,
-    relay: RelayAckState
+    relay: RelayAckState,
+    scope: Option[Scope]
+}
+
+// The serving term's fence at the relay place: not yet asked, asked, `Serving` at this
+// term, superseded by a later term, or refused or unreachable (retried on `ReplaceRelay`).
+type TermFence: key = Unsent | Sent | Fenced | Superseded(u64) | Unacknowledged(RelayRevokeError)
+
+type SealHold: key {
+    key: ScopeKey,
+    through: u64,
+    token: u64
 }
 
 /// Terminal error returned by `pump_reports` when the pool owner's report receiver closes.
@@ -185,10 +227,23 @@ pub opaque type Rooms[S, M] {
     closed_relays: List[ClosedRelayWait],
     relaying: Option[Relaying],
     unix_s: u64,
-    empty_idle_ns: u64
+    empty_idle_ns: u64,
+    // The owner's serving term, its fence at the relay place, and whether every earlier
+    // owner's SFU authority is positively retired.
+    term: u64,
+    term_fence: TermFence,
+    prior_retired: bool,
+    term_reported: bool,
+    // The monotone seal floors, the seals awaiting their drain, and the scopes of
+    // admissions whose teardown a closed room left unproven.
+    floors: List[(ScopeKey, u64)],
+    holds: List[SealHold],
+    unproven: List[Option[Scope]]
 }
 
-pub fn rooms[S, M](most: u32, take l: Ledger[S, M]) -> Rooms[S, M] {
+/// The rooms of an owner serving term `term`. Without a relay the term's only prior
+/// authority is the SFU's, retired by `retire_prior`.
+pub fn rooms[S, M](most: u32, term: u64, take l: Ledger[S, M]) -> Rooms[S, M] {
     Rooms(
         rooms: most,
         l: take l,
@@ -200,6 +255,13 @@ pub fn rooms[S, M](most: u32, take l: Ledger[S, M]) -> Rooms[S, M] {
         relaying: None,
         unix_s: 0,
         empty_idle_ns: DEFAULT_TIMING.empty_idle_ns,
+        term: term,
+        term_fence: Fenced,
+        prior_retired: false,
+        term_reported: false,
+        floors: list.new(),
+        holds: list.new(),
+        unproven: list.new(),
     )
 }
 
@@ -208,9 +270,172 @@ pub fn empty_idle[S, M](mut p: Rooms[S, M], idle_ns: u64) {
     p.empty_idle_ns = idle_ns
 }
 
-/// Every room opened from now on mints its admissions' TURN credentials from `r`.
+/// Every room opened from now on mints its admissions' TURN credentials from `r`, whose
+/// master is the serving term's (`term_master`). The term is not proven until the relay
+/// place answers the term fence (`take_room_term`, `ack_room_term`) with `Serving(term)`.
 pub fn relay_rooms[S, M](mut p: Rooms[S, M], take r: Relaying) {
     p.relaying = Some(take r)
+    p.term_fence = Unsent
+}
+
+/// The pool's serving term.
+pub fn serving_term[S, M](p: Rooms[S, M]) -> u64 {
+    p.term
+}
+
+/// Whether the serving term is proven: the relay place (if any) fenced every earlier
+/// term's TURN authority and the caller retired every earlier owner's SFU authority.
+/// A bare term number is never enough.
+pub fn term_proven[S, M](p: Rooms[S, M]) -> bool {
+    p.term_fence == Fenced && p.prior_retired
+}
+
+/// Record the caller's positive evidence that every owner before `term` is retired.
+/// Evidence for another term is ignored.
+pub fn retire_prior[S, M](mut p: Rooms[S, M], term: u64) {
+    if term == p.term {
+        p.prior_retired = true
+    }
+    settle_seals(mut p)
+}
+
+/// The serving term to fence at the relay place, once, until it is answered or re-armed.
+pub fn take_room_term[S, M](mut p: Rooms[S, M]) -> Option[u64] {
+    if p.term_fence != Unsent {
+        return None
+    }
+    p.term_fence = Sent
+    Some(p.term)
+}
+
+/// Record the relay place's answer to the term fence.
+pub fn ack_room_term[S, M](mut p: Rooms[S, M], outcome: RelayTermOutcome) {
+    match p.term_fence {
+        Fenced | Superseded(_) => return,
+        _ => (),
+    }
+    let term = p.term
+    match outcome {
+        Serving(t) => {
+            if t == term {
+                p.term_fence = Fenced
+            } else if t > term {
+                p.term_fence = Superseded(t)
+                push_critical_report(mut p, TermSuperseded(term: term, by: t))
+            } else {
+                p.term_fence = Unacknowledged(Failed)
+                push_critical_report(mut p, TermUnacknowledged(term: term, error: Failed))
+            }
+        },
+        Superseded(by) => {
+            p.term_fence = Superseded(by)
+            push_critical_report(mut p, TermSuperseded(term: term, by: by))
+        },
+        Refused(e) => {
+            p.term_fence = Unacknowledged(e)
+            push_critical_report(mut p, TermUnacknowledged(term: term, error: e))
+        },
+    }
+    settle_seals(mut p)
+}
+
+fn raise_floor(mut floors: List[(ScopeKey, u64)], key: ScopeKey, through: u64) {
+    for i in 0u64 .. list.len(floors) {
+        if floors[i].0 == key {
+            if floors[i].1 < through {
+                floors[i].1 = through
+            }
+            return
+        }
+    }
+    list.push(mut floors, (key, through))
+}
+
+fn scope_matches(scope: Option[Scope], key: ScopeKey, through: u64) -> bool {
+    match scope {
+        Some(s) => s.key == key && s.epoch <= through,
+        None => false,
+    }
+}
+
+/// Every admission the pool has classified `(key, e <= through)` whose teardown is not
+/// yet positively confirmed: seated, fencing, building, awaiting TURN `Applied` in an open
+/// or closed room, or left unproven by a failed `Close`.
+pub fn seal_outstanding[S, M](p: Rooms[S, M], key: ScopeKey, through: u64) -> u64 {
+    let mut n = 0u64
+    for s in p.served {
+        n += scope_outstanding(s.a, key, through)
+    }
+    for w in p.closed_relays {
+        if scope_matches(w.scope, key, through) {
+            n += 1
+        }
+    }
+    for u in p.unproven {
+        if scope_matches(u, key, through) {
+            n += 1
+        }
+    }
+    n
+}
+
+/// Seal scope `key` through `through` (`PoolOrder.Seal`). The floor rises in every open
+/// room and is installed in every room opened later; every matching seat ends now.
+/// The seal is held until `seal_outstanding` is zero under a proven term, then answered
+/// `ScopeSealed`. A replay of a held seal adds nothing; a replay after its answer is a
+/// new hold and is answered again, even over an empty set.
+pub fn seal_rooms[S, M](mut p: Rooms[S, M], key: ScopeKey, through: u64, token: u64) {
+    raise_floor(mut p.floors, key, through)
+    for i in 0u64 .. list.len(p.served) {
+        let mut out = replace(mut p.served[i].out, output(p.l.client))
+        seal_scope(mut p.served[i].a, key, through, mut out)
+        p.served[i].out = take out
+        drain_fenced(mut p, i)
+    }
+    let hold = SealHold(key: key, through: through, token: token)
+    let mut held = false
+    for h in p.holds {
+        if h == hold {
+            held = true
+        }
+    }
+    if !held {
+        list.push(mut p.holds, hold)
+    }
+    settle_seals(mut p)
+}
+
+/// The seals still held.
+pub fn pending_seals[S, M](p: Rooms[S, M]) -> u64 {
+    list.len(p.holds)
+}
+
+// Answer each held seal whose whole set is confirmed under a proven term. Each hold is
+// judged alone: an earlier seal's answer never clears a later one.
+fn settle_seals[S, M](mut p: Rooms[S, M]) {
+    if !term_proven(p) {
+        return
+    }
+    let term = p.term
+    if !p.term_reported {
+        p.term_reported = true
+        push_critical_report(mut p, TermServing(term: term))
+    }
+    let mut i = 0u64
+    while i < list.len(p.holds) {
+        let h = p.holds[i]
+        if seal_outstanding(p, h.key, h.through) == 0 {
+            let _ = list.remove(mut p.holds, i)
+            push_critical_report(
+                mut p,
+                ScopeSealed(
+                    proof: SealProof(key: h.key, through: h.through, token: h.token, term: term),
+                ),
+            )
+            continue
+        }
+        i += 1
+    }
 }
 
 /// The wall clock, in Unix seconds, for every room's credentials and relay revokes.
@@ -272,6 +497,9 @@ pub fn open_room[S, M: codec](
     let mut a = adapter(room, limits, take embed)
     offer_limit(mut a, p.l.session.session_profile.sdp_limit)
     wall(mut a, p.unix_s)
+    for (key, through) in p.floors {
+        list.push(mut a.floors, (key, through))
+    }
     if let Some(r) = p.relaying {
         relay(
             mut a,
@@ -303,21 +531,30 @@ fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
     }
 }
 
-/// Tighten `peer`'s absolute grant deadline in the room named `name`.
+/// Tighten `peer`'s absolute grant deadline in the room named `name`. A peer whose
+/// admission is still ending, there or in a closed room of that name awaiting TURN
+/// `Applied`, is `Ending`.
 pub fn tighten_room_deadline[S, M](
     mut p: Rooms[S, M],
     name: RoomName,
     peer: u32,
     deadline_unix_s: u64,
-) -> bool {
-    let Some(i) = named_at(p, name) else {
-        return false
+) -> Tightened {
+    let mut found: Tightened = Absent
+    if let Some(i) = named_at(p, name) {
+        let mut out = replace(mut p.served[i].out, output(p.l.client))
+        found = tighten_deadline(mut p.served[i].a, peer, deadline_unix_s, mut out)
+        p.served[i].out = take out
+        drain_fenced(mut p, i)
     }
-    let mut out = replace(mut p.served[i].out, output(p.l.client))
-    let hit = tighten_deadline(mut p.served[i].a, peer, deadline_unix_s, mut out)
-    p.served[i].out = take out
-    drain_fenced(mut p, i)
-    hit
+    if found == Absent {
+        for w in p.closed_relays {
+            if w.item.name == name && w.peer == peer {
+                found = Ending
+            }
+        }
+    }
+    found
 }
 
 /// The service's own peer number in `room`, as its room client knows it.
@@ -469,6 +706,12 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                 AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
             )
         }
+        for u in replace(mut a.unproven, list.new()) {
+            list.push(mut p.unproven, u)
+        }
+        for d in replace(mut a.deferred, list.new()) {
+            list.push(mut p.unproven, d.scope)
+        }
         for w in a.pending_relays {
             let Gen(id: _, epoch: epoch) = w.gen
             if w.relay == Confirmed {
@@ -477,6 +720,8 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                         mut p,
                         AdmissionFenced(name: name, room: room, peer: w.peer, epoch: epoch),
                     )
+                } else if !w.sfu_fenced {
+                    list.push(mut p.unproven, w.scope)
                 }
             } else {
                 list.push(
@@ -487,6 +732,7 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                         epoch: epoch,
                         sfu_fenced: w.sfu_fenced,
                         relay: w.relay,
+                        scope: w.scope,
                     ),
                 )
             }
@@ -497,6 +743,7 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
             push_critical_report(mut p, Closed(name: name, room: room, why: why))
         }
     }
+    settle_seals(mut p)
 }
 
 /// Take the builds every room asked for since the last call, each homed and
@@ -581,6 +828,7 @@ pub fn ack_room_revoke[S, M](
                 ),
             )
         }
+        settle_seals(mut p)
         return
     }
     for i in 0u64 .. list.len(p.closed_relays) {
@@ -598,7 +846,10 @@ pub fn ack_room_revoke[S, M](
                                 epoch: done.epoch,
                             ),
                         )
+                    } else if !done.sfu_fenced {
+                        list.push(mut p.unproven, done.scope)
                     }
+                    settle_seals(mut p)
                 },
                 Refused(err) => {
                     p.closed_relays[i].relay = Unacknowledged(err)
@@ -621,8 +872,15 @@ pub fn ack_room_revoke[S, M](
     }
 }
 
-/// Re-arm all unacknowledged relay revokes across open and closed rooms for retry.
+/// Re-arm all unacknowledged relay revokes across open and closed rooms for retry, and
+/// the term fence if it was refused, unreachable or in flight on the replaced channel.
 pub fn retry_room_revokes[S, M](mut p: Rooms[S, M]) -> List[RoomRevoke] {
+    match p.term_fence {
+        Sent | Unacknowledged(_) => {
+            p.term_fence = Unsent
+        },
+        _ => (),
+    }
     let mut all: List[RoomRevoke] = list.new()
     for i in 0u64 .. list.len(p.served) {
         let name = p.served[i].name
@@ -690,7 +948,14 @@ fn is_advisory_report(r: PoolReport) -> bool {
             | BridgeRefused(..) => {
             true
         },
-        Opened(..) | Closed(..) | RelayRevokeUnacknowledged(..) | AdmissionFenced(..) => false,
+        Opened(..)
+            | Closed(..)
+            | RelayRevokeUnacknowledged(..)
+            | AdmissionFenced(..)
+            | ScopeSealed(..)
+            | TermServing(..)
+            | TermSuperseded(..)
+            | TermUnacknowledged(..) => false,
     }
 }
 
@@ -733,6 +998,24 @@ fn push_advisory_report[S, M](mut p: Rooms[S, M], take report: PoolReport) {
 }
 
 fn push_critical_report[S, M](mut p: Rooms[S, M], take report: PoolReport) {
+    if let ScopeSealed(proof: proof) = report {
+        for r in p.reports {
+            if let ScopeSealed(proof: pending) = r {
+                if pending == proof {
+                    return
+                }
+            }
+        }
+    }
+    if let TermUnacknowledged(term: t, error: err) = report {
+        for r in p.reports {
+            if let TermUnacknowledged(term: rt, error: rerr) = r {
+                if rt == t && rerr == err {
+                    return
+                }
+            }
+        }
+    }
     if let RelayRevokeUnacknowledged(room: rm, id: id, error: err, ..) = report {
         for r in p.reports {
             if let RelayRevokeUnacknowledged(room: rrm, id: rid, error: rerr, ..) = r {

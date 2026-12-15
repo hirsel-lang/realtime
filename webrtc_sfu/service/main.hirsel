@@ -13,6 +13,9 @@
 // Stdout reports service startup, bound endpoints, allocations, revocations and refusals.
 const SECOND: u64 = 1000000000
 
+// The one serving term of a single-host process.
+const SERVING_TERM: u64 = 1
+
 // The service and the clients are told apart by Caller (RTC-8). The service holds the
 // Place's own room handles, whose Caller the Place config names; it has no session and no
 // credential. Every session is a client, with a fresh subject of its own.
@@ -389,7 +392,7 @@ fn run(
     ) = (
         sealed(master_bytes, "mac kdf"),
         sealed(nonce_bytes, "mac"),
-        sealed(master_bytes, "mac"),
+        sealed(master_bytes, "kdf"),
     ) else {
         return Error(Exit(status: 3u8))
     }
@@ -398,8 +401,8 @@ fn run(
         revoke_to,
         revoked,
     ): (
-        Sender[webrtc_sfu.signal.RelayRevokeRequest],
-        Receiver[webrtc_sfu.signal.RelayRevokeRequest],
+        Sender[webrtc_sfu.signal.RelayRequest],
+        Receiver[webrtc_sfu.signal.RelayRequest],
     ) = channel.new(256u64)
     let (
         relay_ready,
@@ -424,6 +427,7 @@ fn run(
         config: take relay_config,
         sockets: c.relay_sockets,
         revokes: take revoked,
+        term: SERVING_TERM,
         ready: take relay_ready,
         until: until,
     )
@@ -471,7 +475,7 @@ fn run(
     ): (
         Sender[webrtc_sfu.signal.PoolOrder[webrtc_sfu.signal.Signal]],
         Receiver[webrtc_sfu.signal.PoolOrder[webrtc_sfu.signal.Signal]],
-    ) = channel.new(int.widen(c.pool.rooms))
+    ) = channel.new(int.widen(c.pool.rooms) + 1u64)
     let (
         reports,
         _reported,
@@ -504,17 +508,24 @@ fn run(
             admit: fn(j: webrtc_sfu.signal.PeerJoin) -> webrtc_sfu.signal.PeerRights {
                 webrtc_sfu.signal.PeerRights(publish: true, expires_unix_s: None)
             },
+            scope: fn(_c: store.Caller) -> Option[webrtc_sfu.signal.Scope] {
+                None
+            },
         )
         let _ = channel.send(
             order_to,
             Open(name: name, seat: take seat, limits: c.limits, embed: take embed),
         )
     }
+    // The relay master is drawn fresh for this process, so no earlier owner holds a credential
+    // the relay accepts, and the earlier process's SFU died with it.
+    let _ = channel.send(order_to, PriorRetired(term: SERVING_TERM))
     let pool: webrtc_sfu.signal.Pool[
         List[Bytes],
         webrtc_sfu.signal.Signal,
     ] = webrtc_sfu.signal.Pool(
         tasks,
+        term: SERVING_TERM,
         net: n,
         clock,
         random,

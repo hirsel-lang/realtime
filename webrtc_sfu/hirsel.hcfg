@@ -123,6 +123,7 @@ pkg_v1.Package(
             ("router_keyframe_laws.hirsel", "laws"),
             ("router_rebind_laws.hirsel", "laws"),
             ("relay_laws.hirsel", "laws"),
+            ("pool_seal_laws.hirsel", "laws"),
             ("units_laws.hirsel", "laws"),
             ("units_net_laws.hirsel", "laws"),
             ("units_revoke_laws.hirsel", "laws"),
@@ -214,6 +215,13 @@ pkg_v1.Package(
             ),
             (
                 "hirsel.ai/webrtc_sfu@1/laws/turn_runtime_acknowledges_revoke_and_surfaces_failure",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/turn_runtime_term_fence_rekeys_and_tears_down_earlier_terms",
                 TestRun(
                     root_limit: Some(134217728),
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
