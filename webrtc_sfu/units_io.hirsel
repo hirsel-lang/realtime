@@ -146,9 +146,9 @@ fn copy_out(rx: Bytes, at: u64, len: u64) -> Bytes {
 /// Send doorbells before media. Each send gets its own deadline.
 pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
     doorbells(mut u, clock, mut sock)
+    let deadline = int.saturating_add(host.mono_ns(clock), u.timing.media_send_ns)
     let n = ready(mut u)
     if n != 0 {
-        let deadline = int.saturating_add(host.mono_ns(clock), u.timing.media_send_ns)
         let sent = host.udp_send(
             mut sock,
             u.out.data,

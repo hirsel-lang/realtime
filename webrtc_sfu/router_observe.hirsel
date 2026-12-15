@@ -313,6 +313,7 @@ pub fn observer_apply(
 
 fn project(mut r: ObservedRoom, home: u16, c: Change) -> Result[Answer, RouterError] {
     match c {
+        AdmitUntil(who: who, home: h, ..) => return project(mut r, home, Admit(who: who, home: h)),
         Admit(who: who, home: h) => {
             let Gen(id: id, epoch: epoch) = who.gen
             if let Some(i) = observed_seat(r, id) {

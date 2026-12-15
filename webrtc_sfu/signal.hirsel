@@ -45,6 +45,17 @@ pub type PeerRights: key + send {
     expires_unix_s: Option[u64]
 }
 
+/// Derive each admission from the original authenticated grant and decision time.
+/// A fresh decision can authorize a fresh admission without raising a seal floor.
+pub fn decision_rights(grant: PeerRights, decided_unix_s: u64, lifetime_s: u32) -> PeerRights {
+    let until = int.saturating_add(decided_unix_s, int.widen(lifetime_s))
+    let expiry = match grant.expires_unix_s {
+        Some(ceiling) => order.min(ceiling, until),
+        None => until,
+    }
+    PeerRights(publish: grant.publish, expires_unix_s: Some(expiry))
+}
+
 /// Read-only view of one admitted peer in the room's roster, passed to `Embed.admit`.
 pub type PeerMember: key + send {
     peer: u32,
@@ -648,7 +659,7 @@ fn queue_relay_revoke[M](
     turn_expiry: Option[u64],
     scope: Option[Scope],
 ) -> bool {
-    let Some(subject) = subject_of(a, peer) else {
+    let Some(subject) = subject_of(a, peer, turn_expiry) else {
         return false
     }
     let Some(r) = a.relaying else {
@@ -744,11 +755,16 @@ fn expire_seats[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
 }
 
 // The admission's TURN subject (incarnation, peer), once the roster's incarnation is known.
-fn subject_of[M](a: Adapter[M], peer: u32) -> Option[Bytes] {
+fn subject_of[M](a: Adapter[M], peer: u32, expiry: Option[u64]) -> Option[Bytes] {
     let Some(Incarnation(inc)) = a.incarnation else {
         return None
     }
-    Some(admission_subject(inc, int.widen(peer)))
+    Some(
+        match expiry {
+            Some(until) => credential_subject(inc, peer, until),
+            None => admission_subject(inc, int.widen(peer)),
+        },
+    )
 }
 
 /// The service's own peer number in the room, which the room client knows
@@ -1020,8 +1036,9 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
     a.epoch += 1
     let mut ice: Option[(Bytes, Bytes)] = None
     let mut turn_expiry: Option[u64] = None
-    if let Some(subject) = subject_of(a, peer) {
-        if let Some(r) = a.relaying {
+    if let Some(r) = a.relaying {
+        let until = session_expiry(a.unix_s, r.plan, grant.expires_unix_s)
+        if let Some(subject) = subject_of(a, peer, Some(until)) {
             match mint_session(
                 r.master,
                 r.random,
@@ -1263,7 +1280,10 @@ pub fn built[S, M](
         // nothing stays parked, and record completion once the fence holds.
         if was_gone {
             if let Ok(_) = result {
-                list.push(mut a.jobs, Job(change: Admit(who: who, home: gone_home), after: Discard))
+                list.push(
+                    mut a.jobs,
+                    Job(change: AdmitUntil(who: who, home: gone_home, unix_s: 0), after: Discard),
+                )
             }
             list.push(
                 mut a.fencing,
@@ -1296,7 +1316,10 @@ pub fn built[S, M](
             list.push(
                 mut a.jobs,
                 Job(
-                    change: Admit(who: who, home: home),
+                    change: match a.seats[i].rights.expires_unix_s {
+                        Some(until) => AdmitUntil(who: who, home: home, unix_s: until),
+                        None => Admit(who: who, home: home),
+                    },
                     after: Admitted(g, version, take answer, take recvs),
                 ),
             )

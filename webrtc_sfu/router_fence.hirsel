@@ -71,6 +71,7 @@ pub fn change_room(c: Change) -> peer.RoomId {
         Open(room: room, ..) => room,
         Close(room: room) => room,
         Admit(who: who, ..) => who.room,
+        AdmitUntil(who: who, ..) => who.room,
         Publish(room: room, ..) => room,
         PublishRemote(room: room, ..) => room,
         Subscribe(room: room, ..) => room,
@@ -101,6 +102,30 @@ fn count_stale(mut r: Router, ri: Option[u64]) {
     r.counts.stale += 1
     if let Some(i) = ri {
         r.rooms[i].stale += 1
+    }
+}
+
+fn expired_at(r: Router, room: peer.RoomId, g: peer.Gen, wall_ms: u64) -> bool {
+    let Some(i) = seat_at(r, room, g) else {
+        return false
+    }
+    match r.roster[i].until_unix_s {
+        Some(until) => wall_ms / 1000 >= until,
+        None => false,
+    }
+}
+
+fn blocked_at(r: Router, ri: u64, g: peer.Gen) -> bool {
+    fenced_at(r, ri, g) || expired_at(r, r.rooms[ri].id, g, host.wall_ms(r.clock))
+}
+
+fn expired_tag(r: Router, tag: peer.Tag, wall_ms: u64) -> bool {
+    if expired_at(r, tag.room, tag.dst, wall_ms) {
+        return true
+    }
+    match tag.src {
+        Some(src) => expired_at(r, tag.room, src, wall_ms),
+        None => false,
     }
 }
 
@@ -192,10 +217,16 @@ pub fn lease_deadline_passed(now: BootNs, deadline: BootNs, guard_ms: u32) -> bo
 /// CAS-5: Purge both fenced/suspended entries and media entries whose room lease
 /// cannot cover `guard_ms` at `now` right before `udp_send`.
 pub fn purge_at(r: Router, now: BootNs, mut out: peer.Outbox) -> u64 {
+    purge_before(r, now, host.wall_ms(r.clock), mut out)
+}
+
+fn purge_before(r: Router, now: BootNs, wall_ms: u64, mut out: peer.Outbox) -> u64 {
     let n = list.len(out.pkts)
     let mut kept = 0u64
     for i in 0u64 .. n {
-        if !dead(r, out.tags[i]) && !lease_expired(r, out.tags[i], now) {
+        if !dead(r, out.tags[i])
+            && !lease_expired(r, out.tags[i], now)
+            && !expired_tag(r, out.tags[i], wall_ms) {
             if kept != i {
                 out.pkts[kept] = out.pkts[i]
                 out.tags[kept] = out.tags[i]
@@ -213,6 +244,16 @@ pub fn purge_for_send(r: Router, mut out: peer.Outbox) -> u64 {
     purge_at(r, boot_time(r.clock), mut out)
 }
 
+pub fn purge_for_window(r: Router, window_ns: u64, mut out: peer.Outbox) -> u64 {
+    let guard_ms = int.saturating_add(window_ns, 999999) / 1000000
+    purge_before(
+        r,
+        boot_time(r.clock),
+        int.saturating_add(host.wall_ms(r.clock), guard_ms),
+        mut out,
+    )
+}
+
 // ---- The control order ----
 /// The unit that applies `c` first: the home of the session it touches. A change
 /// that touches no session goes first to this unit.
@@ -220,6 +261,7 @@ pub fn first(r: Router, c: Change) -> u16 {
     let (room, who) = match c {
         Negotiate(room: room, who: w, ..) => (room, w),
         Admit(who: _, home: h) => return h,
+        AdmitUntil(home: h, ..) => return h,
         Publish(room: room, who: w, ..) => (room, w),
         Subscribe(room: room, who: w, ..) => (room, w),
         Retarget(room: room, who: w, ..) => (room, w),
@@ -330,15 +372,12 @@ fn change(
         },
         // A refused admission drops the session its home unit parked for it, so a
         // refused or fenced join leaves nothing that answers its credentials.
-        Admit(who: who, home: home) => {
-            if let Error(e) = admit(mut r, who, home) {
-                if home == r.unit {
-                    unpark(mut r, who)
-                }
-                return Error(e)
-            }
-            Ok(Done)
-        },
+        Admit(who: who, home: home) => seat_change(mut r, who, home, None),
+        AdmitUntil(
+            who: who,
+            home: home,
+            unix_s: until,
+        ) => seat_change(mut r, who, home, Some(until)),
         Publish(room: room, who: who, section: section, id: id, shape: shape) => {
             let PublicationId(raw) = id
             if raw >= r.next_publication {
@@ -673,4 +712,19 @@ fn playout(
     let track = r.downs[di].track
     let _ = peer.set_playout(mut r.members[mi].session, track, delay)
     Ok(())
+}
+
+fn seat_change(
+    mut r: Router,
+    who: peer.Participant,
+    home: u16,
+    until: Option[u64],
+) -> Result[Answer, RouterError] {
+    if let Error(e) = admit(mut r, who, home, until) {
+        if home == r.unit {
+            unpark(mut r, who)
+        }
+        return Error(e)
+    }
+    Ok(Done)
 }

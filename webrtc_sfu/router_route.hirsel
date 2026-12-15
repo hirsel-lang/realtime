@@ -98,6 +98,9 @@ pub fn receive(
     let Some(mi) = member_at(r, room, who) else {
         return Error(NoParticipant)
     }
+    if expired_at(r, room, who, host.wall_ms(r.clock)) {
+        return Ok(())
+    }
     if !may_open(mut r, now, mi, from, slot) {
         r.counts.over_open += 1
         return Ok(())
@@ -214,7 +217,7 @@ pub fn answer_reoffer(
     version: u64,
     text: Bytes,
 ) -> Result[(), RouterError] {
-    if fenced(r, room, who) {
+    if fenced(r, room, who) || expired_at(r, room, who, host.wall_ms(r.clock)) {
         return Error(Fenced)
     }
     let Some(mi) = member_at(r, room, who) else {
@@ -576,6 +579,9 @@ fn spread(
         routes = route_links(r, link).after
         let d = link.down
         r.route_work += 1
+        if expired_at(r, room, r.downs[d].sub, host.wall_ms(r.clock)) {
+            continue
+        }
         if r.downs[d].home != r.unit {
             remote = remote | (1u64 << int.widen(r.downs[d].home))
             continue
@@ -842,7 +848,7 @@ pub fn accept(
             rate: rate,
             dropped: dropped,
         ) => {
-            if fenced_at(r, ri, src) || r.rooms[ri].causes != 0 {
+            if blocked_at(r, ri, src) || r.rooms[ri].causes != 0 {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -924,7 +930,7 @@ pub fn accept(
             gate(mut r, room, now, mut out)
         },
         Ask(room: room, publication: publication, src: src, dst: dst, ask: ask) => {
-            if fenced_at(r, ri, src) || fenced_at(r, ri, dst) || r.rooms[ri].causes != 0 {
+            if blocked_at(r, ri, src) || blocked_at(r, ri, dst) || r.rooms[ri].causes != 0 {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -957,7 +963,7 @@ pub fn accept(
         Reply(room: room, publication: publication, src: src, dst: dst, ask: ask) => {
             // Both ends again: the home checked `src` when it answered, and either
             // may have been fenced here since (RTC-5).
-            if fenced_at(r, ri, src) || fenced_at(r, ri, dst) || r.rooms[ri].causes != 0 {
+            if blocked_at(r, ri, src) || blocked_at(r, ri, dst) || r.rooms[ri].causes != 0 {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -981,7 +987,7 @@ pub fn accept(
             keyframe(mut r, now, pi, encoding, why, mut out)
         },
         Offer(room: room, src: src, version: version) => {
-            if fenced_at(r, ri, src) || seat_at(r, room, src) == None {
+            if blocked_at(r, ri, src) || seat_at(r, room, src) == None {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -996,7 +1002,7 @@ pub fn accept(
             Ok(())
         },
         Shut(room: room, src: src) => {
-            if fenced_at(r, ri, src) || seat_at(r, room, src) == None {
+            if blocked_at(r, ri, src) || seat_at(r, room, src) == None {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -1004,7 +1010,7 @@ pub fn accept(
             Ok(())
         },
         Sender(room: room, publication: publication, owner: owner, source: origin, info: info) => {
-            if fenced_at(r, ri, owner) {
+            if blocked_at(r, ri, owner) {
                 count_stale(mut r, Some(ri))
                 return Ok(())
             }
@@ -1057,7 +1063,7 @@ fn live(
     publication: PublicationId,
     src: peer.Gen,
 ) -> Option[u64] {
-    if fenced_at(r, ri, src) {
+    if blocked_at(r, ri, src) {
         count_stale(mut r, Some(ri))
         return None
     }
@@ -1085,6 +1091,9 @@ fn control(
     for ask in c.repairs {
         if !answering {
             break
+        }
+        if expired_at(r, who.room, ask.src, host.wall_ms(r.clock)) {
+            continue
         }
         let Some(d) = track_down(r, who, ask.track) else {
             continue

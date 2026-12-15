@@ -1270,8 +1270,8 @@ fn allocation_and_refresh_bounded_by_credential_expiry() -> Result[(), turn.Turn
     if code_of(r1) != 0 || lifetime_in(r1) != 60 {
         fail("Refresh did not cap renewal to the remaining 60 s of the grant")
     }
-    // At +595 s only 5 s remain: Refresh asking for 600 s gets 5 s.
-    let t2 = turn.Now(mono_ns: 596 * S, unix_s: base_unix + 595)
+    // At +595.9 s Refresh still reports 5 s, but the wall cutoff wins at +600.
+    let t2 = turn.Now(mono_ns: 596 * S + 900 * MS, unix_s: base_unix + 595)
     let r2 = exchange(
         mut rl,
         t2,

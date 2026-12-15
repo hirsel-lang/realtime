@@ -179,7 +179,7 @@ pub fn inject_remote_media(
         count_stale(mut r, None)
         return Ok(())
     }
-    if fenced_at(r, ri, src) || r.rooms[ri].causes != 0 {
+    if blocked_at(r, ri, src) || r.rooms[ri].causes != 0 {
         count_stale(mut r, Some(ri))
         return Ok(())
     }
@@ -341,7 +341,7 @@ pub fn inject_remote_sr(
         count_stale(mut r, None)
         return Ok(())
     }
-    if fenced_at(r, ri, owner) {
+    if blocked_at(r, ri, owner) {
         count_stale(mut r, Some(ri))
         return Ok(())
     }
@@ -418,6 +418,9 @@ fn keyframe(
     if e >= list.len(r.publications[pi].encodings) {
         return Ok(())
     }
+    if expired_at(r, r.publications[pi].room, r.publications[pi].owner, host.wall_ms(r.clock)) {
+        return Ok(())
+    }
     // The publisher's session is on its home unit, which coalesces every unit's asks.
     if r.publications[pi].home != r.unit {
         let home = r.publications[pi].home
@@ -472,6 +475,10 @@ fn keyframe(
 pub fn poll(mut r: Router, now: u64, mut out: peer.Outbox) -> Option[u64] {
     let mut wake: Option[u64] = None
     for i in 0u64 .. list.len(r.members) {
+        let who = r.members[i].who
+        if expired_at(r, who.room, who.gen, host.wall_ms(r.clock)) {
+            continue
+        }
         let next = match peer.poll(mut r.members[i].session, now, mut out) {
             Transmit => Some(now),
             WakeAt(t) => Some(t),

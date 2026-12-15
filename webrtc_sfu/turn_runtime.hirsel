@@ -54,7 +54,7 @@ pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
     let stream_queue: u64 = STREAM_SEND_QUEUE
     let udp_writes = option.unwrap(charge.channel(bytes[DatagramSend], udp_queue))
         + (udp_queue + 1u64) * frame
-    let stream_writes = option.unwrap(charge.channel(bytes[Bytes], stream_queue))
+    let stream_writes = option.unwrap(charge.channel(bytes[StreamFrame], stream_queue))
         + (stream_queue + 1u64) * frame
     let read_task = option.unwrap(charge.task(bytes[()], STREAM_READ_TASK_BYTES))
     let write_task = option.unwrap(charge.task(bytes[()], STREAM_WRITE_TASK_BYTES))
@@ -92,7 +92,7 @@ fn zeros(n: u64) -> Bytes {
 type Stream {
     conn: u64,
     client: Addr,
-    frames: Sender[Bytes],
+    frames: Sender[StreamFrame],
     buffer: Bytes,
     framer: turn.Framer,
     permit: Sender[()],
@@ -290,11 +290,19 @@ fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.Turn
     }
 }
 
-fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.TurnError] waits {
+fn to_client(
+    mut s: Runtime,
+    o: turn.Origin,
+    data: Bytes,
+    deadline: Option[turn.AllocationDeadline],
+) -> Result[(), turn.TurnError] waits {
     match o.ingress {
-        Udp(_) => send_datagram(mut s.server, o.client, data)?,
+        Udp(_) => send_datagram(mut s.server, o.client, data, s.clock, deadline)?,
         Stream(conn) => if let Some(i) = stream_index(s, conn) {
-            match channel.try_send(s.streams[i].frames, copy_of(data)) {
+            match channel.try_send(
+                s.streams[i].frames,
+                StreamFrame(data: copy_of(data), deadline),
+            ) {
                 Ok(()) => (),
                 // Drop only whole frames. A writer that has emitted a prefix must
                 // finish it or close the stream, since the wire has no resync marker.
@@ -373,14 +381,19 @@ fn from_client(
                     say_number(s.out, "allocation refreshed", list.len(s.active))
                 }
             }
-            to_client(mut s, to, response)?
+            to_client(mut s, to, response, None)?
         },
         Ok(ToPeer(relayed, to, range)) => if let Some(i) = allocation_index(s, relayed) {
             let destination = routed(to, s.media.public_ip, s.media.local, s.media)
+            let Some(deadline) = turn.allocation_deadline(s.relay, relayed) else {
+                return Ok(())
+            }
             send_datagram(
                 mut s.active[i].port,
                 destination,
                 list.slice(packet, range.lo, range.hi),
+                s.clock,
+                Some(deadline),
             )?
         },
         Error(e) => report_error(s.out, e),
@@ -406,7 +419,10 @@ fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.
     )
     let child = task.try_spawn(s.tasks, bytes STREAM_READ_TASK_BYTES, take job, read_stream)
         ?=> |(cap, _)| Capacity(cap)
-    let (frames, pending): (Sender[Bytes], Receiver[Bytes]) = channel.new(STREAM_SEND_QUEUE)
+    let (
+        frames,
+        pending,
+    ): (Sender[StreamFrame], Receiver[StreamFrame]) = channel.new(STREAM_SEND_QUEUE)
     let output = StreamOutput(
         conn,
         clock: s.clock,
@@ -502,7 +518,9 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
             if let Ok(
                 ToClient(o, range),
             ) = turn.from_peer(mut s.relay, now, addr, peer, mut slot, lo, lo + size) {
-                to_client(mut s, o, list.slice(slot, range.lo, range.hi))?
+                if let Some(deadline) = turn.allocation_deadline(s.relay, addr) {
+                    to_client(mut s, o, list.slice(slot, range.lo, range.hi), Some(deadline))?
+                }
             }
         }
     }
@@ -523,26 +541,20 @@ fn on_request(mut s: Runtime, take req: signal.RelayRequest) -> Result[(), turn.
 // again (idempotent); an earlier one is answered `Superseded`.
 fn on_term(mut s: Runtime, take req: signal.RelayTermRequest) -> Result[(), turn.TurnError] waits {
     let signal.RelayTermRequest(term: take term, ack: take ack) = take req
-    if signal.later_term(s.term, term) {
-        let _ = channel.try_send(ack, Superseded(clone(s.term)))
-        return Ok(())
-    }
-    if term == s.term {
-        let _ = channel.try_send(ack, Serving(take term))
-        return Ok(())
-    }
-    if !signal.later_term(term, s.term) {
-        let _ = channel.try_send(ack, Refused(Failed))
-        return Ok(())
-    }
-    let rekeyed = match signal.term_master(s.master, term, "mac kdf") {
-        Ok(
-            take key,
-        ) => turn.relay(clone(s.config), s.random, take key, secret.share(s.nonce), clone(s.pool)),
-        Error(e) => Error(e),
-    }
-    let fresh = match take rekeyed {
-        Ok(take r) => take r,
+    let fresh = match signal.relay_transition(
+        s.term,
+        term,
+        s.master,
+        s.config,
+        s.random,
+        s.nonce,
+        s.pool,
+    ) {
+        Ok(Answer(take answer)) => {
+            let _ = channel.try_send(ack, take answer)
+            return Ok(())
+        },
+        Ok(Replace(take r)) => take r,
         Error(e) => {
             report_error(s.out, e)
             let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
@@ -557,6 +569,10 @@ fn on_term(mut s: Runtime, take req: signal.RelayTermRequest) -> Result[(), turn
     drop(take old)
     s.discards = turn.relay_discards(s.relay)
     s.allocation_revision = 0xffffffffffffffffu64
+    if let Error(e) = flush_datagrams(mut s.server) {
+        let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
+        return Error(e)
+    }
     match sync_allocations(mut s) {
         Ok(()) => {
             s.term = clone(term)

@@ -29,9 +29,11 @@ type RelayEvent: send =
     | StreamDropped
     | Revoked(signal.RelayRequest)
 
-type DatagramCommand: send = Resume(DatagramBatch) | Stop
+type DatagramCommand: send = Resume(DatagramBatch) | Flush(Sender[()]) | Stop
 
 type DatagramSend: send {
+    clock: Clock,
+    deadline: Option[turn.AllocationDeadline],
     to: Addr,
     data: Bytes
 }
@@ -128,11 +130,29 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
             Ok(Resume(take batch)) => {
                 buffer = Some(take batch)
             },
+            Ok(Flush(take ack)) => {
+                while let Ok(_) = channel.try_receive(writes) {}
+                let _ = channel.try_send(ack, ())
+            },
             Ok(Stop) => return take socket,
             Error(Closed) => return take socket,
             Error(Empty) => {
-                if let Ok(DatagramSend(to, data: take data)) = channel.try_receive(writes) {
-                    transmit(mut socket, to, data, write_until)
+                if let Ok(
+                    DatagramSend(clock, deadline, to, data: take data),
+                ) = channel.try_receive(writes) {
+                    if let Some(d) = deadline {
+                        let now = host.mono_ns(clock)
+                        if let Some(cap) = turn.send_deadline(d, now, host.wall_ms(clock)) {
+                            transmit(
+                                mut socket,
+                                to,
+                                data,
+                                At(clock, order.min(cap, int.saturating_add(now, STREAM_WRITE_NS))),
+                            )
+                        }
+                    } else {
+                        transmit(mut socket, to, data, write_until)
+                    }
                     continue
                 }
                 let Some(take available) = replace(mut buffer, None) else {
@@ -257,12 +277,28 @@ fn wake_datagrams(mut port: DatagramPort) {
     clock.advance_to(mut port.hand, host.mono_ns(port.interrupt) + 1u64)
 }
 
-fn send_datagram(mut port: DatagramPort, to: Addr, data: Bytes) -> Result[(), turn.TurnError] {
-    match channel.try_send(port.writes, DatagramSend(to, data: copy_of(data))) {
+fn send_datagram(
+    mut port: DatagramPort,
+    to: Addr,
+    data: Bytes,
+    clock: Clock,
+    deadline: Option[turn.AllocationDeadline],
+) -> Result[(), turn.TurnError] {
+    match channel.try_send(port.writes, DatagramSend(clock, deadline, to, data: copy_of(data))) {
         Ok(()) => wake_datagrams(mut port),
         Error(Full(_)) => (),
         Error(Closed(_)) => return Error(Config),
     }
+    Ok(())
+}
+
+// Only the relay task enqueues writes. It waits here before serving the new term.
+fn flush_datagrams(mut port: DatagramPort) -> Result[(), turn.TurnError] waits {
+    let (ack, done): (Sender[()], Receiver[()]) = channel.new(1)
+    channel.try_send(port.commands, Flush(take ack)) ?=> |_| Config
+    wake_datagrams(mut port)
+    clock.advance_to(mut port.write_hand, host.mono_ns(port.write_interrupt) + 1u64)
+    channel.receive(done) ?=> |_| Config
     Ok(())
 }
 
@@ -345,11 +381,16 @@ fn read_stream(take job: StreamWork) waits {
     let _ = channel.send(inbox, StreamEnded(conn))
 }
 
+type StreamFrame: send {
+    data: Bytes,
+    deadline: Option[turn.AllocationDeadline]
+}
+
 type StreamOutput: send {
     conn: u64,
     clock: Clock,
     writer: WriteHalf,
-    frames: Receiver[Bytes],
+    frames: Receiver[StreamFrame],
     inbox: Sender[RelayEvent]
 }
 
@@ -362,8 +403,16 @@ fn write_stream(take job: StreamOutput) waits {
         inbox: take inbox,
     ) = take job
     let mut writer = take half
-    while let Ok(take data) = channel.receive(frames) {
-        let until = At(clock, host.mono_ns(clock) + STREAM_WRITE_NS)
+    while let Ok(StreamFrame(data: take data, deadline)) = channel.receive(frames) {
+        let now = host.mono_ns(clock)
+        let mut end = int.saturating_add(now, STREAM_WRITE_NS)
+        if let Some(d) = deadline {
+            let Some(cap) = turn.send_deadline(d, now, host.wall_ms(clock)) else {
+                continue
+            }
+            end = order.min(end, cap)
+        }
+        let until = At(clock, end)
         match send_all(mut writer, data, until) {
             Sent => (),
             Backpressured => if let Error(_) = channel.send(inbox, StreamDropped) {

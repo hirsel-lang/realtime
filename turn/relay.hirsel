@@ -167,6 +167,7 @@ type Lease {
     subject: Bytes,
     tx: stun_ice.Transaction,
     partial: bool,
+    credential_expiry: u64,
     expires_ns: u64,
     grants: List[Grant],
     grant_by_ip: Map[Ip, u64],
@@ -204,6 +205,7 @@ pub opaque type Relay {
     ind_low: u64,
     last_ns: u64,
     due_ns: u64,
+    due_unix_s: u64,
     fields: List[stun_ice.Attr],
     scratch: Bytes,
     lookup_steps: u64
@@ -422,6 +424,7 @@ pub fn relay(
         ind_low: ind.low,
         last_ns: 0,
         due_ns: NEVER,
+        due_unix_s: NEVER,
         fields: list.new(),
         scratch: take scratch,
         lookup_steps: 0,
@@ -481,6 +484,28 @@ pub fn relay_allocated(r: Relay, relayed: Addr) -> bool noalloc {
     map.contains(r.at_relayed, relayed)
 }
 
+/// Capture at forwarding time, before a relay address can be reused.
+pub opaque type AllocationDeadline: key + send {
+    mono_ns: u64,
+    unix_s: u64
+}
+
+pub fn allocation_deadline(r: Relay, relayed: Addr) -> Option[AllocationDeadline] {
+    let i = lease_at(r, relayed)?
+    Some(AllocationDeadline(mono_ns: r.leases[i].expires_ns, unix_s: r.leases[i].credential_expiry))
+}
+
+/// For each write, sample monotonic time first, then wall time. Reserve the
+/// truncated millisecond. None means discard the frame or close a partial stream.
+pub fn send_deadline(d: AllocationDeadline, mono_ns: u64, wall_ms: u64) -> Option[u64] {
+    let remaining = int.saturating_sub(int.saturating_mul(d.unix_s, 1000), wall_ms)
+    if remaining <= 1 || mono_ns >= d.mono_ns {
+        return None
+    }
+    let wall_cap = int.saturating_add(mono_ns, int.saturating_mul(remaining - 1, 1000000))
+    Some(order.min(wall_cap, d.mono_ns))
+}
+
 fn drop_grant(mut l: Lease, k: u64) {
     let gone = list.swap_remove(mut l.grants, k)
     let _ = map.remove(mut l.grant_by_ip, gone.ip)
@@ -504,16 +529,18 @@ fn drop_binding(mut l: Lease, k: u64) {
 
 /// Expire allocations, permissions, channels and quarantines due at now_ns, and keep due_ns
 /// the earliest time any of them changes next. Between sweeps every record is current.
-fn sweep(mut r: Relay, now_ns: u64) {
+fn sweep(mut r: Relay, now_ns: u64, unix_s: u64) {
+    r.due_unix_s = NEVER
     let mut due = NEVER
     let mut i = 0u64
     while i < list.len(r.leases) {
-        if now_ns >= r.leases[i].expires_ns {
+        if now_ns >= r.leases[i].expires_ns || unix_s >= r.leases[i].credential_expiry {
             let gone = drop_lease(mut r, i)
-            let end_ns = gone.expires_ns
+            let end_ns = order.min(now_ns, gone.expires_ns)
             end_lease(mut r, take gone, end_ns)
             continue
         }
+        r.due_unix_s = order.min(r.due_unix_s, r.leases[i].credential_expiry)
         due = order.min(due, r.leases[i].expires_ns)
         let mut k = 0u64
         while k < list.len(r.leases[i].grants) {
@@ -548,13 +575,14 @@ fn sweep(mut r: Relay, now_ns: u64) {
 }
 
 /// Every entry point: the clock may not go back, and due expiries happen first.
-fn advance(mut r: Relay, now_ns: u64) -> Result[(), TurnError] {
+fn advance(mut r: Relay, now: Now) -> Result[(), TurnError] {
+    let now_ns = now.mono_ns
     if now_ns < r.last_ns {
         return Error(Clock)
     }
     r.last_ns = now_ns
-    if now_ns >= r.due_ns {
-        sweep(mut r, now_ns)
+    if now_ns >= r.due_ns || now.unix_s >= r.due_unix_s {
+        sweep(mut r, now_ns, now.unix_s)
     }
     Ok(())
 }
@@ -562,7 +590,7 @@ fn advance(mut r: Relay, now_ns: u64) -> Result[(), TurnError] {
 /// Expire what is due and answer the next expiry. A clock that went back changes nothing:
 /// the answer is WakeAt the time the relay already reached, and every queued Close stays.
 pub fn relay_poll(mut r: Relay, now: Now) -> Poll {
-    if let Error(_) = advance(mut r, now.mono_ns) {
+    if let Error(_) = advance(mut r, now) {
         return WakeAt(r.last_ns)
     }
     if list.len(r.closing) != 0 {
@@ -903,6 +931,7 @@ fn allocate(
             subject: take owned_subject,
             tx: h.transaction,
             partial: partial,
+            credential_expiry: v.username.expiry,
             expires_ns: expires,
             grants: take grants,
             grant_by_ip: take grant_by_ip,
@@ -912,6 +941,7 @@ fn allocate(
         ),
     )
     r.due_ns = order.min(r.due_ns, expires)
+    r.due_unix_s = order.min(r.due_unix_s, v.username.expiry)
     stream_held(mut r, o)
     let i = list.len(r.leases) - 1
     allocated_reply(mut r, v, h, i, lifetime, mut out)
@@ -927,7 +957,7 @@ pub fn revoke(mut r: Relay, subject: Bytes, until_unix_s: u64, now: Now) -> Resu
         return Error(Clock)
     }
     gate_revoke(mut r.g, subject, until_unix_s)?
-    advance(mut r, now.mono_ns)?
+    advance(mut r, now)?
     let mut deleted = 0u64
     let mut i = 0u64
     while i < list.len(r.leases) {

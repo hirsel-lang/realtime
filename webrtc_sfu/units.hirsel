@@ -1210,7 +1210,7 @@ fn deal(mut u: Unit) {
 /// step 2: `out` and the uncommitted suffix alike), and answer how many to pass to
 /// `udp_send`.
 pub fn ready(mut u: Unit) -> u64 {
-    let _ = router.purge_for_send(u.r, mut u.out)
+    let _ = router.purge_for_window(u.r, u.timing.media_send_ns, mut u.out)
     let n = list.len(u.out.pkts)
     if let Some(r) = u.allocations {
         for i in 0u64 .. n {

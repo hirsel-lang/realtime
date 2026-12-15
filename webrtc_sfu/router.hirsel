@@ -201,6 +201,7 @@ type Down {
 // A participant every unit knows of (RTC-5, Units): its home unit, which holds its
 // session, and the counts its bounds are checked against.
 type Seat {
+    until_unix_s: Option[u64],
     who: peer.Participant,
     home: u16,
     publications: u16,
@@ -271,6 +272,7 @@ pub type Change: cross =
     | Open(room: peer.RoomId, limits: RoomLimits)
     | Close(room: peer.RoomId)
     | Admit(who: peer.Participant, home: u16)
+    | AdmitUntil(who: peer.Participant, home: u16, unix_s: u64)
     | Publish(
         room: peer.RoomId,
         who: peer.Gen,
@@ -569,7 +571,7 @@ pub fn join(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterE
     let who = peer.who(session)
     let unit = r.unit
     park(mut r, take session)?
-    match admit(mut r, who, unit) {
+    match admit(mut r, who, unit, None) {
         Ok(()) => Ok(()),
         Error(e) => {
             unpark(mut r, who)
@@ -765,7 +767,12 @@ fn open(mut r: Router, room: peer.RoomId, limits: RoomLimits) -> Result[(), Rout
     Ok(())
 }
 
-fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterError] {
+fn admit(
+    mut r: Router,
+    who: peer.Participant,
+    home: u16,
+    until_unix_s: Option[u64],
+) -> Result[(), RouterError] {
     if home >= UNITS_MAX {
         return Error(Limit(int.widen(UNITS_MAX)))
     }
@@ -822,7 +829,7 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
     r.rooms[ri].seats += 1
     r.rooms[ri].seats_by_unit[unit] += 1
     map.insert(mut r.seat_index, key, list.len(r.roster))
-    list.push(mut r.roster, Seat(who: who, home: home, publications: 0, downs: 0))
+    list.push(mut r.roster, Seat(who: who, home: home, until_unix_s, publications: 0, downs: 0))
     if local {
         let i = option.unwrap(parked)
         let m = list.remove(mut r.parked, i)

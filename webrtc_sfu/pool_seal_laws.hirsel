@@ -925,3 +925,279 @@ fn rejoin_holds_shared_turn_admission_until_applied(
     result.unwrap(task.join(take served))
     Ok(())
 }
+
+fn lease_servers(
+    mut rooms: signal.Rooms[u32, signal.Signal],
+    room: peer.RoomId,
+    expected: u64,
+) -> signal.SessionCredentials {
+    for take msg in signal.take_out(mut rooms, room) {
+        if let ToPeer(5, Servers(_, take name, take password)) = take msg {
+            let user = option.unwrap(turn.username_of(name, 0, list.len(name)))
+            if user.expiry != expected {
+                fail("TURN credential outlived its decision or grant")
+            }
+            return signal.SessionCredentials(
+                ice_ufrag: b"abcdefgh",
+                ice_pwd: b"passwordpasswordpassword",
+                turn_username: take name,
+                turn_password: take password,
+                expiry_unix_s: user.expiry,
+            )
+        }
+    }
+    fail("fresh decision did not supply credentials")
+}
+
+/// bug: delayed decision delivery extends a lease or transient loss seals its epoch.
+/// oracle: decide at zero, join at four, expire at five without an order, readmit
+/// the same caller and epoch on fresh evidence, then stop at the original ceiling.
+@test
+fn decision_lease_recovers_same_epoch_without_extending_grant() -> Result[(), turn.TurnError] {
+    let (take unit, take pool) = law_pool(7581, true)
+    let mut rooms = take pool
+    let mut u = take unit
+    let hand = latest.new(arc.new(MINT_UNIX))
+    let decision = latest.handle(hand)
+    let mut embed = seal_embed()
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
+        let grant = signal.PeerRights(publish: false, expires_unix_s: Some(MINT_UNIX + 600))
+        let decided: u64 = latest.read(decision)
+        signal.decision_rights(grant, decided, 5)
+    }
+    let room = option
+        .unwrap(signal.open_room(
+        mut rooms,
+        mut u,
+        signal.room_name(b"lease"),
+        revoke_limits(),
+        take embed,
+    ))
+    signal.step_rooms(mut rooms, mut u, 100)
+    signal.wall_rooms(mut rooms, MINT_UNIX + 4)
+    seal_join(mut rooms, room, 1, true, 5, b"A1p")
+    let rights = option.unwrap(signal.room_rights(rooms, room, 5))
+    if rights.publish || rights.expires_unix_s != Some(MINT_UNIX + 5) {
+        fail("admission restarted or widened the decision")
+    }
+    let old = lease_servers(mut rooms, room, MINT_UNIX + 5)
+    let original = option.unwrap(signal.room_participant(rooms, room, 5))
+    signal.wall_rooms(mut rooms, MINT_UNIX + 5)
+    signal.step_rooms(mut rooms, mut u, 200)
+    let requests = signal.take_room_revokes(mut rooms)
+    if signal.room_participant(rooms, room, 5) != None
+        || list.len(requests) != 1
+        || signal.pool_pending_revokes(rooms) != 1
+        || signal.pending_seals(rooms) != 0 {
+        fail("lost notification left an admission live or treated expiry as settlement")
+    }
+    seal_join(mut rooms, room, 2, true, 5, b"A1p")
+    if signal.room_participant(rooms, room, 5) != None {
+        fail("replaying an old decision reopened the admission")
+    }
+    latest.publish(hand, arc.new(MINT_UNIX + 5))
+    seal_join(mut rooms, room, 3, true, 5, b"A1p")
+    let Some(fresh) = signal.room_participant(rooms, room, 5) else {
+        fail("transient loss sealed the epoch or blocked recovery")
+    }
+    let creds = lease_servers(mut rooms, room, MINT_UNIX + 10)
+    if fresh == original || creds.turn_username == old.turn_username {
+        fail("a fresh decision reused the old admission")
+    }
+    let rnd = provide.random(7582)
+    let mut addrs: List[Addr] = list.new()
+    list.push(mut addrs, RELAY_POOL_1)
+    let mut relay = turn.relay(
+        signal.relay_config(plan_with_lifetime(600, None))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take addrs,
+    )?
+    let mut leg = relay_leg(mut relay, tnow(5000), false, addr_of(5), 0, creds)
+    pump(mut relay, mut leg, tnow(5000), rnd)
+    let _ = relayed_of(leg)
+    let _ = turn.bind(mut leg.cl, SFU_MEDIA, tnow(5000))?
+    pump(mut relay, mut leg, tnow(5000), rnd)
+    if signal.apply_revoke(mut relay, requests[0].revoke, tnow(5001))? != 0
+        || list.len(browser_send(mut relay, mut leg, tnow(5002), rnd, SFU_MEDIA, b"fresh")) != 1 {
+        fail("the late old revoke killed the recovered relay")
+    }
+    signal.wall_rooms(mut rooms, MINT_UNIX + 599)
+    signal.step_rooms(mut rooms, mut u, 300)
+    latest.publish(hand, arc.new(MINT_UNIX + 599))
+    seal_join(mut rooms, room, 4, true, 5, b"A1p")
+    let _ = lease_servers(mut rooms, room, MINT_UNIX + 600)
+    signal.wall_rooms(mut rooms, MINT_UNIX + 600)
+    signal.step_rooms(mut rooms, mut u, 400)
+    latest.publish(hand, arc.new(MINT_UNIX + 600))
+    seal_join(mut rooms, room, 5, true, 5, b"A1p")
+    if signal.room_participant(rooms, room, 5) != None {
+        fail("a new decision extended the original grant")
+    }
+    Ok(())
+}
+
+/// bug: a late Allocate or Refresh rounds a subsecond remainder up to one more second.
+/// oracle: UDP and stream paths both stop at the absolute deadline without a revoke,
+/// even with a queued frame, 900 ms before the relative allocation timer.
+@test
+fn decision_lease_stops_turn_both_ways_without_notification() -> Result[(), turn.TurnError] {
+    for stream in [false, true] {
+        let rnd = provide.random(7583)
+        let mut addrs: List[Addr] = list.new()
+        list.push(mut addrs, RELAY_POOL_1)
+        let p = plan_with_lifetime(600, None)
+        let mut relay = turn.relay(
+            signal.relay_config(p)?,
+            rnd,
+            master("kdf"),
+            master("mac"),
+            take addrs,
+        )?
+        let grant = signal.PeerRights(publish: true, expires_unix_s: Some(MINT_UNIX + 600))
+        let rights = signal.decision_rights(grant, MINT_UNIX, 5)
+        let creds = signal.mint_session(
+            master("mac"),
+            rnd,
+            b"timed",
+            MINT_UNIX + 4,
+            p,
+            rights.expires_unix_s,
+        )?
+        let mut l = relay_leg(mut relay, tnow(4900), stream, addr_of(3), 9, creds)
+        pump(mut relay, mut l, tnow(4900), rnd)
+        let addr = relayed_of(l)
+        let _ = turn.bind(mut l.cl, SFU_MEDIA, tnow(4900))?
+        pump(mut relay, mut l, tnow(4900), rnd)
+        if list.len(browser_send(mut relay, mut l, tnow(4901), rnd, SFU_MEDIA, b"before")) != 1
+            || list.len(peer_send(mut relay, mut l, tnow(4902), rnd, addr, SFU_MEDIA, b"before"))
+                != 1 {
+            fail("a lease refused media before its cutoff")
+        }
+        let d = option.unwrap(turn.allocation_deadline(relay, addr))
+        if turn.send_deadline(d, 4902 * MS, MINT_UNIX * 1000 + 4902) != Some(4999 * MS)
+            || turn.send_deadline(d, 5000 * MS, MINT_UNIX * 1000 + 5000) != None {
+            fail("a queued relay write escaped the wall deadline")
+        }
+        if stream {
+            if list.len(peer_send(mut relay, mut l, tnow(5000), rnd, addr, SFU_MEDIA, b"late"))
+                != 0 {
+                fail("a stream forwarded peer traffic after decision expiry")
+            }
+        }
+        if list.len(browser_send(mut relay, mut l, tnow(5000), rnd, SFU_MEDIA, b"late")) != 0
+            || list.len(peer_send(mut relay, mut l, tnow(5000), rnd, addr, SFU_MEDIA, b"late")) != 0
+            || turn.relay_counts(relay).allocations != 0 {
+            fail("a partitioned relay outlived the absolute decision")
+        }
+    }
+    Ok(())
+}
+
+/// bug: a unit awaiting the signaling revoke forwards expired RTP or queued RTC.
+/// oracle: the owner checks the sender, recipient and source-less control datagrams
+/// against its own clock even when no further order arrives.
+@test
+fn decision_lease_stops_active_sfu_and_queued_rtc() -> Result[(), router.RouterError] {
+    let (c, take h) = provide.clock(0, 0)
+    let mut hand = take h
+    let mut r = router.router(provide.random(7584), c)
+    let room = room_id()
+    router.open_room(mut r, room, room_limits())?
+    let mut out = result.unwrap(peer.outbox(65536, 64))
+    let who = peer.Participant(gen: gen_of(1), room)
+    let Rig(
+        p: take session,
+        cs: take sending,
+        ..,
+    ) = established_with(7585, session_offer(), who, addr_of(1), 64)
+    let mut cs = take sending
+    router.park(mut r, take session)?
+    let _ = router.apply(mut r, 0, AdmitUntil(who, home: 0, unix_s: 5), mut out)?
+    let sub = admit(mut r, 7586, session_offer(), 2)
+    let pub_id = router.publish(mut r, room, who.gen, 0)?
+    router.subscribe(
+        mut r,
+        room,
+        sub.who,
+        pub_id,
+        2,
+        Layer(encoding: 0, spatial: 0, temporal: 0),
+        0,
+        mut out,
+    )?
+    peer.clear_outbox(mut out)
+    clock.set_wall(mut hand, 4900)
+    feed(mut r, 10 * MS, who.gen, addr_of(1), marked(mut cs, 10, MARK_P, false), mut out)
+    if list.len(out.pkts) == 0 || router.purge_for_send(r, mut out) != 0 {
+        fail("live publisher did not forward before the deadline")
+    }
+    let n = list.len(out.pkts)
+    let no_source: Option[peer.Gen] = None
+    for src in [no_source, Some(sub.who)] {
+        list.push(mut out.pkts, UdpTx(to: addr_of(1), at: 0, len: 1, ecn: 0, dscp: 0))
+        list.push(mut out.tags, peer.Tag(room, src, dst: who.gen))
+    }
+    clock.set_wall(mut hand, 5000)
+    if router.purge_for_send(r, mut out) != n + 2 || list.len(out.pkts) != 0 {
+        fail("queued SFU or RTC escaped the expired participant")
+    }
+    feed(mut r, 30 * MS, who.gen, addr_of(1), marked(mut cs, 11, MARK_P, false), mut out)
+    if list.len(out.pkts) != 0 || router.fenced(r, room, who.gen) {
+        fail("an expired session routed more data or became a permanent fence")
+    }
+    Ok(())
+}
+
+/// bug: a bounded signaling admission becomes an unbounded seat on its home unit.
+/// oracle: the built session accepts a short write window and rejects one reaching
+/// the deadline, with no expiry step or further signaling.
+@test
+fn decision_lease_survives_home_build() -> Result[(), router.RouterError] {
+    let (take unit, take pool) = law_pool(7587, false)
+    let mut rooms = take pool
+    let mut u = take unit
+    let mut embed = seal_embed()
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
+        signal.decision_rights(signal.PeerRights(publish: true, expires_unix_s: None), MINT_UNIX, 5)
+    }
+    let room = option
+        .unwrap(signal.open_room(
+        mut rooms,
+        mut u,
+        signal.room_name(b"home"),
+        revoke_limits(),
+        take embed,
+    ))
+    signal.step_rooms(mut rooms, mut u, 100)
+    seal_join(mut rooms, room, 1, true, 5, b"A1p")
+    let offer: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Message(5, true, Offer(1, session_offer()))
+    signal.enter(mut rooms, room, take offer)
+    let builds = signal.take_room_builds(mut rooms)
+    if list.len(builds) != 1 {
+        fail("missing bounded build")
+    }
+    let who = builds[0].who
+    let Rig(p: take session, ..) = established_with(7588, session_offer(), who, addr_of(5), 64)
+    units.park(mut u, take session)?
+    signal.built_in(
+        mut rooms,
+        who,
+        Ok(peer.OfferAnswer(answer: b"answer", recvs: list.new(), sends: list.new())),
+    )
+    signal.step_rooms(mut rooms, mut u, 200)
+    signal.step_rooms(mut rooms, mut u, 300)
+    let mut out = result.unwrap(peer.outbox(65536, 64))
+    list.push(mut out.pkts, UdpTx(to: addr_of(5), at: 0, len: 1, ecn: 0, dscp: 0))
+    list.push(mut out.tags, peer.Tag(room, src: None, dst: who.gen))
+    if router.seated(units.router_of(u), room) != 1
+        || router.purge_for_window(units.router_of(u), 4000 * MS, mut out) != 0
+        || router.purge_for_window(units.router_of(u), 5000 * MS, mut out) != 1 {
+        fail("the unit lost the admission deadline or the send guard")
+    }
+    Ok(())
+}

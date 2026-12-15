@@ -438,7 +438,7 @@ pub fn from_client(
     mut packet: Bytes,
     mut out: Bytes,
 ) -> Result[Out, TurnError] {
-    advance(mut r, now.mono_ns)?
+    advance(mut r, now)?
     let local = match o.ingress {
         Udp(a) => a,
         Stream(conn) => match stream_local(mut r, o, conn) {
@@ -507,7 +507,7 @@ pub fn from_peer(
     lo: u64,
     hi: u64,
 ) -> Result[Out, TurnError] {
-    advance(mut r, now.mono_ns)?
+    advance(mut r, now)?
     if lo < HEADROOM || hi < lo || hi + 3 > list.len(slot) {
         return Error(Config)
     }

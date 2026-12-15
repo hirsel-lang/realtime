@@ -191,6 +191,35 @@ pub fn term_master(
     Ok(keyed)
 }
 
+/// A replacement is unacknowledged until the owner closes old streams, drops
+/// the old relay and synchronizes its allocation sockets.
+pub type RelayTransition = Answer(RelayTermOutcome) | Replace(turn.Relay)
+
+pub fn relay_transition(
+    current: ServingTerm,
+    requested: ServingTerm,
+    master: Secret,
+    config: turn.RelayConfig,
+    random: Random,
+    nonce: Secret,
+    pool: List[Addr],
+) -> Result[RelayTransition, turn.TurnError] {
+    if !valid_term(current) || !valid_term(requested) {
+        return Ok(Answer(Refused(Failed)))
+    }
+    if requested == current {
+        return Ok(Answer(Serving(clone(current))))
+    }
+    if later_term(current, requested) {
+        return Ok(Answer(Superseded(clone(current))))
+    }
+    if !later_term(requested, current) {
+        return Ok(Answer(Refused(Failed)))
+    }
+    let key = term_master(master, requested, "mac kdf")?
+    Ok(Replace(turn.relay(clone(config), random, take key, secret.share(nonce), clone(pool))?))
+}
+
 pub fn revoke_error(e: turn.TurnError) -> RelayRevokeError {
     match e {
         Config => InvalidSubject,
@@ -261,6 +290,22 @@ pub fn admission_subject(incarnation: Inline[u8, 16], peer: u64) -> Bytes {
     out
 }
 
+/// Keep a delayed revoke for an expired credential separate from a fresh admission.
+pub fn credential_subject(incarnation: Inline[u8, 16], peer: u32, expiry: u64) -> Bytes {
+    let mut subject = admission_subject(incarnation, int.widen(peer))
+    list.push(mut subject, b'-')
+    put_decimal(mut subject, expiry)
+    take subject
+}
+
+fn session_expiry(now: u64, plan: RelayPlan, deadline: Option[u64]) -> u64 {
+    let until = int.saturating_add(now, int.widen(plan.lifetime_s))
+    match deadline {
+        Some(limit) => order.min(limit, until),
+        None => until,
+    }
+}
+
 /// Mint an admission's credentials at now_unix_s, clamped to deadline_unix_s when given.
 /// Refuses if plan.lifetime_s is 0 or deadline_unix_s <= now_unix_s.
 pub fn mint_session(
@@ -274,15 +319,9 @@ pub fn mint_session(
     if plan.lifetime_s == 0 {
         return Error(Config)
     }
-    let max_expiry = int.saturating_add(now_unix_s, int.widen(plan.lifetime_s))
-    let expiry = match deadline_unix_s {
-        Some(deadline) => {
-            if deadline <= now_unix_s {
-                return Error(Config)
-            }
-            order.min(max_expiry, deadline)
-        },
-        None => max_expiry,
+    let expiry = session_expiry(now_unix_s, plan, deadline_unix_s)
+    if expiry <= now_unix_s {
+        return Error(Config)
     }
     let mut username: Bytes = list.new()
     let mut password: Bytes = list.new()

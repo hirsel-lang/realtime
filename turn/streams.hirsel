@@ -125,7 +125,7 @@ pub fn connected(
     source: Addr,
     now: Now,
 ) -> Result[(), TurnError] {
-    advance(mut r, now.mono_ns)?
+    advance(mut r, now)?
     if let Some(_) = conn_index(r, conn) {
         return Error(Config)
     }
