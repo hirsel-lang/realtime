@@ -475,14 +475,19 @@ fn agreed_section(
     down_track: bool,
     mixed: bool,
 ) -> Agreed {
+    let recv = s.port != Rejected && has_recv(s.dir)
+    let mut formats = clone(s.formats)
+    if recv {
+        retain_opus(remote, mut formats)
+    }
     Agreed(
         index: index,
         mid: s.mid,
         mid_len: s.mid_len,
         media: s.media,
-        recv: s.port != Rejected && has_recv(s.dir),
+        recv: recv,
         send: s.port != Rejected && has_send(s.dir),
-        formats: clone(s.formats),
+        formats: take formats,
         extmaps: clone(s.extmaps),
         ext_form: ext_form(s, mixed),
         rids: clone(s.rids),
@@ -512,6 +517,26 @@ fn reject_section(orig: Section, mut s: Section) {
         let mut b: Bytes = list.new()
         number(mut b, int.widen(orig.formats[0].pt))
         take b
+    }
+}
+
+// RFC 8843 section 9.1 binds Opus parameters to the bundled PT on each endpoint.
+fn retain_opus(previous: Section, mut formats: List[Format]) {
+    if previous.port == Rejected || previous.media != Audio {
+        return
+    }
+    for i in 0u64 .. list.len(formats) {
+        if formats[i].codec != Opus {
+            continue
+        }
+        for f in previous.formats {
+            if f.codec == Opus && f.pt == formats[i].pt {
+                if !same(formats[i].fmtp, f.fmtp) {
+                    formats[i].fmtp = clone(f.fmtp)
+                }
+                break
+            }
+        }
     }
 }
 
@@ -589,14 +614,10 @@ pub fn answer(
                     s.rtx_pairs = clone(old.sections[i].local.rtx_pairs)
                     s.fec_pairs = clone(old.sections[i].local.fec_pairs)
                     s.msid = clone(old.sections[i].local.msid)
-                    for j in 0u64 .. list.len(s.formats) {
-                        if s.formats[j].codec == Opus {
-                            for f in old.sections[i].local.formats {
-                                if f.codec == Opus && f.pt == s.formats[j].pt {
-                                    s.formats[j].fmtp = clone(f.fmtp)
-                                }
-                            }
-                        }
+                }
+                for prior in old.sections {
+                    if prior.send {
+                        retain_opus(prior.local, mut s.formats)
                     }
                 }
             }
@@ -639,6 +660,7 @@ fn next_mid(sections: List[Section]) -> Id {
 fn track_section(
     policy: Policy,
     source: TrackSource,
+    bundled: List[Section],
     s: Section,
     index: u8,
     port: u16,
@@ -687,6 +709,9 @@ fn track_section(
             break
         }
     }
+    for prior in bundled {
+        retain_opus(prior, mut out.formats)
+    }
     add(mut out.ssrcs, source.ssrc)?
     if list.len(out.rtx_pairs) != 0 {
         add(mut out.ssrcs, source.rtx_ssrc)?
@@ -709,6 +734,7 @@ fn append_track(
             let replacement = track_section(
                 policy,
                 source,
+                d.sections,
                 d.sections[i],
                 int.narrow(i),
                 local.port,
@@ -762,7 +788,7 @@ fn append_track(
     if !has_mid(s) {
         add(mut s.extmaps, Extmap(id: 1, ext: Mid, dir: None, vad: None))?
     }
-    let section = track_section(policy, source, s, index, local.port, d.mixed_extmaps)?
+    let section = track_section(policy, source, d.sections, s, index, local.port, d.mixed_extmaps)?
     add(mut d.sections, take section)
 }
 
@@ -920,7 +946,7 @@ pub fn accept_answer(
         }
         narrowed.mixed_extmaps = narrowed.port != Rejected && mixed && !n.mixed_extmaps
         let down = i >= list.len(current.sections) || current.sections[i].down_track
-        let mut a = agreed_section(
+        let a = agreed_section(
             index,
             narrowed,
             remote.sections[i],
@@ -928,13 +954,6 @@ pub fn accept_answer(
             down,
             n.mixed_extmaps,
         )
-        if a.recv {
-            for j in 0u64 .. list.len(a.formats) {
-                if a.formats[j].codec == Opus {
-                    a.formats[j].fmtp = clone(remote.sections[i].formats[j].fmtp)
-                }
-            }
-        }
         add(mut n.sections, take a)?
     }
     agreed = take n

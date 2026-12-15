@@ -281,7 +281,6 @@ type Track {
     id: u16,
     section: u8,
     video: bool,
-    opus_fmtp: Option[Bytes],
     ssrc: u32,
     rtx: Option[RtxState],
     highest: u64,

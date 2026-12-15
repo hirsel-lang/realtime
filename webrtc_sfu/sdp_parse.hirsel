@@ -722,7 +722,12 @@ fn check_bundle(ds: List[Section], bundle: List[u8]) -> Result[(), SdpError] {
             }
             for x in s.formats {
                 for y in p.formats {
-                    if x.pt == y.pt && (s.media != p.media || !same_encoding(x, y)) {
+                    if x.pt == y.pt
+                        && (
+                            s.media != p.media
+                                || !same_encoding(x, y)
+                                || (x.codec == Opus && !same(x.fmtp, y.fmtp))
+                        ) {
                         return Error(PayloadConflict(x.pt))
                     }
                 }

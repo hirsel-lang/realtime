@@ -182,7 +182,6 @@ pub fn add_track(
         id: id,
         section: section,
         video: video,
-        opus_fmtp: None,
         ssrc: ssrc,
         rtx: rtx,
         highest: EMPTY,

@@ -1143,10 +1143,7 @@ fn add_down(
         let first_ts: u32 = list.word_be(b, 2)
         let track = peer.add_track(mut r.members[mi].session, section, first_seq, first_ts)
             ?=> |take e| Peer(e)
-        let opus = r.publications[pi].codec == Opus
-            && peer.set_opus_fmtp(mut r.members[mi].session, track, r.publications[pi].opus_fmtp)
-        if opus
-            || peer.unannounced(r.members[mi].session, track)
+        if peer.unannounced(r.members[mi].session, track)
             || peer.ssrc_stale(r.members[mi].session, track) {
             reoffer(mut r, room, who)
         }
@@ -1332,17 +1329,6 @@ fn move_down(
             refresh_track_masks(mut r, di, mi)
         }
         return Error(e)
-    }
-    if r.publications[pi].codec == Opus {
-        if let Some(mi) = member_at(r, room, who) {
-            if peer.set_opus_fmtp(
-                mut r.members[mi].session,
-                r.downs[di].track,
-                r.publications[pi].opus_fmtp,
-            ) {
-                reoffer(mut r, room, who)
-            }
-        }
     }
     Ok(())
 }
