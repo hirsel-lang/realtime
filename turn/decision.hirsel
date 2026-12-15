@@ -20,6 +20,20 @@ pub fn next_deadline(limit: DecisionLimit, current: u64, decided: u64, now: u64)
     Some(next)
 }
 
+/// Opt in to absolute credential expiry and reserve the ~lease1- prefix for
+/// renewable decisions. The ordinary relay treats every subject as opaque.
+pub fn decision_relay(
+    take c: RelayConfig,
+    rnd: Random,
+    take master: Secret,
+    take nonce_key: Secret,
+    take pool: List[Addr],
+) -> Result[Relay, TurnError] {
+    let mut r = relay(take c, rnd, take master, take nonce_key, take pool)?
+    r.decisions = true
+    Ok(take r)
+}
+
 /// Reserved 64-byte subject. The username MAC covers the credential ceiling,
 /// initial deadline, window and a fresh 128-bit admission identity.
 pub fn decision_subject(random: Random, initial: u64, window_s: u32) -> Bytes {
@@ -40,12 +54,22 @@ pub fn decision_subject(random: Random, initial: u64, window_s: u32) -> Bytes {
     take out
 }
 
+fn decision_prefix(subject: Bytes) -> bool {
+    list.len(subject) >= 8 && list.compare_bytes(list.slice(subject, 0, 8), b"~lease1-") == Equal
+}
+
 fn decision_of(subject: Bytes) -> Option[(u64, u32)] {
-    if list.len(subject) != 64
-        || list.compare_bytes(list.slice(subject, 0, 8), b"~lease1-") != Equal {
+    if list.len(subject) != 64 || !decision_prefix(subject) {
         return None
     }
-    Some((hex_word(subject, 8, 16)?, int.narrow(hex_word(subject, 24, 8)?)))
+    let initial = hex_word(subject, 8, 16)?
+    let window = hex_word(subject, 24, 8)?
+    let _ = hex_word(subject, 32, 16)?
+    let _ = hex_word(subject, 48, 16)?
+    if window == 0 {
+        return None
+    }
+    Some((initial, int.narrow(window)))
 }
 
 type ActiveDecision {
@@ -65,8 +89,11 @@ fn renewal_at(r: Relay, subject: Bytes, expiry: u64) -> Option[u64] {
 }
 
 fn allocation_until(r: Relay, subject: Bytes, expiry: u64) -> u64 {
-    let Some((initial, _)) = decision_of(subject) else {
+    if !r.decisions || !decision_prefix(subject) {
         return expiry
+    }
+    let Some((initial, _)) = decision_of(subject) else {
+        return 0
     }
     match renewal_at(r, subject, expiry) {
         Some(i) => r.renewals[i].until,
@@ -83,6 +110,9 @@ pub fn refresh_deadline(
     decided_unix_s: u64,
     now: Now,
 ) -> Result[bool, TurnError] {
+    if !r.decisions {
+        return Ok(false)
+    }
     advance(mut r, now)?
     let Some((initial, window)) = decision_of(subject) else {
         return Ok(false)

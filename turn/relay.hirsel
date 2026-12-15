@@ -194,6 +194,7 @@ pub opaque type Relay {
     has_v4: bool,
     has_v6: bool,
     leases: List[Lease],
+    decisions: bool,
     renewals: List[ActiveDecision],
     allocation_revision: u64,
     on_origin: Map[Origin, u64],
@@ -414,6 +415,7 @@ pub fn relay(
         has_v4: has_v4,
         has_v6: has_v6,
         leases: take leases,
+        decisions: false,
         renewals: list.new(),
         allocation_revision: 0,
         on_origin: take on_origin,
@@ -546,7 +548,7 @@ fn sweep(mut r: Relay, now_ns: u64, unix_s: u64) {
     let mut due = NEVER
     let mut i = 0u64
     while i < list.len(r.leases) {
-        if now_ns >= r.leases[i].expires_ns || unix_s >= r.leases[i].until {
+        if now_ns >= r.leases[i].expires_ns || (r.decisions && unix_s >= r.leases[i].until) {
             let gone = drop_lease(mut r, i)
             let end_ns = order.min(now_ns, gone.expires_ns)
             end_lease(mut r, take gone, end_ns)
@@ -593,7 +595,7 @@ fn advance(mut r: Relay, now: Now) -> Result[(), TurnError] {
         return Error(Clock)
     }
     r.last_ns = now_ns
-    if now_ns >= r.due_ns || now.unix_s >= r.due_unix_s {
+    if now_ns >= r.due_ns || (r.decisions && now.unix_s >= r.due_unix_s) {
         sweep(mut r, now_ns, now.unix_s)
     }
     Ok(())

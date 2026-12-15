@@ -158,6 +158,18 @@ pub fn queue_refresh[S, M](
     admission: Admission,
     decided_unix_s: u64,
 ) -> bool {
+    let advanced = advance_refresh(mut pump, mut pool, term, admission, decided_unix_s)
+    report_admission(mut pool, term, admission, Refresh(decided_unix_s, advanced))
+    advanced
+}
+
+fn advance_refresh[S, M](
+    mut pump: RevokePump,
+    mut pool: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    decided_unix_s: u64,
+) -> bool {
     let Advanced(
         take relay,
     ) = refresh_room_deadline(mut pool, term, admission, decided_unix_s) else {
@@ -1123,6 +1135,10 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                     wall_rooms(mut pool, host.wall_ms(clock) / 1000)
                     let _ = queue_refresh(mut revokes, mut pool, term, admission, decided_unix_s)
                 },
+                ObserveAdmission(term, admission, token) => {
+                    wall_rooms(mut pool, host.wall_ms(clock) / 1000)
+                    observe_admission(mut pool, term, admission, token)
+                },
                 TightenDeadline(name: name, peer: peer, deadline_unix_s: deadline_unix_s) => {
                     let _ = tighten_room_deadline(mut pool, name, peer, deadline_unix_s)
                 },
@@ -1143,7 +1159,16 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 }
                 while let Ok(e) = channel.try_receive(clients[i].entries) {
                     match take e {
-                        In(take x) => enter(mut pool, room, take x),
+                        In(take x) => {
+                            match x {
+                                Joined(..) | PartEnd => {
+                                    let mono = host.mono_ns(clock)
+                                    let wall_ms = host.wall_ms(clock)
+                                    enter_at(mut pool, room, take x, mono, wall_ms)
+                                },
+                                _ => enter(mut pool, room, take x),
+                            }
+                        },
                         You(me) => you_in(mut pool, room, me),
                     }
                 }

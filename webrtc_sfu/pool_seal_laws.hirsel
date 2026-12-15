@@ -854,6 +854,7 @@ fn rejoin_run(net: Net, clock: Clock) waits {
     if !answered_in(t, b, 2) || !answered_in(t, b, 3) {
         fail("a peer was not admitted")
     }
+    let original = option.unwrap(signal.room_admission(t.p, b, 3))
     let Gen(id: _, epoch: before) = option.unwrap(signal.room_participant(t.p, b, 3))
     let _ = signal.take_reports(mut t.p)
     // The subscription's re-offer reaches the room while its signaling is lost, so the
@@ -882,6 +883,21 @@ fn rejoin_run(net: Net, clock: Clock) waits {
     // The room's signaling returns with the same roster.
     rejoin_roster(mut t, b, 6)
     pool_idle(mut t)
+    signal.observe_admission(mut t.p, law_term(1), original, 71)
+    let mut live = false
+    for report in signal.take_reports(mut t.p) {
+        if let AdmissionObserved(
+            term,
+            admission,
+            cause: Probe(token: 71),
+            state: Active(..),
+        ) = report {
+            live = term == law_term(1) && admission == original
+        }
+    }
+    if !live || signal.room_admission(t.p, b, 3) != Some(original) {
+        fail("renegotiation lost the original admission")
+    }
     // The seal ends the rejoined admission; it completes only on TURN Applied.
     signal.seal_rooms(mut t.p, key, 1, 41)
     for _ in 0u64 .. 20 {
@@ -1012,7 +1028,7 @@ fn decision_lease_recovers_same_epoch_without_extending_grant() -> Result[(), tu
     let rnd = provide.random(7582)
     let mut addrs: List[Addr] = list.new()
     list.push(mut addrs, RELAY_POOL_1)
-    let mut relay = turn.relay(
+    let mut relay = turn.decision_relay(
         signal.relay_config(plan_with_lifetime(600, None))?,
         rnd,
         master("kdf"),
@@ -1053,7 +1069,7 @@ fn decision_lease_stops_turn_both_ways_without_notification() -> Result[(), turn
         let mut addrs: List[Addr] = list.new()
         list.push(mut addrs, RELAY_POOL_1)
         let p = plan_with_lifetime(600, None)
-        let mut relay = turn.relay(
+        let mut relay = turn.decision_relay(
             signal.relay_config(p)?,
             rnd,
             master("kdf"),
@@ -1299,7 +1315,7 @@ fn continuous_call(seconds: u64, ceiling: u64, stream: bool) -> Result[(), turn.
     let rnd = provide.random(7593)
     let mut addrs: List[Addr] = list.new()
     list.push(mut addrs, RELAY_POOL_1)
-    let mut relay = turn.relay(
+    let mut relay = turn.decision_relay(
         signal.relay_config(plan_with_lifetime(600, None))?,
         rnd,
         master("kdf"),
@@ -1485,7 +1501,7 @@ fn continuous_refresh_custom_relay() -> Result[(), turn.TurnError] {
         let mut addrs: List[Addr] = list.new()
         list.push(mut addrs, RELAY_POOL_1)
         list.push(mut addrs, RELAY_POOL_2)
-        let mut relay = turn.relay(
+        let mut relay = turn.decision_relay(
             signal.relay_config(plan_with_lifetime(600, None))?,
             rnd,
             master("kdf"),

@@ -34,7 +34,7 @@ pkg_v1.Lock(
                 version: "1.0.4",
                 dir: "webrtc_sfu/cascade/k10",
             ),
-            edges: ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@1", "std@1"],
+            edges: ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@2", "std@1"],
         )),
         ("hirsel.ai/dtls@1", LockRow(
             kind: Member(
@@ -86,7 +86,7 @@ pkg_v1.Lock(
                 version: "1.0.4",
                 dir: "media_record",
             ),
-            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@1", "std@1"],
+            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@2", "std@1"],
         )),
         ("hirsel.ai/moq@1", LockRow(
             kind: Member(
@@ -155,14 +155,14 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/turn@1", LockRow(
             kind: Member(
-                version: "1.0.3",
+                version: "1.1.0",
                 dir: "turn",
             ),
             edges: ["hirsel.ai/stun_ice@1", "std@1"],
         )),
-        ("hirsel.ai/webrtc_sfu@1", LockRow(
+        ("hirsel.ai/webrtc_sfu@2", LockRow(
             kind: Member(
-                version: "1.0.5",
+                version: "2.0.0",
                 dir: "webrtc_sfu",
             ),
             edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@1", "hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@1", "lease_directory@1", "runner@1", "std@1", "store@1"],
@@ -172,7 +172,7 @@ pkg_v1.Lock(
                 version: "1.0.4",
                 dir: "webrtc_sfu/service",
             ),
-            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@2", "runner@1", "std@1", "store@1"],
         )),
         ("hirsel.ai/webtransport@1", LockRow(
             kind: Member(

@@ -239,7 +239,9 @@ pub fn relay_transition(
         return Ok(Answer(Refused(Failed)))
     }
     let key = term_master(master, requested, "mac kdf")?
-    Ok(Replace(turn.relay(clone(config), random, take key, secret.share(nonce), clone(pool))?))
+    Ok(Replace(
+        turn.decision_relay(clone(config), random, take key, secret.share(nonce), clone(pool))?,
+    ))
 }
 
 pub fn revoke_error(e: turn.TurnError) -> RelayRevokeError {

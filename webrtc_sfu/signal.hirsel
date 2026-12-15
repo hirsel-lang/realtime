@@ -25,6 +25,7 @@ pub type Signal: codec + send =
     | Subscribed(u64, u8, Bytes, u64, peer.BindingSource)
     | Unsubscribed(u64, peer.TrackStop)
     | Targeted(u64)
+    | Ready
 
 /// The request a refusal answers. Publication operations carry their publication ID.
 pub type Request: key + codec + send =
@@ -93,6 +94,8 @@ pub type PeerMember: key + send {
 /// the relay-stamped peer number, the authenticated `Caller` identity, and the
 /// room's current roster of admitted peers.
 pub type PeerJoin: send {
+    anchor_mono_ns: u64,
+    anchor_wall_ms: u64,
     incarnation: Option[runner.room_client.Incarnation],
     admission: Admission,
     peer: u32,
@@ -1132,7 +1135,13 @@ fn free_id[M](a: Adapter[M]) -> Option[u64] {
 }
 
 // A new admission identity for `peer`. A room whose ids are all live refuses it.
-fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut out: Output[S, M]) {
+fn admit_new[S, M](
+    mut a: Adapter[M],
+    peer: u32,
+    take caller: store.Caller,
+    mut out: Output[S, M],
+    anchor: (u64, u64),
+) {
     if is_self(a, peer) || attempt_at(a, peer) != None {
         return
     }
@@ -1156,6 +1165,8 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
     let pending = list.len(a.seats) - list.len(roster)
     let verdict = (a.embed.admit)(
         PeerJoin(
+            anchor_mono_ns: anchor.0,
+            anchor_wall_ms: anchor.1,
             incarnation: a.incarnation,
             admission,
             peer,
@@ -1187,6 +1198,10 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
         Grant(grant) => {
             if !valid_grant(grant, a.unix_s) {
                 to_peer(a, peer, Refused(REFUSED_ADMISSION_EXPIRED, ForJoin), mut out)
+                return
+            }
+            if !can_announce(a, out) {
+                to_peer(a, peer, Refused(code(Limit(int.narrow(out.width))), ForJoin), mut out)
                 return
             }
             (Waiting, Some(grant))
@@ -1232,6 +1247,15 @@ fn valid_grant(grant: PeerRights, now: u64) -> bool {
         }
     }
     deadline > now
+}
+
+// Reserve space for Ready and any preceding TURN credentials before granting.
+fn can_announce[S, M](a: Adapter[M], out: Output[S, M]) -> bool {
+    let needed: u64 = match a.relaying {
+        Some(_) => 2,
+        None => 1,
+    }
+    out.width - list.len(out.messages) >= needed
 }
 
 fn start_session[S, M](mut a: Adapter[M], i: u64, grant: PeerRights, mut out: Output[S, M]) {
@@ -1282,6 +1306,7 @@ fn start_session[S, M](mut a: Adapter[M], i: u64, grant: PeerRights, mut out: Ou
     a.seats[i].ice = take ice
     a.seats[i].turn_expiry = turn_expiry
     a.seats[i].turn_subject = take turn_subject
+    to_peer(a, peer, Ready, mut out)
     // A joining peer learns the publications made before it joined (RTC-8 Joining).
     for p in a.pubs {
         to_peer(a, peer, Published(int.widen(p.peer), p.id, kind_of(p.media), p.encodings), mut out)

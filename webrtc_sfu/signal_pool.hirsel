@@ -105,6 +105,7 @@ pub type PoolOrder[
     | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
     | Seal(key: ScopeKey, through: u64, token: u64)
     | ExternalRetired(term: ServingTerm, owner: u64)
+    | ObserveAdmission(term: ServingTerm, admission: Admission, token: u64)
 
 /// A positive drain proof: under serving term `term`, every admission the pool ever
 /// classified `(key, e)` with `e <= through` is torn down on the SFU and RTC and its TURN
@@ -135,6 +136,16 @@ pub fn proof_admissible(
     proof.fields.term == serving_term && supervised(serving_term, supervision)
 }
 
+pub type AdmissionCause: key + send =
+    Decision(DecisionResult)
+    | Refresh(decided_unix_s: u64, advanced: bool)
+    | Probe(token: u64)
+
+pub type AdmissionState: key + send =
+    Pending(until_unix_s: u64)
+    | Active(expires_unix_s: Option[u64])
+    | Ended
+
 pub type PoolReport: send =
     Opened(name: RoomName, room: peer.RoomId)
     | Refused(name: RoomName, why: PoolRefusal)
@@ -156,6 +167,12 @@ pub type PoolReport: send =
     | TermServing(term: ServingTerm)
     | TermSuperseded(term: ServingTerm, by: ServingTerm)
     | TermUnacknowledged(term: ServingTerm, error: RelayRevokeError)
+    | AdmissionObserved(
+        term: ServingTerm,
+        admission: Admission,
+        cause: AdmissionCause,
+        state: AdmissionState,
+    )
 
 /// A room-scoped relay revoke emitted by `Rooms` awaiting acknowledgement under `id`.
 pub type RoomRevoke: send {
@@ -650,11 +667,78 @@ fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
     }
 }
 
-pub type DecisionResult: key = Rejected | Consumed
+pub type DecisionResult: key + send = Rejected | Consumed
+
+fn admission_state[S, M](p: Rooms[S, M], term: ServingTerm, id: Admission) -> AdmissionState {
+    if term != p.term || !valid_term(term) {
+        return Ended
+    }
+    if let Superseded(_) = p.term_fence {
+        return Ended
+    }
+    let Some(i) = served_at(p, id.room) else {
+        return Ended
+    }
+    let a = view p.served[i].a
+    let Some(j) = attempt_at(a, id.peer) else {
+        return Ended
+    }
+    let s = view a.seats[j]
+    if !serving(a) || s.admission != id || below_floor(a, s.scope) {
+        return Ended
+    }
+    if let Held(_, until) = s.stage {
+        if lost(a) || p.unix_s >= until {
+            return Ended
+        }
+        return Pending(until_unix_s: until)
+    }
+    let expiry = option.unwrap(s.rights).expires_unix_s
+    if let Some(until) = expiry {
+        if p.unix_s >= until {
+            return Ended
+        }
+    }
+    Active(expires_unix_s: expiry)
+}
+
+fn report_admission[S, M](
+    mut p: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    cause: AdmissionCause,
+) {
+    let state = admission_state(p, term, admission)
+    push_advisory_report(mut p, AdmissionObserved(term: clone(term), admission, cause, state))
+}
+
+/// A bounded snapshot, independent of order acceptance and fence completion.
+/// Probe again with a fresh token after a lost reply. Stop on closure or timeout.
+pub fn observe_admission[S, M](
+    mut p: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    token: u64,
+) {
+    report_admission(mut p, term, admission, Probe(token))
+}
 
 /// Resolve one Hold under the current serving term. None denies the join.
 /// Invalid or late orders leave both the attempt and its output untouched.
 pub fn decide_room[S, M](
+    mut p: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    incarnation: runner.room_client.Incarnation,
+    caller: store.Caller,
+    verdict: Option[PeerRights],
+) -> DecisionResult {
+    let result = apply_decision(mut p, term, admission, incarnation, caller, verdict)
+    report_admission(mut p, term, admission, Decision(result))
+    result
+}
+
+fn apply_decision[S, M](
     mut p: Rooms[S, M],
     term: ServingTerm,
     admission: Admission,
@@ -675,7 +759,7 @@ pub fn decide_room[S, M](
         return Rejected
     }
     if let Some(grant) = verdict {
-        if !valid_grant(grant, p.unix_s) {
+        if !valid_grant(grant, p.unix_s) || !can_announce(p.served[i].a, p.served[i].out) {
             return Rejected
         }
     }
@@ -797,12 +881,34 @@ pub fn enter[S, M: codec](
     room: peer.RoomId,
     take e: runner.room_client.RoomIn[S, M],
 ) {
+    let anchor = (0u64, int.saturating_mul(p.unix_s, 1000))
+    dispatch_entry(mut p, room, take e, anchor)
+}
+
+/// Pass the dispatch samples by value. Joined and a recovery PartEnd can admit.
+pub fn enter_at[S, M: codec](
+    mut p: Rooms[S, M],
+    room: peer.RoomId,
+    take e: runner.room_client.RoomIn[S, M],
+    anchor_mono_ns: u64,
+    anchor_wall_ms: u64,
+) {
+    p.unix_s = anchor_wall_ms / 1000
+    dispatch_entry(mut p, room, take e, (anchor_mono_ns, anchor_wall_ms))
+}
+
+fn dispatch_entry[S, M: codec](
+    mut p: Rooms[S, M],
+    room: peer.RoomId,
+    take e: runner.room_client.RoomIn[S, M],
+    anchor: (u64, u64),
+) {
     let Some(i) = served_at(p, room) else {
         return
     }
     wall(mut p.served[i].a, p.unix_s)
     let mut out = replace(mut p.served[i].out, output(p.l.client))
-    room_in(mut p.served[i].a, take e, mut out)
+    room_in_at(mut p.served[i].a, take e, mut out, anchor)
     p.served[i].out = take out
     drain_fenced(mut p, i)
 }
@@ -1167,7 +1273,8 @@ pub fn pool_reports_backpressured[S, M](p: Rooms[S, M]) -> bool {
 
 fn is_advisory_report(r: PoolReport) -> bool {
     match r {
-        Refused(..)
+        AdmissionObserved(..)
+            | Refused(..)
             | Occupied(..)
             | Empty(..)
             | BridgeAttached(..)

@@ -63,7 +63,7 @@ def build(args):
         subprocess.run([args.compiler, "fetch", member, "--locked"], check=True)
         subprocess.run([
             args.compiler, "build", member, "--frozen", "--store", args.scratch / "store",
-            "--entry", "hirsel.ai/webrtc_sfu@1/laws/main",
+            "--entry", "hirsel.ai/webrtc_sfu@2/laws/main",
             "--backend", "llvm", "--release", "--runtime", args.runtime, "--set", f"build.root_limit={1 << 30}",
             "--grant", "Clock", "--grant", "Tasks", "--grant", "Stdout", "-o", bundle / "n3",
         ], check=True, cwd=workspace)

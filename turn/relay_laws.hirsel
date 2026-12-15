@@ -1231,7 +1231,12 @@ fn allocation_and_refresh_bounded_by_credential_expiry() -> Result[(), turn.Turn
     cfg.credential_max_s = 600
     cfg.lifetime_max_s = 600
     cfg.lifetime_s = 600
-    let mut rl = new_relay(take cfg, list_of2(POOL_1, POOL_2), 7461)
+    check_grant(new_relay(clone(cfg), list_of2(POOL_1, POOL_2), 7461), rnd, 0)?
+    check_grant(new_decision_relay(take cfg, rnd)?, rnd, 900 * MS)
+}
+
+fn check_grant(take relay: turn.Relay, rnd: Random, skew: u64) -> Result[(), turn.TurnError] {
+    let mut rl = take relay
     let o = udp(HOST_A)
     let base_unix = UNIX
     let grant_expiry = base_unix + 600u64
@@ -1270,8 +1275,8 @@ fn allocation_and_refresh_bounded_by_credential_expiry() -> Result[(), turn.Turn
     if code_of(r1) != 0 || lifetime_in(r1) != 60 {
         fail("Refresh did not cap renewal to the remaining 60 s of the grant")
     }
-    // At +595.9 s Refresh still reports 5 s, but the wall cutoff wins at +600.
-    let t2 = turn.Now(mono_ns: 596 * S + 900 * MS, unix_s: base_unix + 595)
+    // Only the decision relay must also enforce the wall cutoff with a fractional offset.
+    let t2 = turn.Now(mono_ns: 596 * S + skew, unix_s: base_unix + 595)
     let r2 = exchange(
         mut rl,
         t2,
@@ -1374,6 +1379,92 @@ fn allocation_and_refresh_bounded_by_credential_expiry() -> Result[(), turn.Turn
     )
     if code_of(r6) != 401 || code_of(r7) != 401 {
         fail("revoked credential was allowed to refresh or re-allocate")
+    }
+    Ok(())
+}
+
+fn new_decision_relay(take c: turn.RelayConfig, rnd: Random) -> Result[turn.Relay, turn.TurnError] {
+    turn.decision_relay(
+        take c,
+        rnd,
+        sealed(20, 0x0b, "kdf"),
+        sealed(32, 0x5a, "mac"),
+        list_of2(POOL_1, POOL_2),
+    )
+}
+
+fn allocate_subject(mut r: turn.Relay, rnd: Random, subject: Bytes) -> u16 {
+    let mut name: Bytes = list.new()
+    let mut password: Bytes = list.new()
+    result.unwrap(turn.mint(sealed(20, 0x0b, "mac"), 1700000000, subject, mut name, mut password))
+    let o = udp(HOST_A)
+    let nonce = nonce_for(mut r, at(1000), rnd, o)
+    let request = signed_by(
+        name,
+        minted_key(subject),
+        stun_ice.ALLOCATE,
+        1,
+        nonce,
+        list_of1(udp_transport()),
+    )
+    code_of(exchange(mut r, at(1000), rnd, o, request))
+}
+
+/// bug: a decision prefix changes the meaning of an existing TURN credential.
+/// oracle: the ordinary relay accepts it and keeps its monotonic lifetime.
+@test
+fn decision_subject_is_opt_in() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(7462)
+    let subject = b"~lease1-00000000000000000000000000000000000000000000000000000000"
+    let mut r = new_relay(relay_config(), list_of1(POOL_1), 7462)
+    if list.len(subject) != 64 || allocate_subject(mut r, rnd, subject) != 0 {
+        fail("legacy subject refused")
+    }
+    let valid = turn.decision_subject(rnd, UNIX + 5, 5)
+    let later = turn.Now(mono_ns: 2 * S, unix_s: UNIX + 1)
+    if turn.refresh_deadline(mut r, valid, 1700000000, UNIX + 1, later)? {
+        fail("legacy relay accepted a decision")
+    }
+    let _ = turn.relay_poll(mut r, turn.Now(mono_ns: 2 * S, unix_s: 1700000000))
+    if turn.relay_counts(r).allocations != 1 {
+        fail("wall jump shortened legacy allocation")
+    }
+    let mut strict = new_decision_relay(relay_config(), rnd)?
+    if allocate_subject(mut strict, rnd, subject) != 403 {
+        fail("invalid decision accepted")
+    }
+    Ok(())
+}
+
+/// bug: a malformed or expired decision falls back to the credential ceiling.
+/// oracle: refuse it at Allocate and expire a live decision at equality.
+@test
+fn decision_relay_enforces_cutoff() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(7463)
+    let mut malformed = turn.decision_subject(rnd, UNIX + 5, 5)
+    malformed[63] = b'z'
+    for subject in [
+        b"~lease1-short",
+        turn.decision_subject(rnd, UNIX, 5),
+        turn.decision_subject(rnd, UNIX + 5, 0),
+        take malformed,
+    ] {
+        let mut r = new_decision_relay(relay_config(), rnd)?
+        if allocate_subject(mut r, rnd, subject) != 403 || turn.relay_counts(r).allocations != 0 {
+            fail("invalid or expired decision allocated")
+        }
+    }
+    let mut r = new_decision_relay(relay_config(), rnd)?
+    if allocate_subject(mut r, rnd, turn.decision_subject(rnd, UNIX + 5, 5)) != 0 {
+        fail("live decision refused")
+    }
+    let _ = turn.relay_poll(mut r, turn.Now(mono_ns: 5 * S, unix_s: UNIX + 4))
+    if turn.relay_counts(r).allocations != 1 {
+        fail("live decision dropped early")
+    }
+    let _ = turn.relay_poll(mut r, turn.Now(mono_ns: 6 * S, unix_s: UNIX + 5))
+    if turn.relay_counts(r).allocations != 0 {
+        fail("allocation outlived decision")
     }
     Ok(())
 }

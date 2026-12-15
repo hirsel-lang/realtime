@@ -723,7 +723,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         i += 1
     }
     let keyed = signal.term_master(master, term, "mac kdf")?
-    let relay = turn.relay(
+    let relay = turn.decision_relay(
         clone(config),
         random,
         take keyed,

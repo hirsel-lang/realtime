@@ -412,6 +412,7 @@ fn outcome_count(r: Sig, p: u32, s: signal.Signal) -> u64 {
         Subscribed(..) => return 0,
         Unsubscribed(..) => return 0,
         Targeted(_) => return 0,
+        Ready => return 0,
     }
     for (to, _, refused) in r.refused {
         if to == p && refused == req {

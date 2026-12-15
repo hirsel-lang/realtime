@@ -55,7 +55,7 @@ fn lose[M](mut a: Adapter[M]) {
 
 // The scratch roster is complete at the `PartEnd` of a Part with `snapshot` set: compare
 // it with the pre-gap roster and resume, or discard a stale one.
-fn settle[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
+fn settle[S, M](mut a: Adapter[M], mut out: Output[S, M], anchor: (u64, u64)) {
     let Lost(take r) = replace(mut a.signaling, Live) else {
         return
     }
@@ -76,7 +76,7 @@ fn settle[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
     a.incarnation = incarnation
     a.applied = revision
     for take (p, take caller) in present {
-        admit_new(mut a, p, take caller, mut out)
+        admit_new(mut a, p, take caller, mut out, anchor)
     }
     list.push(
         mut a.jobs,
@@ -89,6 +89,16 @@ pub fn room_in[S, M: codec](
     mut a: Adapter[M],
     take input: runner.room_client.RoomIn[S, M],
     mut out: Output[S, M],
+) {
+    let anchor = (0u64, int.saturating_mul(a.unix_s, 1000))
+    room_in_at(mut a, take input, mut out, anchor)
+}
+
+fn room_in_at[S, M: codec](
+    mut a: Adapter[M],
+    take input: runner.room_client.RoomIn[S, M],
+    mut out: Output[S, M],
+    anchor: (u64, u64),
 ) {
     if a.life != Serving {
         return
@@ -133,7 +143,7 @@ pub fn room_in[S, M: codec](
                 return
             }
             if !unheaded(mut a) {
-                admit_new(mut a, p, take caller, mut out)
+                admit_new(mut a, p, take caller, mut out, anchor)
             } else if let Lost(mut r) = a.signaling {
                 if !scratch_has(r.scratch, p) {
                     list.push(mut r.scratch, (p, take caller))
@@ -172,7 +182,7 @@ pub fn room_in[S, M: codec](
                 Live => false,
             }
             if whole {
-                settle(mut a, mut out)
+                settle(mut a, mut out, anchor)
             }
             if let Lost(mut r) = a.signaling {
                 r.snapshot = false

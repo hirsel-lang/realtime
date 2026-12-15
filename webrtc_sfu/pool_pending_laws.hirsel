@@ -448,13 +448,16 @@ fn pending_admission_off_pool(tasks: Tasks) -> Result[(), turn.TurnError] waits 
         fail("off-pool decision refused")
     }
     let mut messages = signal.take_out(mut p, room)
-    if list.len(messages) != 2 {
-        fail("grant did not send credentials and replay")
+    if list.len(messages) != 3 {
+        fail("grant did not send credentials, Ready and replay")
     }
     let ToPeer(5, Servers(_, take name, take password)) = list.remove(mut messages, 0) else {
         fail("missing TURN credentials")
     }
-    let ToPeer(5, Published(2, replayed, _, _)) = messages[0] else {
+    let ToPeer(5, Ready) = messages[0] else {
+        fail("missing readiness before replay")
+    }
+    let ToPeer(5, Published(2, replayed, _, _)) = messages[1] else {
         fail("missing replay")
     }
     let mut sub = pending_browser(mut p, mut u, room, 5)
@@ -479,7 +482,7 @@ fn pending_admission_off_pool(tasks: Tasks) -> Result[(), turn.TurnError] waits 
     let rnd = provide.random(7620)
     let mut addrs: List[Addr] = list.new()
     list.push(mut addrs, RELAY_POOL_1)
-    let mut relay = turn.relay(
+    let mut relay = turn.decision_relay(
         signal.relay_config(plan_with_lifetime(600, None))?,
         rnd,
         master("kdf"),
@@ -504,4 +507,364 @@ fn pending_admission_off_pool(tasks: Tasks) -> Result[(), turn.TurnError] waits 
         fail("approved credentials did not relay")
     }
     Ok(())
+}
+
+/// bug: without a relay or publications an approved peer waits forever to offer.
+/// oracle: only a grant sends a direct Ready, once, after any credentials.
+@test
+fn pending_admission_ready() {
+    for relay in [false, true] {
+        for delayed in [false, true] {
+            let (take unit, take pool) = law_pool(7624, relay)
+            let mut u = take unit
+            let mut p = take pool
+            let room = if delayed {
+                let held = pending_open(mut p, mut u)
+                let free = signal.ledger_free(signal.ledgers(p), 0)
+                unseated(mut p, held, free)
+                if resolve(mut p, held, 1, Some(pending_rights())) != Consumed {
+                    fail("delayed grant rejected")
+                }
+                held
+            } else {
+                let direct = seal_open(mut p, mut u, b"direct")
+                seal_join(mut p, direct, 1, true, 5, b"A1p")
+                direct
+            }
+            let mut messages = signal.take_out(mut p, room)
+            if relay {
+                let ToPeer(5, Servers(..)) = list.remove(mut messages, 0) else {
+                    fail("missing credentials before Ready")
+                }
+            }
+            if list.len(messages) != 1 || signal.room_rights(p, room, 5) == None {
+                fail("expected exactly one readiness signal with rights")
+            }
+            let ToPeer(5, Ready) = messages[0] else {
+                fail("missing unicast Ready")
+            }
+            signal.enter(mut p, room, Message(5, true, Offer(7, session_offer())))
+            let builds = signal.take_room_builds(mut p)
+            if list.len(builds) != 1 || builds[0].version != 7 || builds[0].peer != 5 {
+                fail("offer after Ready did not build")
+            }
+        }
+    }
+}
+
+@test
+fn pending_admission_no_ready() {
+    for relay in [false, true] {
+        for action in 0u64 .. 4 {
+            let (take unit, take pool) = law_pool(7625, relay)
+            let mut u = take unit
+            let mut p = take pool
+            let room = pending_open(mut p, mut u)
+            let free = signal.ledger_free(signal.ledgers(p), 0)
+            unseated(mut p, room, free)
+            if action == 0 {
+                if resolve(mut p, room, 1, None) != Consumed {
+                    fail("denial rejected")
+                }
+                expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_DENIED)
+            } else if action == 1 {
+                signal.wall_rooms(mut p, MINT_UNIX + 3)
+                signal.step_rooms(mut p, mut u, 200)
+                expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_EXPIRED)
+            } else if action == 2 {
+                signal.seal_rooms(mut p, seal_key(b'A'), 1, 99)
+            } else {
+                signal.enter(mut p, room, Lost)
+            }
+            if resolve(mut p, room, 1, Some(pending_rights())) != Rejected {
+                fail("invalidated hold admitted")
+            }
+            unseated(mut p, room, free)
+        }
+    }
+}
+
+@test
+fn pending_admission_ready_backpressure() {
+    let (take unit, take pool) = law_pool(7626, true)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let width: u64 = int.widen(signal.DEFAULT_FUNDING.room_out)
+    for i in 1u64 .. width {
+        signal.enter(mut p, room, Message(5, true, Offer(i, b"held")))
+    }
+    let grant = Some(pending_rights())
+    if resolve(mut p, room, 1, grant) != Rejected || signal.room_rights(p, room, 5) != None {
+        fail("admitted without room for Ready")
+    }
+    let messages = signal.take_out(mut p, room)
+    if list.len(messages) != width - 1 || list.len(signal.take_room_builds(mut p)) != 0 {
+        fail("held offers leaked a build or lost a refusal")
+    }
+    for m in messages {
+        let ToPeer(5, Refused(2, ForOffer(_))) = m else {
+            fail("unexpected held output")
+        }
+    }
+    if resolve(mut p, room, 1, grant) != Consumed {
+        fail("backpressure consumed the decision")
+    }
+    let out = signal.take_out(mut p, room)
+    if list.len(out) != 2 || signal.room_dropped(p, room) != Some(0) {
+        fail("lost admission output")
+    }
+    let ToPeer(5, Servers(..)) = out[0] else {
+        fail("missing credentials after drain")
+    }
+    let ToPeer(5, Ready) = out[1] else {
+        fail("missing Ready after drain")
+    }
+}
+
+fn expect_observation(
+    mut p: signal.Rooms[u32, signal.Signal],
+    id: signal.Admission,
+    cause: signal.AdmissionCause,
+    state: signal.AdmissionState,
+) {
+    let mut count = 0u64
+    for report in signal.take_reports(mut p) {
+        if let AdmissionObserved(term, admission, cause: observed, state: actual) = report {
+            if term != law_term(1) || admission != id || cause != observed || state != actual {
+                fail("wrong admission lifetime, order outcome or identity")
+            }
+            count += 1
+        }
+    }
+    if count != 1 {
+        fail("missing or duplicate observation")
+    }
+}
+
+@test
+fn pending_admission_observes_decisions() {
+    for action in 0u64 .. 5 {
+        let (take unit, take pool) = law_pool(7627, true)
+        let mut u = take unit
+        let mut p = take pool
+        let room = pending_open(mut p, mut u)
+        let id = signal.Admission(room, peer: 5, epoch: 1)
+        signal.observe_admission(mut p, law_term(1), id, 42)
+        expect_observation(mut p, id, Probe(token: 42), Pending(until_unix_s: MINT_UNIX + 3))
+        if action == 0 {
+            let _ = resolve(mut p, room, 1, None)
+            expect_observation(mut p, id, Decision(Consumed), Ended)
+        } else if action == 1 {
+            signal.wall_rooms(mut p, MINT_UNIX + 3)
+        } else if action == 2 {
+            seal_leave(mut p, room, 5)
+        } else if action == 3 {
+            signal.seal_rooms(mut p, seal_key(b'A'), 1, 44)
+        } else {
+            signal.enter(mut p, room, Lost)
+        }
+        let _ = resolve(mut p, room, 1, Some(pending_rights()))
+        expect_observation(mut p, id, Decision(Rejected), Ended)
+    }
+}
+
+@test
+fn pending_admission_observes_refresh() {
+    for action in 0u64 .. 6 {
+        let (take unit, take pool) = law_pool(7628, true)
+        let mut u = take unit
+        let mut p = take pool
+        let mut pump = signal.revoke_pump(None)
+        let room = pending_open(mut p, mut u)
+        let id = signal.Admission(room, peer: 5, epoch: 1)
+        let grant = signal.continuous_rights(true, MINT_UNIX + 6, MINT_UNIX, 5)
+        let _ = resolve(mut p, room, 1, Some(grant))
+        expect_observation(
+            mut p,
+            id,
+            Decision(Consumed),
+            Active(expires_unix_s: Some(MINT_UNIX + 5)),
+        )
+        signal.observe_admission(mut p, law_term(2), id, 43)
+        let reports = signal.take_reports(mut p)
+        let AdmissionObserved(
+            term,
+            admission,
+            cause: Probe(token: 43),
+            state: Ended,
+        ) = reports[0] else {
+            fail("wrong term matched a live admission")
+        }
+        if term != law_term(2) || admission != id {
+            fail("wrong probe correlation")
+        }
+        let live: signal.AdmissionState = Active(expires_unix_s: Some(MINT_UNIX + 6))
+        for (k, expected) in [(1u64, true), (1u64, false), (2u64, false)] {
+            let decided_unix_s = MINT_UNIX + k
+            signal.wall_rooms(mut p, decided_unix_s)
+            let advanced = signal.queue_refresh(mut pump, mut p, law_term(1), id, decided_unix_s)
+            if advanced != expected {
+                fail("wrong refresh result")
+            }
+            expect_observation(mut p, id, Refresh(decided_unix_s, advanced), live)
+        }
+        let _ = resolve(mut p, room, 1, None)
+        expect_observation(mut p, id, Decision(Rejected), live)
+        if action == 0 {
+            seal_leave(mut p, room, 5)
+        } else if action == 1 {
+            signal.wall_rooms(mut p, MINT_UNIX + 6)
+        } else if action == 2 {
+            signal.seal_rooms(mut p, seal_key(b'A'), 1, 45)
+        } else if action == 3 {
+            let _ = signal.close_room(mut p, signal.room_name(b"pending"))
+        } else if action == 4 {
+            seal_leave(mut p, room, 5)
+            seal_join(mut p, room, 2, false, 5, b"A1p")
+            let _ = resolve(mut p, room, 2, Some(pending_rights()))
+            expect_observation(
+                mut p,
+                signal.Admission(room, peer: 5, epoch: 2),
+                Decision(Consumed),
+                Active(expires_unix_s: Some(MINT_UNIX + 5)),
+            )
+        } else {
+            signal.relay_rooms(
+                mut p,
+                signal.Relaying(master: master("mac"), plan: plan(), random: provide.random(7629)),
+            )
+            let _ = option.unwrap(signal.take_room_term(mut p))
+            signal.ack_room_term(mut p, Superseded(law_term(2)))
+        }
+        let _ = signal.queue_refresh(mut pump, mut p, law_term(1), id, MINT_UNIX + 2)
+        expect_observation(
+            mut p,
+            id,
+            Refresh(decided_unix_s: MINT_UNIX + 2, advanced: false),
+            Ended,
+        )
+    }
+}
+
+@test
+fn pending_admission_dispatch_anchors() {
+    let (take unit, take pool) = law_pool(7630, true)
+    let mut u = take unit
+    let mut p = take pool
+    let (to, rx): (Sender[(u64, u64, u64)], Receiver[(u64, u64, u64)]) = channel.new(2)
+    let mut embed = pending_embed()
+    embed.admit = fn(j: signal.PeerJoin) -> signal.Verdict {
+        result.unwrap(channel.try_send(to, (j.admission.epoch, j.anchor_mono_ns, j.anchor_wall_ms)))
+        Hold(until_unix_s: j.anchor_wall_ms / 1000 + 2)
+    }
+    let room = option
+        .unwrap(signal.open_room(
+        mut p,
+        mut u,
+        signal.room_name(b"anchors"),
+        revoke_limits(),
+        take embed,
+    ))
+    signal.step_rooms(mut p, mut u, 100)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    signal.enter(mut p, room, Part(seal_inc(), 1, Complete(None), true))
+    let start = MINT_UNIX * 1000
+    signal.enter_at(mut p, room, Joined(5, pending_caller()), 9500 * MS, start + 9500)
+    signal.enter(mut p, room, PartEnd)
+    let first = result.unwrap(channel.try_receive(rx))
+    if first != (1u64, 9500 * MS, start + 9500) {
+        fail("join inherited stale batch time")
+    }
+    let id = signal.Admission(room, peer: 5, epoch: 1)
+    signal.observe_admission(mut p, law_term(1), id, 1)
+    expect_observation(mut p, id, Probe(token: 1), Pending(until_unix_s: MINT_UNIX + 11))
+    signal.enter(mut p, room, Lost)
+    signal.enter(mut p, room, Part(seal_inc(), 2, Complete(None), true))
+    signal.enter_at(mut p, room, Joined(5, pending_caller()), 9600 * MS, start + 9600)
+    signal.enter_at(mut p, room, PartEnd, 9900 * MS, start + 9900)
+    let second = result.unwrap(channel.try_receive(rx))
+    if second != (2u64, 9900 * MS, start + 9900) {
+        fail("recovery did not use PartEnd time")
+    }
+    let grant = Some(signal.continuous_rights(true, MINT_UNIX + 600, MINT_UNIX + 9, 5))
+    if resolve(mut p, room, 1, grant) != Rejected {
+        fail("recovered roster accepted stale assent")
+    }
+    unseated(mut p, room, free)
+    signal.wall_rooms(mut p, MINT_UNIX + 11)
+    if resolve(mut p, room, 2, grant) != Rejected {
+        fail("delayed reply seated after budget")
+    }
+    unseated(mut p, room, free)
+}
+
+fn worker_active(
+    reports: Receiver[signal.PoolReport],
+    id: signal.Admission,
+    wanted: u64,
+    clock: Clock,
+    until: u64,
+) -> bool waits {
+    while host.mono_ns(clock) < until {
+        let Ok(report) = channel.receive_until(reports, At(clock, until)) else {
+            return false
+        }
+        if let AdmissionObserved(term, admission, cause: Probe(token), state) = report {
+            if term == law_term(1) && admission == id && token == wanted {
+                let Active(expires_unix_s: Some(expiry)) = state else {
+                    return false
+                }
+                return host.wall_ms(clock) / 1000 < expiry
+            }
+        }
+    }
+    false
+}
+
+@test
+fn pending_admission_worker_stop() waits {
+    let (take unit, take pool) = law_pool(7631, false)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let id = signal.Admission(room, peer: 5, epoch: 1)
+    let _ = resolve(mut p, room, 1, Some(pending_rights()))
+    let _ = signal.take_reports(mut p)
+    let bound = signal.pool_report_bound(p)
+    for k in 0u64 .. bound * 3 {
+        signal.observe_admission(mut p, law_term(1), id, k)
+    }
+    if signal.pool_pending_reports(p) != bound {
+        fail("observation backlog escaped the report bound")
+    }
+    let (to, rx): (Sender[signal.PoolReport], Receiver[signal.PoolReport]) = channel.new(1)
+    let (timer, take h) = provide.clock(0, MINT_UNIX * 1000)
+    let mut time = take h
+    if result.unwrap(signal.pump_reports(mut p, to)) != bound - 1 {
+        fail("missing backpressure")
+    }
+    let _ = signal.take_reports(mut p)
+    let _ = result.unwrap(channel.try_receive(rx))
+    clock.advance_to(mut time, 10 * MS)
+    if worker_active(rx, id, 999, timer, 10 * MS) {
+        fail("missing probe granted a renewal")
+    }
+    signal.observe_admission(mut p, law_term(1), id, 1000)
+    let _ = result.unwrap(signal.pump_reports(mut p, to))
+    if !worker_active(rx, id, 1000, timer, 100 * MS) {
+        fail("fresh probe did not recover lost result")
+    }
+    signal.observe_admission(mut p, law_term(1), id, 1001)
+    let _ = result.unwrap(signal.pump_reports(mut p, to))
+    seal_leave(mut p, room, 5)
+    let _ = signal.take_reports(mut p)
+    signal.observe_admission(mut p, law_term(1), id, 1002)
+    if result.unwrap(signal.pump_reports(mut p, to)) != 1 {
+        fail("stale live reply must occupy the channel")
+    }
+    drop(take to)
+    if worker_active(rx, id, 1002, timer, 100 * MS) {
+        fail("stale live reply survived shutdown")
+    }
 }
