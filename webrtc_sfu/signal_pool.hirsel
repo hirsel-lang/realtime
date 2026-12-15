@@ -94,6 +94,13 @@ pub type PoolOrder[
     | AttachBridge(name: RoomName, max_frame_bytes: u64)
     | DetachBridge(name: RoomName)
     | ReplaceRelay(revokes: Sender[RelayRequest])
+    | Decide(
+        term: ServingTerm,
+        admission: Admission,
+        incarnation: runner.room_client.Incarnation,
+        caller: store.Caller,
+        verdict: Option[PeerRights],
+    )
     | RefreshDeadline(term: ServingTerm, admission: Admission, decided_unix_s: u64)
     | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
     | Seal(key: ScopeKey, through: u64, token: u64)
@@ -641,6 +648,83 @@ fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
             AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
         )
     }
+}
+
+pub type DecisionResult: key = Rejected | Consumed
+
+/// Resolve one Hold under the current serving term. None denies the join.
+/// Invalid or late orders leave both the attempt and its output untouched.
+pub fn decide_room[S, M](
+    mut p: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    incarnation: runner.room_client.Incarnation,
+    caller: store.Caller,
+    verdict: Option[PeerRights],
+) -> DecisionResult {
+    if term != p.term || !valid_term(term) {
+        return Rejected
+    }
+    if let Superseded(_) = p.term_fence {
+        return Rejected
+    }
+    let Some(i) = served_at(p, admission.room) else {
+        return Rejected
+    }
+    let Some(j) = held_at(p.served[i].a, admission, incarnation, caller, p.unix_s) else {
+        return Rejected
+    }
+    if let Some(grant) = verdict {
+        if !valid_grant(grant, p.unix_s) {
+            return Rejected
+        }
+    }
+    let mut out = replace(mut p.served[i].out, output(p.l.client))
+    wall(mut p.served[i].a, p.unix_s)
+    match verdict {
+        Some(grant) => {
+            p.served[i].a.seats[j].stage = Waiting
+            p.served[i].a.seats[j].rights = Some(grant)
+            start_session(mut p.served[i].a, j, grant, mut out)
+        },
+        None => {
+            end_seat(mut p.served[i].a, j, mut out)
+            to_peer(
+                p.served[i].a,
+                admission.peer,
+                Refused(REFUSED_ADMISSION_DENIED, ForJoin),
+                mut out,
+            )
+        },
+    }
+    p.served[i].out = take out
+    Consumed
+}
+
+fn held_at[M](
+    a: Adapter[M],
+    admission: Admission,
+    incarnation: runner.room_client.Incarnation,
+    caller: store.Caller,
+    now: u64,
+) -> Option[u64] {
+    let i = attempt_at(a, admission.peer)?
+    let s = view a.seats[i]
+    let Held(inc, until) = s.stage else {
+        return None
+    }
+    if !serving(a)
+        || lost(a)
+        || is_self(a, admission.peer)
+        || s.admission != admission
+        || inc != incarnation
+        || a.incarnation != Some(inc)
+        || s.caller != caller
+        || below_floor(a, s.scope)
+        || now >= until {
+        return None
+    }
+    Some(i)
 }
 
 /// Accepted locally. A linked relay independently checks the forwarded update.

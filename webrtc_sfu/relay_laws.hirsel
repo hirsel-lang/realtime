@@ -1177,8 +1177,9 @@ fn law_relay_adapter(
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+        max_pending: 0,
+        admit: fn(_j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -1424,8 +1425,13 @@ fn law_deadline_adapter(
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: Some(deadline_unix_s), renewal: None)
+        max_pending: 0,
+        admit: fn(_j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(
+                publish: true,
+                expires_unix_s: Some(deadline_unix_s),
+                renewal: None,
+            ))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -1703,8 +1709,9 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+        max_pending: 0,
+        admit: fn(_j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -2004,8 +2011,9 @@ fn law_embed() -> signal.Embed[signal.Signal] {
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+        max_pending: 0,
+        admit: fn(_j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None

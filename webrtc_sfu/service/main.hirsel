@@ -508,8 +508,13 @@ fn run(
             unwrap: fn(take m: webrtc_sfu.signal.Signal) -> Option[webrtc_sfu.signal.Signal] {
                 Some(take m)
             },
-            admit: fn(j: webrtc_sfu.signal.PeerJoin) -> webrtc_sfu.signal.PeerRights {
-                webrtc_sfu.signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+            max_pending: 0,
+            admit: fn(j: webrtc_sfu.signal.PeerJoin) -> webrtc_sfu.signal.Verdict {
+                Grant(webrtc_sfu.signal.PeerRights(
+                    publish: true,
+                    expires_unix_s: None,
+                    renewal: None,
+                ))
             },
             scope: fn(_c: store.Caller) -> Option[webrtc_sfu.signal.Scope] {
                 None

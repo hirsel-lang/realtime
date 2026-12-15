@@ -148,6 +148,8 @@ pkg_v1.Package(
             ("pool_cost_laws.hirsel", "laws"),
             ("pool_ledger_laws.hirsel", "laws"),
             ("pool_admission_laws.hirsel", "laws"),
+            ("pool_pending_laws.hirsel", "laws"),
+            ("signal_pending_laws.hirsel", "signal"),
             ("cascade/laws.hirsel", "laws"),
             ("cascade/forward_laws.hirsel", "laws"),
             ("cascade/repair_laws.hirsel", "laws"),

@@ -16,8 +16,9 @@ fn seal_embed() -> signal.Embed[signal.Signal] {
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+        max_pending: 0,
+        admit: fn(_j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
         },
         scope: fn(c: store.Caller) -> Option[signal.Scope] {
             if list.len(c.subject) < 2 {
@@ -960,14 +961,14 @@ fn decision_lease_recovers_same_epoch_without_extending_grant() -> Result[(), tu
     let hand = latest.new(arc.new(MINT_UNIX))
     let decision = latest.handle(hand)
     let mut embed = seal_embed()
-    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.Verdict {
         let grant = signal.PeerRights(
             publish: false,
             expires_unix_s: Some(MINT_UNIX + 600),
             renewal: None,
         )
         let decided: u64 = latest.read(decision)
-        signal.decision_rights(grant, decided, 5)
+        Grant(signal.decision_rights(grant, decided, 5))
     }
     let room = option
         .unwrap(signal.open_room(
@@ -1167,12 +1168,12 @@ fn decision_lease_survives_home_build() -> Result[(), router.RouterError] {
     let mut rooms = take pool
     let mut u = take unit
     let mut embed = seal_embed()
-    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
-        signal.decision_rights(
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.Verdict {
+        Grant(signal.decision_rights(
             signal.PeerRights(publish: true, expires_unix_s: None, renewal: None),
             MINT_UNIX,
             5,
-        )
+        ))
     }
     let room = option
         .unwrap(signal.open_room(
@@ -1220,8 +1221,8 @@ fn renewed_room(
     ceiling: u64,
 ) -> peer.RoomId {
     let mut embed = seal_embed()
-    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
-        signal.continuous_rights(true, MINT_UNIX + ceiling, MINT_UNIX, 5)
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.Verdict {
+        Grant(signal.continuous_rights(true, MINT_UNIX + ceiling, MINT_UNIX, 5))
     }
     let room = option
         .unwrap(signal.open_room(
@@ -1417,8 +1418,8 @@ fn continuous_refresh_identity_and_order() {
     let hand = latest.new(arc.new(MINT_UNIX))
     let source = latest.handle(hand)
     let mut embed = seal_embed()
-    embed.admit = fn(_join: signal.PeerJoin) -> signal.PeerRights {
-        signal.continuous_rights(true, MINT_UNIX + 600, latest.read(source), 5)
+    embed.admit = fn(_join: signal.PeerJoin) -> signal.Verdict {
+        Grant(signal.continuous_rights(true, MINT_UNIX + 600, latest.read(source), 5))
     }
     let room = option
         .unwrap(signal.open_room(

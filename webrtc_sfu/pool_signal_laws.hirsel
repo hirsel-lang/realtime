@@ -25,8 +25,9 @@ fn echo_embed() -> signal.Embed[signal.Signal] {
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: j.peer != YOU, expires_unix_s: None, renewal: None)
+        max_pending: 0,
+        admit: fn(j: signal.PeerJoin) -> signal.Verdict {
+            Grant(signal.PeerRights(publish: j.peer != YOU, expires_unix_s: None, renewal: None))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None

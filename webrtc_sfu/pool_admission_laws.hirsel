@@ -63,23 +63,24 @@ fn role_embed() -> signal.Embed[signal.Signal] {
         unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
             Some(take s)
         },
-        admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
+        max_pending: 0,
+        admit: fn(j: signal.PeerJoin) -> signal.Verdict {
             if j.caller.subject == b"publisher" {
-                return signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+                return Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
             }
             if j.caller.subject == b"capped" {
                 for m in j.roster {
                     if m.rights.publish {
-                        return signal.PeerRights(
+                        return Grant(signal.PeerRights(
                             publish: false,
                             expires_unix_s: None,
                             renewal: None,
-                        )
+                        ))
                     }
                 }
-                return signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
+                return Grant(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
             }
-            signal.PeerRights(publish: false, expires_unix_s: None, renewal: None)
+            Grant(signal.PeerRights(publish: false, expires_unix_s: None, renewal: None))
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None

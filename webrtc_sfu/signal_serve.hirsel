@@ -1115,6 +1115,10 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 ReplaceRelay(
                     revokes: take to,
                 ) => replace_relay_pump(mut revokes, mut pool, take to),
+                Decide(term, admission, incarnation, caller, verdict) => {
+                    wall_rooms(mut pool, host.wall_ms(clock) / 1000)
+                    let _ = decide_room(mut pool, term, admission, incarnation, caller, verdict)
+                },
                 RefreshDeadline(term, admission, decided_unix_s) => {
                     wall_rooms(mut pool, host.wall_ms(clock) / 1000)
                     let _ = queue_refresh(mut revokes, mut pool, term, admission, decided_unix_s)

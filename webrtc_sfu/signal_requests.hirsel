@@ -57,7 +57,7 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                     return
                 }
             }
-            let publish = a.seats[i].rights.publish
+            let publish = option.unwrap(a.seats[i].rights).publish
             if !publish {
                 let mut offer = sdp.description()
                 if let Error(e) = sdp.parse(sdp_text, mut offer) {

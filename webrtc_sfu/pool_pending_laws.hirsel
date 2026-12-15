@@ -1,0 +1,507 @@
+fn pending_embed() -> signal.Embed[signal.Signal] {
+    let mut embed = seal_embed()
+    embed.max_pending = 1
+    embed.admit = fn(j: signal.PeerJoin) -> signal.Verdict {
+        if j.peer == 3 {
+            return Refuse
+        }
+        if j.peer == 4 {
+            return Hold(until_unix_s: MINT_UNIX)
+        }
+        Hold(until_unix_s: MINT_UNIX + j.admission.epoch + 2)
+    }
+    take embed
+}
+
+fn pending_rights() -> signal.PeerRights {
+    signal.continuous_rights(true, MINT_UNIX + 600, MINT_UNIX, 5)
+}
+
+fn pending_caller() -> store.Caller {
+    store.Caller(issuer: 2, subject: b"A1p")
+}
+
+fn pending_open(mut p: signal.Rooms[u32, signal.Signal], mut u: units.Unit) -> peer.RoomId {
+    let room = option
+        .unwrap(signal.open_room(
+        mut p,
+        mut u,
+        signal.room_name(b"pending"),
+        revoke_limits(),
+        pending_embed(),
+    ))
+    signal.step_rooms(mut p, mut u, 100)
+    seal_join(mut p, room, 1, true, 5, b"A1p")
+    room
+}
+
+fn resolve(
+    mut p: signal.Rooms[u32, signal.Signal],
+    room: peer.RoomId,
+    epoch: u64,
+    rights: Option[signal.PeerRights],
+) -> signal.DecisionResult {
+    signal.decide_room(
+        mut p,
+        law_term(1),
+        signal.Admission(room, peer: 5, epoch),
+        seal_inc(),
+        pending_caller(),
+        rights,
+    )
+}
+
+fn expect_join_refusal(
+    mut p: signal.Rooms[u32, signal.Signal],
+    room: peer.RoomId,
+    number: u32,
+    code: u32,
+) {
+    let messages = signal.take_out(mut p, room)
+    if list.len(messages) == 1 {
+        if let ToPeer(n, Refused(c, ForJoin)) = messages[0] {
+            if n == number && c == code {
+                return
+            }
+        }
+    }
+    fail("expected one join refusal")
+}
+
+fn unseated(mut p: signal.Rooms[u32, signal.Signal], room: peer.RoomId, free: u64) {
+    if signal.room_peers(p, room) != Some(0)
+        || signal.room_admission(p, room, 5) != None
+        || signal.room_participant(p, room, 5) != None
+        || signal.room_rights(p, room, 5) != None
+        || signal.ledger_free(signal.ledgers(p), 0) != free
+        || signal.ledger_live(signal.ledgers(p), 0) != 0
+        || signal.pool_pending_revokes(p) != 0
+        || list.len(signal.take_room_revokes(mut p)) != 0
+        || list.len(signal.take_room_builds(mut p)) != 0
+        || list.len(signal.take_out(mut p, room)) != 0 {
+        fail("unapproved join leaked authority, output or credit")
+    }
+    for r in signal.take_reports(mut p) {
+        if let AdmissionFenced(..) = r {
+            fail("unapproved join fenced")
+        }
+    }
+}
+
+@test
+fn pending_admission_reuse() {
+    let (take unit, take pool) = law_pool(7601, true)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    unseated(mut p, room, free)
+    seal_leave(mut p, room, 5)
+    let grant = Some(pending_rights())
+    if resolve(mut p, room, 1, grant) != Rejected {
+        fail("decision after leave")
+    }
+    seal_join(mut p, room, 2, false, 5, b"A1p")
+    if resolve(mut p, room, 1, grant) != Rejected {
+        fail("late grant admitted reused peer")
+    }
+    unseated(mut p, room, free)
+    if resolve(mut p, room, 2, grant) != Consumed
+        || signal.room_participant(p, room, 5) != Some(Gen(id: 0, epoch: 2)) {
+        fail("fresh decision lost reserved id or epoch")
+    }
+    let _ = lease_servers(mut p, room, MINT_UNIX + 600)
+    if resolve(mut p, room, 2, grant) != Rejected
+        || resolve(mut p, room, 2, None) != Rejected
+        || signal.room_rights(p, room, 5) != grant
+        || list.len(signal.take_out(mut p, room)) != 0 {
+        fail("decision was consumed twice")
+    }
+}
+
+@test
+fn pending_admission_binding() {
+    let (take unit, take pool) = law_pool(7602, true)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    let a = signal.Admission(room, peer: 5, epoch: 1)
+    let grant = Some(pending_rights())
+    if signal.decide_room(mut p, law_term(2), a, seal_inc(), pending_caller(), grant) != Rejected {
+        fail("wrong term")
+    }
+    if signal.decide_room(mut p, law_term(1), a, inc_of(9), pending_caller(), grant) != Rejected {
+        fail("wrong incarnation")
+    }
+    if signal.decide_room(mut p, law_term(1), a, seal_inc(), law_caller(b"A1p"), grant) != Rejected
+        || signal.decide_room(
+            mut p,
+            law_term(1),
+            a,
+            seal_inc(),
+            store.Caller(issuer: 2, subject: b"A1q"),
+            None,
+        )
+            != Rejected {
+        fail("wrong caller")
+    }
+    let expired = signal.PeerRights(publish: true, expires_unix_s: Some(MINT_UNIX), renewal: None)
+    let future = signal.continuous_rights(true, MINT_UNIX + 600, MINT_UNIX + 1, 5)
+    if resolve(mut p, room, 1, Some(expired)) != Rejected
+        || resolve(mut p, room, 1, Some(future)) != Rejected {
+        fail("invalid grant consumed the attempt")
+    }
+    unseated(mut p, room, free)
+    if resolve(mut p, room, 1, None) != Consumed || resolve(mut p, room, 1, grant) != Rejected {
+        fail("denial did not consume exactly once")
+    }
+    expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_DENIED)
+    unseated(mut p, room, free)
+    seal_join(mut p, room, 2, false, 5, b"A1p")
+    if resolve(mut p, room, 2, grant) != Consumed
+        || signal.room_participant(p, room, 5) != Some(Gen(id: 0, epoch: 2)) {
+        fail("denial leaked the pending slot")
+    }
+}
+
+@test
+fn pending_admission_capacity_and_timeout() {
+    let (take unit, take pool) = law_pool(7603, true)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    seal_join(mut p, room, 2, false, 6, b"A1q")
+    expect_join_refusal(mut p, room, 6, signal.code(Limit(1)))
+    seal_join(mut p, room, 3, false, 3, b"A1r")
+    expect_join_refusal(mut p, room, 3, signal.REFUSED_ADMISSION_DENIED)
+    seal_join(mut p, room, 4, false, 4, b"A1s")
+    expect_join_refusal(mut p, room, 4, signal.REFUSED_ADMISSION_EXPIRED)
+    signal.wall_rooms(mut p, MINT_UNIX + 3)
+    let grant = Some(pending_rights())
+    if resolve(mut p, room, 1, grant) != Rejected {
+        fail("expired decision won before sweep")
+    }
+    unseated(mut p, room, free)
+    signal.step_rooms(mut p, mut u, 200)
+    expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_EXPIRED)
+    if resolve(mut p, room, 1, None) != Rejected {
+        fail("consumed after timeout")
+    }
+    unseated(mut p, room, free)
+    seal_join(mut p, room, 5, false, 5, b"A1p")
+    if resolve(mut p, room, 1, grant) != Rejected
+        || resolve(mut p, room, 5, grant) != Consumed
+        || signal.room_participant(p, room, 5) != Some(Gen(id: 0, epoch: 5)) {
+        fail("slot did not recover after timeout")
+    }
+}
+
+@test
+fn pending_admission_invalidation() {
+    let (take unit, take pool) = law_pool(7604, true)
+    let mut u = take unit
+    let mut p = take pool
+    let room = pending_open(mut p, mut u)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    let grant = Some(pending_rights())
+    signal.enter(mut p, room, Lost)
+    if resolve(mut p, room, 1, grant) != Rejected {
+        fail("decision during recovery")
+    }
+    seal_join(mut p, room, 2, true, 5, b"A1p")
+    if resolve(mut p, room, 1, grant) != Rejected || resolve(mut p, room, 2, None) != Consumed {
+        fail("same-incarnation recovery reused a hold")
+    }
+    expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_DENIED)
+    seal_join(mut p, room, 3, false, 5, b"A1p")
+    signal.enter(mut p, room, Part(inc_of(9), 1, Complete(None), true))
+    signal.enter(mut p, room, Joined(5, pending_caller()))
+    signal.enter(mut p, room, PartEnd)
+    if resolve(mut p, room, 3, grant) != Rejected || resolve(mut p, room, 4, grant) != Rejected {
+        fail("replacement accepted old identity")
+    }
+    let next = signal.Admission(room, peer: 5, epoch: 4)
+    if signal.decide_room(mut p, law_term(1), next, inc_of(9), pending_caller(), None) != Consumed {
+        fail("replacement lost fresh attempt")
+    }
+    expect_join_refusal(mut p, room, 5, signal.REFUSED_ADMISSION_DENIED)
+    signal.enter(mut p, room, Joined(5, pending_caller()))
+    let sealed = signal.Admission(room, peer: 5, epoch: 5)
+    signal.seal_rooms(mut p, seal_key(b'A'), 1, 99)
+    if signal.decide_room(mut p, law_term(1), sealed, inc_of(9), pending_caller(), grant)
+        != Rejected
+        || signal.seal_outstanding(p, seal_key(b'A'), 1) != 0 {
+        fail("sealed attempt survived")
+    }
+    unseated(mut p, room, free)
+    signal.enter(mut p, room, Joined(5, store.Caller(issuer: 2, subject: b"A2p")))
+    let closing = signal.Admission(room, peer: 5, epoch: 6)
+    let _ = signal.close_room(mut p, signal.room_name(b"pending"))
+    if signal.decide_room(
+        mut p,
+        law_term(1),
+        closing,
+        inc_of(9),
+        store.Caller(issuer: 2, subject: b"A2p"),
+        grant,
+    )
+        != Rejected
+        || signal.seal_outstanding(p, seal_key(b'A'), 2) != 0 {
+        fail("closed attempt survived")
+    }
+    unseated(mut p, room, free)
+}
+
+fn pending_browser(
+    mut p: signal.Rooms[u32, signal.Signal],
+    mut u: units.Unit,
+    room: peer.RoomId,
+    number: u32,
+) -> Client {
+    signal.enter(mut p, room, Message(number, true, Offer(1, session_offer())))
+    let builds = signal.take_room_builds(mut p)
+    if list.len(builds) != 1
+        || builds[0].peer != number
+        || list.len(builds[0].ice_ufrag) == 0
+        || list.len(builds[0].ice_pwd) == 0 {
+        fail("admitted offer lacks ICE")
+    }
+    let who = builds[0].who
+    let at = addr_of(number)
+    let Rig(
+        p: take session,
+        cs: take cs,
+        ..,
+    ) = established_as(7610 + int.widen(number), session_offer(), who, at, 64, builds[0].ice_ufrag)
+    result.unwrap(units.park(mut u, take session))
+    let mut recvs: List[u8] = list.new()
+    list.push(mut recvs, 0)
+    signal.built_in(
+        mut p,
+        who,
+        Ok(peer.OfferAnswer(answer: b"answer", recvs: take recvs, sends: list.new())),
+    )
+    for k in 0u64 .. 4 {
+        signal.step_rooms(mut p, mut u, 200 + k)
+    }
+    Client(who: who.gen, at, cs: take cs)
+}
+
+@test
+fn pending_admission_superseded() {
+    let (take unit, take pool) = law_pool(7605, false)
+    let mut u = take unit
+    let mut p = take pool
+    signal.relay_rooms(
+        mut p,
+        signal.Relaying(
+            master: master("mac"),
+            plan: plan_with_lifetime(600, None),
+            random: provide.random(7623),
+        ),
+    )
+    let room = pending_open(mut p, mut u)
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    let _ = option.unwrap(signal.take_room_term(mut p))
+    signal.ack_room_term(mut p, Superseded(law_term(2)))
+    if resolve(mut p, room, 1, Some(pending_rights())) != Rejected {
+        fail("superseded pool consumed its old term")
+    }
+    unseated(mut p, room, free)
+}
+
+type JoinRequest: send {
+    admission: signal.Admission,
+    incarnation: runner.room_client.Incarnation,
+    caller: store.Caller
+}
+
+type AdmissionWorker: send {
+    requests: Receiver[JoinRequest],
+    release: Receiver[()],
+    orders: Sender[signal.PoolOrder[signal.Signal]]
+}
+
+fn answer_join(take worker: AdmissionWorker) waits {
+    let JoinRequest(
+        admission,
+        incarnation,
+        caller: take caller,
+    ) = result.unwrap(channel.receive(worker.requests))
+    result.unwrap(channel.receive(worker.release))
+    result
+        .unwrap(channel.send(
+        worker.orders,
+        Decide(
+            term: law_term(1),
+            admission,
+            incarnation,
+            caller: take caller,
+            verdict: Some(pending_rights()),
+        ),
+    ))
+}
+
+@test
+fn pending_admission_off_pool(tasks: Tasks) -> Result[(), turn.TurnError] waits {
+    let (to, requests): (Sender[JoinRequest], Receiver[JoinRequest]) = channel.new(1u64)
+    let (go, release): (Sender[()], Receiver[()]) = channel.new(1u64)
+    let (
+        orders,
+        rx,
+    ): (
+        Sender[signal.PoolOrder[signal.Signal]],
+        Receiver[signal.PoolOrder[signal.Signal]],
+    ) = channel.new(1u64)
+    let worker = task.spawn(
+        tasks,
+        bytes 1048576,
+        AdmissionWorker(requests: take requests, release: take release, orders: take orders),
+        answer_join,
+    )
+    let (take unit, take pool) = law_pool(7606, true)
+    let mut u = take unit
+    let mut p = take pool
+    let mut embed = seal_embed()
+    embed.max_pending = 1
+    embed.admit = fn(j: signal.PeerJoin) -> signal.Verdict {
+        if j.peer == 2 {
+            if list.len(j.roster) != 0 {
+                fail("held peer visible in roster")
+            }
+            return Grant(pending_rights())
+        }
+        let Some(incarnation) = j.incarnation else {
+            return Refuse
+        }
+        let request = JoinRequest(admission: j.admission, incarnation, caller: clone(j.caller))
+        if let Error(_) = channel.try_send(to, take request) {
+            return Refuse
+        }
+        Hold(until_unix_s: MINT_UNIX + 3)
+    }
+    let room = option
+        .unwrap(signal.open_room(
+        mut p,
+        mut u,
+        signal.room_name(b"async"),
+        revoke_limits(),
+        take embed,
+    ))
+    signal.step_rooms(mut p, mut u, 100)
+    seal_join(mut p, room, 1, true, 5, b"A1p")
+    let free = signal.ledger_free(signal.ledgers(p), 0)
+    signal.step_rooms(mut p, mut u, 101)
+    unseated(mut p, room, free)
+    signal.enter(mut p, room, Message(5, true, Offer(7, session_offer())))
+    let refused = signal.take_out(mut p, room)
+    if list.len(refused) != 1 {
+        fail("held offer not refused")
+    }
+    let ToPeer(5, Refused(2, ForOffer(7))) = refused[0] else {
+        fail("wrong held offer refusal")
+    }
+    unseated(mut p, room, free)
+    let other = seal_open(mut p, mut u, b"other")
+    seal_join(mut p, other, 1, true, 7, b"B1")
+    let _ = pending_browser(mut p, mut u, other, 7)
+    if router.seated(units.router_of(u), other) != 1 || signal.room_idle(p, room) != Some(true) {
+        fail("held peer stalled another room")
+    }
+    seal_join(mut p, room, 2, false, 2, b"B1")
+    let mut publisher = pending_browser(mut p, mut u, room, 2)
+    if publisher.who != Gen(id: 1, epoch: 2) {
+        fail("held id reused")
+    }
+    let mut publication: Option[u64] = None
+    for m in signal.take_out(mut p, room) {
+        match m {
+            ToPeer(2, Published(2, id, _, _)) => {
+                publication = Some(id)
+            },
+            ToPeer(5, _) => fail("signal reached held peer"),
+            ToRoom(Published(..)) => fail("publication reached held peer"),
+            _ => (),
+        }
+    }
+    let id = option.unwrap(publication)
+    signal.seal_rooms(mut p, seal_key(b'C'), 1, 23)
+    signal.retire_external(mut p, law_term(1), 23)
+    if sealed(signal.take_reports(mut p), 23) != 1
+        || router.seated(units.router_of(u), other) != 1
+        || signal.room_peers(p, room) != Some(1)
+        || list.len(signal.take_out(mut p, room)) != 0 {
+        fail("hold blocked competing orders or admitted before reply")
+    }
+    if resolve(mut p, other, 1, Some(pending_rights())) != Rejected {
+        fail("wrong room")
+    }
+    result.unwrap(channel.try_send(go, ()))
+    result.unwrap(task.join(take worker))
+    let Ok(Decide(term, admission, incarnation, caller, verdict)) = channel.try_receive(rx) else {
+        fail("worker lost the join")
+    }
+    if signal.decide_room(mut p, term, admission, incarnation, caller, verdict) != Consumed
+        || signal.room_admission(p, room, 5) != Some(admission) {
+        fail("off-pool decision refused")
+    }
+    let mut messages = signal.take_out(mut p, room)
+    if list.len(messages) != 2 {
+        fail("grant did not send credentials and replay")
+    }
+    let ToPeer(5, Servers(_, take name, take password)) = list.remove(mut messages, 0) else {
+        fail("missing TURN credentials")
+    }
+    let ToPeer(5, Published(2, replayed, _, _)) = messages[0] else {
+        fail("missing replay")
+    }
+    let mut sub = pending_browser(mut p, mut u, room, 5)
+    if replayed != id || sub.who != Gen(id: 0, epoch: 1) {
+        fail("wrong publication or delayed identity")
+    }
+    let pub_id: router.PublicationId = PublicationId(id)
+    result
+        .unwrap(units.begin(
+        mut u,
+        300,
+        Subscribe(room, who: sub.who, p: pub_id, section: 2, target: base_layer()),
+    ))
+    let _ = result.unwrap(option.unwrap(units.finished(mut u, room)))
+    let (ssrc, _) = option.unwrap(router.track_ssrcs(units.router_of(u), room, sub.who, pub_id))
+    let packet = marked(mut publisher.cs, 10, MARK_P, false)
+    result.unwrap(units.take_datagram(mut u, 10 * MS, publisher.at, packet))
+    let mut log: List[Wire] = list.new()
+    let mut held: List[Wire] = list.new()
+    write(mut u, 10 * MS, 0, false, mut log, mut held, false)
+    let _ = first_seq(mut sub, log, ssrc)
+    let rnd = provide.random(7620)
+    let mut addrs: List[Addr] = list.new()
+    list.push(mut addrs, RELAY_POOL_1)
+    let mut relay = turn.relay(
+        signal.relay_config(plan_with_lifetime(600, None))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take addrs,
+    )?
+    let creds = signal.SessionCredentials(
+        ice_ufrag: list.new(),
+        ice_pwd: list.new(),
+        turn_username: take name,
+        turn_password: take password,
+        expiry_unix_s: MINT_UNIX + 600,
+    )
+    let now = tnow(0)
+    let mut leg = relay_leg(mut relay, now, false, addr_of(5), 9, creds)
+    pump(mut relay, mut leg, now, rnd)
+    let addr = relayed_of(leg)
+    let _ = turn.bind(mut leg.cl, SFU_MEDIA, now)?
+    pump(mut relay, mut leg, now, rnd)
+    if list.len(browser_send(mut relay, mut leg, now, rnd, SFU_MEDIA, b"up")) != 1
+        || list.len(peer_send(mut relay, mut leg, now, rnd, addr, SFU_MEDIA, b"down")) != 1 {
+        fail("approved credentials did not relay")
+    }
+    Ok(())
+}

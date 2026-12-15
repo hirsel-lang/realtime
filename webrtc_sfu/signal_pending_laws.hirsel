@@ -1,0 +1,44 @@
+// Exercise the decision check independently of seal_scope's eager removal.
+@test
+fn pending_admission_floor() {
+    let key: ScopeKey = ScopeKey([0u8; 32])
+    let embed: Embed[Signal] = Embed(
+        wrap: fn(take s: Signal) -> Signal {
+            take s
+        },
+        unwrap: fn(take s: Signal) -> Option[Signal] {
+            Some(take s)
+        },
+        max_pending: 1,
+        admit: fn(_j: PeerJoin) -> Verdict {
+            Hold(until_unix_s: 2)
+        },
+        scope: fn(_c: store.Caller) -> Option[Scope] {
+            Some(Scope(key, epoch: 1))
+        },
+    )
+    let limits = router.RoomLimits(
+        participants: 1,
+        ids: 1,
+        publications: 1,
+        down_tracks: 1,
+        audio_forward: 0,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
+    let room: peer.RoomId = RoomId(1)
+    let mut a = adapter(room, limits, take embed)
+    let mut out: Output[(), Signal] = Output(messages: list.new(), width: 1, dropped: 0)
+    let inc: runner.room_client.Incarnation = Incarnation([0u8; 16])
+    let caller = store.Caller(issuer: 2, subject: b"member")
+    room_in(mut a, Part(inc, 1, Complete(None), true), mut out)
+    room_in(mut a, Joined(5, clone(caller)), mut out)
+    let attempt = Admission(room, peer: 5, epoch: 1)
+    if held_at(a, attempt, inc, caller, 1) != Some(0) {
+        fail("current attempt did not match")
+    }
+    raise_floor(mut a.floors, key, 1)
+    if held_at(a, attempt, inc, caller, 1) != None {
+        fail("decision ignored current floor")
+    }
+}
