@@ -38,9 +38,11 @@ pub type Request: key + codec + send =
     | OtherSignal
 
 /// Per-peer capabilities minted once when a peer joins the room and carried on its
-/// seat for the life of that admission (RTC-8).
+/// seat for the life of that admission (RTC-8). `expires_unix_s`, when set, is the
+/// caller's absolute grant deadline clamping credential, allocation, and seat lifetime.
 pub type PeerRights: key + send {
-    publish: bool
+    publish: bool,
+    expires_unix_s: Option[u64]
 }
 
 /// Read-only view of one admitted peer in the room's roster, passed to `Embed.admit`.
@@ -93,6 +95,8 @@ pub const REFUSED_OFFER_TOO_LARGE: u32 = 11
 
 pub const REFUSED_PUBLISH_DENIED: u32 = 12
 
+pub const REFUSED_ADMISSION_EXPIRED: u32 = 13
+
 /// The longest offer SDP any adapter builds a session from: RTC-1's text bound, inside
 /// one `runner.MESSAGE_MAX` room message (RTC-8 Offer size). A pool's session profile
 /// may lower it (`offer_limit`).
@@ -121,7 +125,9 @@ type Seat {
     // The version of the server's re-offer the peer has not answered (RTC-4).
     offered: Option[u64],
     // The ICE ufrag and password minted at admission with the TURN credentials.
-    ice: Option[(Bytes, Bytes)]
+    ice: Option[(Bytes, Bytes)],
+    // The TURN credential expiry minted for this admission, if any.
+    turn_expiry: Option[u64]
 }
 
 // A publication: its id, its owner's peer number and generation, its kind and its
@@ -155,6 +161,30 @@ type After =
 type Job {
     change: router.Change,
     after: After
+}
+
+/// A relay revoke emitted by an adapter awaiting acknowledgement under `id`.
+pub type PendingRevoke: send {
+    id: u64,
+    revoke: RelayRevoke
+}
+
+/// A relay revoke whose delivery or application was refused or unreachable.
+pub type UnacknowledgedRevoke: send {
+    id: u64,
+    revoke: RelayRevoke,
+    error: RelayRevokeError
+}
+
+type RelayAckState: key = Pending | Confirmed | Unacknowledged(RelayRevokeError)
+
+type RelayWait {
+    id: u64,
+    peer: u32,
+    gen: peer.Gen,
+    revoke: RelayRevoke,
+    sfu_fenced: bool,
+    relay: RelayAckState
 }
 
 /// The TURN side of signaling (TURN-5, TURN-9; turn.md's U8 decisions): the master that
@@ -215,10 +245,12 @@ pub opaque type Adapter[M] {
     gone: List[(peer.Gen, u16)],
     builds: List[Build],
     // The relay this room's admissions get TURN credentials for, the wall clock in
-    // Unix seconds the driver last gave, and revokes for the relay place.
+    // Unix seconds the driver last gave, and acknowledged revokes for the relay place.
     relaying: Option[Relaying],
     unix_s: u64,
-    revokes: List[RelayRevoke],
+    revokes: List[PendingRevoke],
+    pending_relays: List[RelayWait],
+    next_revoke: u64,
     // The room's life on the units: open, its `Close` asked, or closed on every unit.
     life: Life,
     // The answer to the room's `Open`, until the pool takes it, and whether it was refused.
@@ -261,6 +293,8 @@ pub fn adapter[M: codec](
         relaying: None,
         unix_s: 0,
         revokes: list.new(),
+        pending_relays: list.new(),
+        next_revoke: 1,
         life: Serving,
         opening: None,
         refused: false,
@@ -286,8 +320,153 @@ pub fn wall[M](mut a: Adapter[M], unix_s: u64) {
 }
 
 /// Take the relay revokes (TURN-9) for admissions that ended since the last call.
-pub fn take_revokes[M](mut a: Adapter[M]) -> List[RelayRevoke] {
+pub fn take_revokes[M](mut a: Adapter[M]) -> List[PendingRevoke] {
     replace(mut a.revokes, list.new())
+}
+
+/// Record the relay place's acknowledgement for revoke `id`. `Fenced` is emitted only
+/// once both the SFU fence and the relay acknowledgement hold; a refusal keeps the
+/// revoke pending in unacknowledged state for durable retry.
+pub fn ack_revoke[S, M](
+    mut a: Adapter[M],
+    id: u64,
+    outcome: RelayRevokeOutcome,
+    mut out: Output[S, M],
+) -> Option[(RelayRevoke, RelayRevokeError)] {
+    for i in 0u64 .. list.len(a.pending_relays) {
+        if a.pending_relays[i].id == id {
+            match outcome {
+                Applied(_) => {
+                    if a.pending_relays[i].sfu_fenced {
+                        let done = list.remove(mut a.pending_relays, i)
+                        let Gen(id: _, epoch: epoch) = done.gen
+                        if done.peer != 0 {
+                            to_room(a, Fenced(int.widen(done.peer), epoch), mut out)
+                        }
+                    } else {
+                        a.pending_relays[i].relay = Confirmed
+                    }
+                    return None
+                },
+                Refused(err) => {
+                    a.pending_relays[i].relay = Unacknowledged(err)
+                    return Some((clone(a.pending_relays[i].revoke), err))
+                },
+            }
+        }
+    }
+    None
+}
+
+/// Re-arm all unacknowledged relay revokes for durable retry and return them.
+pub fn retry_revokes[M](mut a: Adapter[M]) -> List[PendingRevoke] {
+    let mut out: List[PendingRevoke] = list.new()
+    for i in 0u64 .. list.len(a.pending_relays) {
+        if let Unacknowledged(_) = a.pending_relays[i].relay {
+            a.pending_relays[i].relay = Pending
+            list.push(
+                mut out,
+                PendingRevoke(
+                    id: a.pending_relays[i].id,
+                    revoke: clone(a.pending_relays[i].revoke),
+                ),
+            )
+        }
+    }
+    out
+}
+
+/// Number of relay revokes not yet confirmed by the relay place.
+pub fn pending_revokes[M](a: Adapter[M]) -> u64 {
+    let mut count = 0u64
+    for w in a.pending_relays {
+        if w.relay != Confirmed {
+            count += 1
+        }
+    }
+    count
+}
+
+/// Snapshot of relay revokes currently in unacknowledged state.
+pub fn unacknowledged_revokes[M](a: Adapter[M]) -> List[UnacknowledgedRevoke] {
+    let mut out: List[UnacknowledgedRevoke] = list.new()
+    for w in a.pending_relays {
+        if let Unacknowledged(err) = w.relay {
+            list.push(mut out, UnacknowledgedRevoke(id: w.id, revoke: clone(w.revoke), error: err))
+        }
+    }
+    out
+}
+
+fn queue_relay_revoke[M](
+    mut a: Adapter[M],
+    peer: u32,
+    notify_peer: u32,
+    gen: peer.Gen,
+    sfu_fenced: bool,
+    turn_expiry: Option[u64],
+) -> bool {
+    let Some(subject) = subject_of(a, peer) else {
+        return false
+    }
+    let Some(r) = a.relaying else {
+        return false
+    }
+    let id = a.next_revoke
+    a.next_revoke += 1
+    let rv = match turn_expiry {
+        Some(exp) => RelayRevoke(subject: copied(subject), until_unix_s: exp),
+        None => relay_revoke(subject, a.unix_s, r.plan),
+    }
+    list.push(mut a.revokes, PendingRevoke(id: id, revoke: clone(rv)))
+    list.push(
+        mut a.pending_relays,
+        RelayWait(
+            id: id,
+            peer: notify_peer,
+            gen: gen,
+            revoke: take rv,
+            sfu_fenced: sfu_fenced,
+            relay: Pending,
+        ),
+    )
+    true
+}
+
+/// Tighten peer `peer`'s absolute grant deadline; never loosens an existing deadline.
+/// If the tightened deadline is at or before `a.unix_s`, ends the seat immediately
+/// through the acknowledged SFU + TURN revocation barrier.
+pub fn tighten_deadline[S, M](
+    mut a: Adapter[M],
+    peer: u32,
+    deadline_unix_s: u64,
+    mut out: Output[S, M],
+) -> bool {
+    let Some(i) = seat_at(a, peer) else {
+        return false
+    }
+    let tighter = match a.seats[i].rights.expires_unix_s {
+        Some(existing) => order.min(existing, deadline_unix_s),
+        None => deadline_unix_s,
+    }
+    a.seats[i].rights.expires_unix_s = Some(tighter)
+    if a.unix_s >= tighter {
+        end_seat(mut a, i, mut out)
+    }
+    true
+}
+
+fn expire_seats[S, M](mut a: Adapter[M], mut out: Output[S, M]) {
+    let mut i = 0u64
+    while i < list.len(a.seats) {
+        if let Some(deadline) = a.seats[i].rights.expires_unix_s {
+            if a.unix_s >= deadline {
+                end_seat(mut a, i, mut out)
+                continue
+            }
+        }
+        i += 1
+    }
 }
 
 // The admission's TURN subject (incarnation, peer), once the roster's incarnation is known.
@@ -327,6 +506,11 @@ pub fn idle[M](a: Adapter[M]) -> bool {
 pub fn close[M](mut a: Adapter[M]) {
     if a.life != Serving {
         return
+    }
+    let seats = replace(mut a.seats, list.new())
+    for s in seats {
+        let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
+        let _ = queue_relay_revoke(mut a, s.peer, 0u32, g, true, s.turn_expiry)
     }
     a.life = Closing
     list.clear(mut a.jobs)
@@ -535,20 +719,35 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
         list.push(mut roster, PeerMember(peer: s.peer, caller: clone(s.caller), rights: s.rights))
     }
     let grant = (a.embed.admit)(PeerJoin(peer: peer, caller: clone(caller), roster: take roster))
+    if let Some(deadline) = grant.expires_unix_s {
+        if a.unix_s >= deadline {
+            to_peer(a, peer, Refused(REFUSED_ADMISSION_EXPIRED, ForJoin), mut out)
+            return
+        }
+    }
     a.epoch += 1
     let mut ice: Option[(Bytes, Bytes)] = None
+    let mut turn_expiry: Option[u64] = None
     if let Some(subject) = subject_of(a, peer) {
         if let Some(r) = a.relaying {
-            match mint_session(r.master, r.random, subject, a.unix_s, r.plan) {
+            match mint_session(
+                r.master,
+                r.random,
+                subject,
+                a.unix_s,
+                r.plan,
+                grant.expires_unix_s,
+            ) {
                 Ok(take c) => {
                     let SessionCredentials(
                         ice_ufrag: take ufrag,
                         ice_pwd: take pwd,
                         turn_username: take username,
                         turn_password: take password,
-                        expiry_unix_s: _,
+                        expiry_unix_s: expiry,
                     ) = take c
                     ice = Some((take ufrag, take pwd))
+                    turn_expiry = Some(expiry)
                     to_peer(
                         a,
                         peer,
@@ -578,6 +777,7 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
             subs: list.new(),
             offered: None,
             ice: take ice,
+            turn_expiry: turn_expiry,
         ),
     )
     // A joining peer learns the publications made before it joined (RTC-8 Joining).
@@ -624,19 +824,29 @@ fn drop_pubs[S, M](mut a: Adapter[M], g: peer.Gen, mut out: Output[S, M]) {
     }
 }
 
-// End the admission at seat `i`: its session is revoked, and `Fenced` is sent once the
-// fence holds. An admission with no session anywhere is fenced at once.
+// End the admission at seat `i`: its session is revoked, and `Fenced` is sent once both
+// the SFU fence and any relay revoke acknowledgement hold.
 fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     let s = list.remove(mut a.seats, i)
-    if let Some(subject) = subject_of(a, s.peer) {
-        if let Some(r) = a.relaying {
-            list.push(mut a.revokes, relay_revoke(subject, a.unix_s, r.plan))
-        }
-    }
     let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
+    let notify_peer = if s.stage == Building {
+        0u32
+    } else {
+        s.peer
+    }
+    let relay_wait = queue_relay_revoke(
+        mut a,
+        s.peer,
+        notify_peer,
+        g,
+        s.stage == Waiting,
+        s.turn_expiry,
+    )
     drop_pubs(mut a, g, mut out)
     match s.stage {
-        Waiting => to_room(a, Fenced(int.widen(s.peer), s.epoch), mut out),
+        Waiting => if !relay_wait {
+            to_room(a, Fenced(int.widen(s.peer), s.epoch), mut out)
+        },
         Building => list.push(mut a.gone, (g, s.home)),
         _ => {
             list.push(mut a.fencing, (g, s.peer))
@@ -779,6 +989,9 @@ pub fn step[S, M: codec](
     now: u64,
     mut out: Output[S, M],
 ) -> Result[(), router.RouterError] {
+    if a.life == Serving {
+        expire_seats(mut a, mut out)
+    }
     if busy(a) {
         if let Some(take answer) = units.finished(mut u, a.room) {
             let after = option.unwrap(replace(mut a.calling, None))
@@ -902,6 +1115,20 @@ fn fenced[S, M](mut a: Adapter[M], mut l: Ledger[S, M], g: peer.Gen, mut out: Ou
         let (x, p) = a.fencing[i]
         if x == g {
             let _ = list.remove(mut a.fencing, i)
+            for k in 0u64 .. list.len(a.pending_relays) {
+                if a.pending_relays[k].gen == g {
+                    if a.pending_relays[k].relay == Confirmed {
+                        let _ = list.remove(mut a.pending_relays, k)
+                        let Gen(id: _, epoch: epoch) = g
+                        if p != 0 {
+                            to_room(a, Fenced(int.widen(p), epoch), mut out)
+                        }
+                    } else {
+                        a.pending_relays[k].sfu_fenced = true
+                    }
+                    return
+                }
+            }
             let Gen(id: _, epoch: epoch) = g
             if p != 0 {
                 to_room(a, Fenced(int.widen(p), epoch), mut out)

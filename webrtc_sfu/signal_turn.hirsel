@@ -119,6 +119,24 @@ pub type RelayRevoke: codec + send {
     until_unix_s: u64
 }
 
+pub type RelayRevokeError: key + codec + send = InvalidSubject | Clock | Capacity | Closed | Failed
+
+pub type RelayRevokeOutcome: key + codec + send = Applied(u64) | Refused(RelayRevokeError)
+
+pub type RelayRevokeRequest: send {
+    revoke: RelayRevoke,
+    ack: Sender[RelayRevokeOutcome]
+}
+
+pub fn revoke_error(e: turn.TurnError) -> RelayRevokeError {
+    match e {
+        Config => InvalidSubject,
+        Clock => Clock,
+        Capacity(_) => Capacity,
+        _ => Failed,
+    }
+}
+
 /// TURN-7's relay-only policy: deny 0.0.0.0/0 and ::/0, allow only the SFU's media.
 pub fn relay_policy(plan: RelayPlan) -> turn.PeerPolicy {
     let mut deny: List[turn.Prefix] = list.new()
@@ -142,11 +160,19 @@ pub fn relay_config(plan: RelayPlan) -> Result[turn.RelayConfig, turn.TurnError]
             if settings.credential_max_s == None {
                 terms.credential_max_s = plan.lifetime_s
             }
+            if settings.lifetime_max_s == None {
+                terms.lifetime_max_s = order.min(terms.lifetime_max_s, terms.credential_max_s)
+            }
+            if settings.lifetime_s == None {
+                terms.lifetime_s = order.min(terms.lifetime_s, terms.lifetime_max_s)
+            }
             take terms
         },
         None => {
             let mut terms = turn.relay_defaults(plan.realm)
             terms.credential_max_s = plan.lifetime_s
+            terms.lifetime_max_s = order.min(terms.lifetime_max_s, plan.lifetime_s)
+            terms.lifetime_s = order.min(terms.lifetime_s, terms.lifetime_max_s)
             take terms
         },
     }
@@ -172,21 +198,29 @@ pub fn admission_subject(incarnation: Inline[u8, 16], peer: u64) -> Bytes {
     out
 }
 
-/// Mint an admission's credentials at now_unix_s. The master needs `mac`. The ICE ufrag
-/// (8 bytes) and password (24 bytes) are base64 of fresh random bytes, which is ice-char
-/// (RFC 8839 section 5.4) with no padding.
+/// Mint an admission's credentials at now_unix_s, clamped to deadline_unix_s when given.
+/// Refuses if plan.lifetime_s is 0 or deadline_unix_s <= now_unix_s.
 pub fn mint_session(
     master: Secret,
     r: Random,
     subject: Bytes,
     now_unix_s: u64,
     plan: RelayPlan,
+    deadline_unix_s: Option[u64],
 ) -> Result[SessionCredentials, turn.TurnError] {
-    let lifetime: u64 = int.widen(plan.lifetime_s)
     if plan.lifetime_s == 0 {
         return Error(Config)
     }
-    let expiry = now_unix_s + lifetime
+    let max_expiry = int.saturating_add(now_unix_s, int.widen(plan.lifetime_s))
+    let expiry = match deadline_unix_s {
+        Some(deadline) => {
+            if deadline <= now_unix_s {
+                return Error(Config)
+            }
+            order.min(max_expiry, deadline)
+        },
+        None => max_expiry,
+    }
     let mut username: Bytes = list.new()
     let mut password: Bytes = list.new()
     turn.mint(master, expiry, subject, mut username, mut password)?

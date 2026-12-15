@@ -55,7 +55,8 @@ pub type RelayConfig: send {
 pub type RelaySettings: send {
     /// Default 600 seconds and minimum positive allocation grant. Zero refuses with Lifetime.
     lifetime_s: Option[u32],
-    /// Default 3,600 seconds. A maximum below the default grant refuses with LifetimeMax.
+    /// Default 3,600 seconds, capped by credential_max_s when omitted.
+    /// Values below lifetime_s or above credential_max_s refuse with LifetimeMax.
     lifetime_max_s: Option[u32],
     /// Default 600 seconds. Zero refuses with NonceLifetime.
     nonce_s: Option[u32],
@@ -233,10 +234,16 @@ pub fn relay_defaults(realm: Bytes) -> RelayConfig {
 
 pub fn relay_config(realm: Bytes, settings: RelaySettings) -> RelayConfig {
     let mut d = relay_defaults(realm)
-    d.lifetime_s = defaulted(settings.lifetime_s, d.lifetime_s)
-    d.lifetime_max_s = defaulted(settings.lifetime_max_s, d.lifetime_max_s)
-    d.nonce_s = defaulted(settings.nonce_s, d.nonce_s)
     d.credential_max_s = defaulted(settings.credential_max_s, d.credential_max_s)
+    d.lifetime_max_s = match settings.lifetime_max_s {
+        Some(v) => v,
+        None => order.min(d.lifetime_max_s, d.credential_max_s),
+    }
+    d.lifetime_s = match settings.lifetime_s {
+        Some(v) => v,
+        None => order.min(d.lifetime_s, d.lifetime_max_s),
+    }
+    d.nonce_s = defaulted(settings.nonce_s, d.nonce_s)
     d.quota = defaulted(settings.quota, d.quota)
     d.permissions = defaulted(settings.permissions, d.permissions)
     d.channels = defaulted(settings.channels, d.channels)
@@ -255,6 +262,9 @@ pub fn check_relay(c: RelayConfig) -> Result[(), TurnError] {
         return Error(RelaySetting(Lifetime))
     }
     if c.lifetime_max_s < c.lifetime_s {
+        return Error(RelaySetting(LifetimeMax))
+    }
+    if c.credential_max_s != 0 && c.lifetime_max_s > c.credential_max_s {
         return Error(RelaySetting(LifetimeMax))
     }
     if c.quota == 0 {
@@ -643,12 +653,15 @@ fn family_value(packet: Bytes, v: stun_ice.Range) -> Option[Option[Family]] {
     }
 }
 
-/// The requested lifetime clamped to [lifetime_s, lifetime_max_s]; absent is the default.
-fn granted(r: Relay, requested: Option[u32]) -> u32 {
-    match requested {
+/// The requested lifetime clamped to [lifetime_s, lifetime_max_s] and capped to the
+/// authenticated credential's remaining lifetime before expiry.
+fn granted(r: Relay, requested: Option[u32], v: Verified, now: Now) -> u32 {
+    let base = match requested {
         Some(s) => order.max(r.c.lifetime_s, order.min(s, r.c.lifetime_max_s)),
         None => r.c.lifetime_s,
     }
+    let remaining = int.saturating_sub(v.username.expiry, now.unix_s)
+    int.narrow(order.min(int.widen(base), remaining))
 }
 
 /// The Allocate success: relayed address, lifetime in seconds, the client's mapped address
@@ -861,7 +874,7 @@ fn allocate(
     let Some(take free) = take_address(mut r, rnd, family, even_port) else {
         return relay_error(v, h, 508, None, mut out, mut r.scratch)
     }
-    let lifetime = granted(r, requested_lifetime)
+    let lifetime = granted(r, requested_lifetime, v, now)
     let life: u64 = int.widen(lifetime)
     let expires = now.mono_ns + life * SECOND_NS
     let Some(u) = find(r.fields, USERNAME) else {

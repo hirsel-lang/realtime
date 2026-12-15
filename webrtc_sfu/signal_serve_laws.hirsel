@@ -458,7 +458,7 @@ fn answer_case(
     let (
         revokes,
         _revoked,
-    ): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) = channel.new(8u64)
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(8u64)
     let relay = signal.RelayLink(
         allocations: None,
         master: master("mac"),
@@ -562,7 +562,7 @@ fn sfu_embed() -> signal.Embed[signal.Signal] {
             Some(take s)
         },
         admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true)
+            signal.PeerRights(publish: true, expires_unix_s: None)
         },
     )
 }
@@ -1037,4 +1037,64 @@ fn same_bytes(a: Bytes, b: Bytes) -> bool {
         }
     }
     true
+}
+
+/// bug: serve_pool starts units and mints credentials with an invalid RelayPlan.
+/// oracle: serve_pool validates RelayLink.plan via relay_config before startup and returns
+/// Error(RelayPlan) on lifetime_s == 0 or lifetime_max_s > credential_max_s.
+@test
+fn serve_pool_rejects_invalid_relay_plan(
+    tasks: Tasks,
+    net: Net,
+    c: Clock,
+    random: Random,
+) -> Result[(), u64] waits {
+    let (take bad_pool0, _bad_reports) = startup_pool(c, random, tasks, net, None)
+    let mut bad_pool = take bad_pool0
+    let (
+        bad_rev_to,
+        _bad_rev_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    let mut bad_plan = plan()
+    bad_plan.lifetime_s = 0
+    bad_pool
+        .relay = Some(signal.RelayLink(
+        allocations: None,
+        master: master("mac"),
+        plan: take bad_plan,
+        revokes: take bad_rev_to,
+    ))
+    let Error(RelayPlan) = signal.serve_pool(take bad_pool) else {
+        return Error(1u64)
+    }
+    let (take over_pool0, _over_reports) = startup_pool(c, random, tasks, net, None)
+    let mut over_pool = take over_pool0
+    let (
+        over_rev_to,
+        _over_rev_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    let limits = std.data.Limits(
+        input_bytes: 1024,
+        depth: 16,
+        nodes: 128,
+        collection: 16,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let too_long = result
+        .unwrap(turn.read_relay_settings(b"turn.RelaySettings(lifetime_max_s: Some(1200))", limits))
+    over_pool
+        .relay = Some(signal.RelayLink(
+        allocations: None,
+        master: master("mac"),
+        plan: plan_with_lifetime(600, Some(too_long)),
+        revokes: take over_rev_to,
+    ))
+    let Error(RelayPlan) = signal.serve_pool(take over_pool) else {
+        return Error(2u64)
+    }
+    Ok(())
 }

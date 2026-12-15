@@ -68,7 +68,7 @@ fn refresh(
         end_lease(mut r, take gone, now.mono_ns)
         return success(mut r, v, h, Some(0u32), mut out)
     }
-    let lifetime = granted(r, requested)
+    let lifetime = granted(r, requested, v, now)
     let life: u64 = int.widen(lifetime)
     let expires = now.mono_ns + life * SECOND_NS
     r.leases[i].expires_ns = expires

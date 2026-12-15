@@ -212,6 +212,13 @@ pkg_v1.Package(
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
                 ),
             ),
+            (
+                "hirsel.ai/webrtc_sfu@1/laws/turn_runtime_acknowledges_revoke_and_surfaces_failure",
+                TestRun(
+                    root_limit: Some(134217728),
+                    grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
+                ),
+            ),
         ],
     )),
 )

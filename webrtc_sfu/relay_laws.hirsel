@@ -217,7 +217,7 @@ fn relay_plan_binds_the_seventeenth_allocation(network: Net) -> Result[(), turn.
     let now = tnow(1000)
     for i in 1u64 .. 18u64 {
         let subject = signal.admission_subject(inc, i)
-        let creds = signal.mint_session(master("mac"), rnd, subject, MINT_UNIX, plan())?
+        let creds = signal.mint_session(master("mac"), rnd, subject, MINT_UNIX, plan(), None)?
         let suffix: u32 = int.narrow(i)
         let origin = Addr(ip: V4(198, 51, 100, int.narrow(suffix)), port: 50000)
         let mut leg = relay_leg(mut rl, now, false, origin, 0, creds)
@@ -376,6 +376,7 @@ fn relay_only_over(stream: bool, seed: u64) {
         subject,
         MINT_UNIX,
         plan(),
+        None,
     ))
     let c = result.unwrap(signal.relay_config(plan()))
     let mut pool: List[Addr] = list.new()
@@ -590,7 +591,7 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
     let (
         revoke,
         revokes,
-    ): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) = channel.new(1)
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1)
     let (
         ready,
         started,
@@ -767,7 +768,8 @@ fn relay_net_open(mut net: RelayNet, socket: u64, rnd: Random) -> turn.Client wa
     let from = Addr(ip: V4(198, 51, 100, 1), port: int.narrow(50000u64 + socket))
     result.unwrap(provide.reply(mut net.port, take accept, provide.net_reply(Socket(socket, from))))
     relay_net_drain(mut net)
-    let creds = result.unwrap(signal.mint_session(master("mac"), rnd, b"test", MINT_UNIX, plan()))
+    let creds = result
+        .unwrap(signal.mint_session(master("mac"), rnd, b"test", MINT_UNIX, plan(), None))
     let mut client = relay_client(true, creds)
     relay_net_request(mut net, socket, mut client, rnd)
     relay_net_request(mut net, socket, mut client, rnd)
@@ -805,7 +807,7 @@ fn relay_net_start(
     RelayNet,
     ClockHand,
     Random,
-    Sender[signal.RelayRevoke],
+    Sender[signal.RelayRevokeRequest],
     Task[Result[u64, turn.TurnError]],
 ) waits {
     let sockets = option.unwrap(signal.relay_socket_plan(2, 1200, 1))
@@ -821,7 +823,7 @@ fn relay_net_start(
     let (
         revoke,
         revokes,
-    ): (Sender[signal.RelayRevoke], Receiver[signal.RelayRevoke]) = channel.new(1)
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1)
     let (
         ready,
         started,
@@ -1002,5 +1004,895 @@ fn unwritable_turn_stream_keeps_healthy_media_moving(
     if result.unwrap(task.join(take relay))? == 0 {
         fail("the slow peer's queue did not drop any frames")
     }
+    Ok(())
+}
+
+fn plan_with_lifetime(lifetime_s: u32, settings: Option[turn.RelaySettings]) -> signal.RelayPlan {
+    let mut p = plan()
+    p.lifetime_s = lifetime_s
+    p.settings = settings
+    take p
+}
+
+/// bug: RelayPlan leaves turn.RelayConfig.lifetime_max_s at 3600 s when the caller
+/// configured a shorter grant lifetime, or accepts explicit lifetime_max_s above credential_max_s.
+/// oracle: signal.relay_config caps omitted lifetime_s/lifetime_max_s to plan.lifetime_s and
+/// refuses lifetime_max_s > credential_max_s; Allocate and Refresh stay within creds.expiry_unix_s.
+@test
+fn relay_plan_bounds_turn_config() -> Result[(), turn.TurnError] {
+    let c600 = signal.relay_config(plan_with_lifetime(600, None))?
+    if c600.credential_max_s != 600 || c600.lifetime_max_s != 600 || c600.lifetime_s != 600 {
+        fail("relay_config did not bound 600 s plan lifetimes")
+    }
+    let c180 = signal.relay_config(plan_with_lifetime(180, None))?
+    if c180.credential_max_s != 180 || c180.lifetime_max_s != 180 || c180.lifetime_s != 180 {
+        fail("relay_config did not bound 180 s plan lifetimes")
+    }
+    let limits = std.data.Limits(
+        input_bytes: 1024,
+        depth: 16,
+        nodes: 128,
+        collection: 16,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let too_long = result
+        .unwrap(turn.read_relay_settings(b"turn.RelaySettings(lifetime_max_s: Some(1200))", limits))
+    let Error(
+        RelaySetting(LifetimeMax),
+    ) = signal.relay_config(plan_with_lifetime(600, Some(too_long))) else {
+        fail("relay_config accepted lifetime_max_s above credential_max_s")
+    }
+    let sub_cap = result
+        .unwrap(turn.read_relay_settings(
+        b"turn.RelaySettings(lifetime_s: Some(300), lifetime_max_s: Some(600))",
+        limits,
+    ))
+    let c_sub = signal.relay_config(plan_with_lifetime(600, Some(sub_cap)))?
+    if c_sub.lifetime_s != 300 || c_sub.lifetime_max_s != 600 || c_sub.credential_max_s != 600 {
+        fail("relay_config did not preserve valid sub-cap settings")
+    }
+    let rnd = provide.random(4761)
+    let p300 = plan_with_lifetime(300, None)
+    let creds = signal.mint_session(master("mac"), rnd, b"bounded-1", MINT_UNIX, clone(p300), None)?
+    if creds.expiry_unix_s != MINT_UNIX + 300 {
+        fail("mint_session did not match caller plan lifetime")
+    }
+    let mut pool: List[Addr] = list.new()
+    list.push(mut pool, RELAY_POOL_1)
+    let mut rl = turn.relay(
+        signal.relay_config(take p300)?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take pool,
+    )?
+    let mut cc = turn.client_defaults()
+    cc.lifetime_s = 14400
+    let password = result.unwrap(secret.seal(copy_of(creds.turn_password), "digest"))
+    let cl = turn.client(cc, RELAY_LISTEN, copy_of(creds.turn_username), take password)?
+    let mut l = Leg(
+        cl: take cl,
+        o: turn.Origin(
+            ingress: Udp(RELAY_LISTEN),
+            client: Addr(ip: V4(198, 51, 100, 9), port: 50000),
+        ),
+        stream: false,
+        up: list.new(),
+        down: list.new(),
+        fu: turn.framer(),
+        fd: turn.framer(),
+    )
+    let now = turn.Now(mono_ns: 1000 * MS, unix_s: MINT_UNIX)
+    pump(mut rl, mut l, now, rnd)
+    let Allocated(a) = turn.client_state(l.cl) else {
+        fail("bounded TURN client did not allocate")
+    }
+    if a.expires_ns != now.mono_ns + 300u64 * 1000000000u64 {
+        fail("allocation outlasted caller-configured 300 s plan")
+    }
+    Ok(())
+}
+
+/// bug: turn_runtime silently drops apply_revoke failures or replies before syncing
+/// allocation sockets back to the spare pool.
+/// oracle: an invalid revoke subject returns Refused(InvalidSubject) on ack while leaving
+/// the live relay healthy; a valid revoke returns Applied(1) after removing the live
+/// allocation and rejecting further media/re-allocation.
+@test
+fn turn_runtime_acknowledges_revoke_and_surfaces_failure(
+    tasks: Tasks,
+    out: Stdout,
+) -> Result[(), turn.TurnError] waits {
+    let (take network, take hand, rnd, take revoke, take relay) = relay_net_start(tasks, out)
+    let mut served = take network
+    let mut time = take hand
+    let client = relay_net_open(mut served, 5, rnd)
+    // 1. Invalid empty subject triggers apply_revoke Error(Config) -> Refused(InvalidSubject).
+    let (
+        bad_ack_to,
+        bad_ack_from,
+    ): (Sender[signal.RelayRevokeOutcome], Receiver[signal.RelayRevokeOutcome]) = channel.new(1)
+    result
+        .unwrap(channel.send(
+        revoke,
+        signal.RelayRevokeRequest(
+            revoke: signal.RelayRevoke(subject: b"", until_unix_s: MINT_UNIX + 600),
+            ack: take bad_ack_to,
+        ),
+    ))
+    let Ok(Refused(InvalidSubject)) = channel.receive(bad_ack_from) else {
+        fail("turn_runtime did not surface Refused(InvalidSubject) for bad revoke")
+    }
+    // 2. Valid revoke for "test" deletes the 1 live allocation and acknowledges Applied(1).
+    let (
+        ok_ack_to,
+        ok_ack_from,
+    ): (Sender[signal.RelayRevokeOutcome], Receiver[signal.RelayRevokeOutcome]) = channel.new(1)
+    result
+        .unwrap(channel.send(
+        revoke,
+        signal.RelayRevokeRequest(
+            revoke: signal.RelayRevoke(subject: b"test", until_unix_s: MINT_UNIX + 3600),
+            ack: take ok_ack_to,
+        ),
+    ))
+    let Ok(Applied(1u64)) = channel.receive(ok_ack_from) else {
+        fail("turn_runtime did not acknowledge Applied(1) for live allocation revoke")
+    }
+    let _ = client
+    clock.advance_to(mut time, RELAY_NET_UNTIL)
+    let _ = take revoke
+    let _ = result.unwrap(task.join(take relay))?
+    Ok(())
+}
+
+fn law_relay_adapter(
+    take p: signal.RelayPlan,
+) -> (signal.Adapter[signal.Signal], signal.Output[u32, signal.Signal]) {
+    let embed = signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
+            signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+    )
+    let mut a = signal.adapter(RoomId(1), revoke_limits(), take embed)
+    signal.relay(
+        mut a,
+        signal.Relaying(master: master("mac"), plan: take p, random: provide.random(7462)),
+    )
+    signal.wall(mut a, MINT_UNIX)
+    let client = result
+        .unwrap(signal.client_reservation(
+        signal.DEFAULT_FUNDING,
+        (None : Option[u32]),
+        (None : Option[signal.Signal]),
+    ))
+    (take a, signal.output(client))
+}
+
+fn count_fenced(msgs: List[runner.room_client.RoomOut[u32, signal.Signal]], peer: u64) -> u64 {
+    let mut count = 0u64
+    for m in msgs {
+        if let ToRoom(Fenced(p, _)) = m {
+            if p == peer {
+                count += 1
+            }
+        }
+    }
+    count
+}
+
+fn feed_room(
+    mut a: signal.Adapter[signal.Signal],
+    take input: runner.room_client.RoomIn[u32, signal.Signal],
+    mut out: signal.Output[u32, signal.Signal],
+) {
+    signal.room_in(mut a, take input, mut out)
+}
+
+/// bug: a partitioned live TURN relay either marks revocation complete without ack, lets
+/// live allocations renew past grant expiry while partitioned, or loses pending revokes
+/// when the partition heals.
+/// oracle: while partitioned (Closed), Fenced is withheld and pending_revokes stays 1;
+/// the live relay caps Refresh to grant expiry and expires at deadline; once healed via
+/// retry_revokes, apply_revoke deletes a live allocation, stops both directions, rejects
+/// stale reconnect, and ack_revoke(Applied) releases Fenced.
+@test
+fn partitioned_live_relay_expires_and_heals_on_retry() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(7463)
+    let p300 = plan_with_lifetime(300, None)
+    let (take a0, take out0) = law_relay_adapter(clone(p300))
+    let mut a = take a0
+    let mut out = take out0
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x47
+    inc[15] = 0x61
+    feed_room(mut a, Part(Incarnation(inc), 1, Complete(Some(1u32)), true), mut out)
+    feed_room(mut a, Joined(5, store.Caller(issuer: 2, subject: b"peer5")), mut out)
+    feed_room(mut a, PartEnd, mut out)
+    let mut turn_user: Option[Bytes] = None
+    let mut turn_pass: Option[Bytes] = None
+    for take m in signal.take_messages(mut out) {
+        if let ToPeer(5, Servers(_, take u, take pw)) = take m {
+            turn_user = Some(take u)
+            turn_pass = Some(take pw)
+        }
+    }
+    let (Some(u5), Some(pw5)) = (turn_user, turn_pass) else {
+        fail("admitted peer did not receive Servers TURN credentials")
+    }
+    let mut pool: List[Addr] = list.new()
+    list.push(mut pool, RELAY_POOL_1)
+    list.push(mut pool, RELAY_POOL_2)
+    let mut rl = turn.relay(
+        signal.relay_config(clone(p300))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take pool,
+    )?
+    let creds = signal.SessionCredentials(
+        ice_ufrag: b"ufrag555",
+        ice_pwd: b"passwordpasswordpassword",
+        turn_username: copy_of(u5),
+        turn_password: copy_of(pw5),
+        expiry_unix_s: MINT_UNIX + 300,
+    )
+    let browser = Addr(ip: V4(198, 51, 100, 5), port: 50005)
+    let t0 = turn.Now(mono_ns: 1000 * MS, unix_s: MINT_UNIX)
+    let mut leg = relay_leg(mut rl, t0, false, browser, 0, creds)
+    pump(mut rl, mut leg, t0, rnd)
+    let relayed = relayed_of(leg)
+    let _ = turn.bind(mut leg.cl, SFU_MEDIA, t0)?
+    pump(mut rl, mut leg, t0, rnd)
+    if list.len(browser_send(mut rl, mut leg, t0, rnd, SFU_MEDIA, b"live")) != 1 {
+        fail("live relayed leg did not forward media before partition")
+    }
+    // Peer leaves: Adapter queues PendingRevoke and withholds Fenced.
+    signal.room_in(mut a, Left(5), mut out)
+    if count_fenced(signal.take_messages(mut out), 5) != 0 || signal.pending_revokes(a) != 1 {
+        fail("Adapter emitted Fenced before relay acknowledged revoke")
+    }
+    let taken = signal.take_revokes(mut a)
+    if list.len(taken) != 1 {
+        fail("Adapter did not emit exactly one PendingRevoke")
+    }
+    let rev_id = taken[0].id
+    // Control path is partitioned: delivery fails with Closed -> stays pending/unacknowledged.
+    let Some((_, Closed)) = signal.ack_revoke(mut a, rev_id, Refused(Closed), mut out) else {
+        fail("ack_revoke did not surface Closed failure")
+    }
+    if count_fenced(signal.take_messages(mut out), 5) != 0
+        || signal.pending_revokes(a) != 1
+        || list.len(signal.unacknowledged_revokes(a)) != 1 {
+        fail("partitioned revoke did not remain pending and unacknowledged")
+    }
+    // On a partitioned clone of the relay, live allocation cannot renew past grant expiry.
+    let mut rl_part = turn.relay(
+        signal.relay_config(clone(p300))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        {
+            let mut p2: List[Addr] = list.new()
+            list.push(mut p2, RELAY_POOL_1)
+            take p2
+        },
+    )?
+    let creds_part = signal.SessionCredentials(
+        ice_ufrag: b"ufrag555",
+        ice_pwd: b"passwordpasswordpassword",
+        turn_username: copy_of(u5),
+        turn_password: copy_of(pw5),
+        expiry_unix_s: MINT_UNIX + 300,
+    )
+    let mut leg_part = relay_leg(mut rl_part, t0, false, browser, 0, creds_part)
+    pump(mut rl_part, mut leg_part, t0, rnd)
+    // Client tries to refresh right at grant expiry (+300 s): relay rejects 401 and sweeps allocation.
+    let t_exp = turn.Now(mono_ns: 301u64 * 1000000000u64, unix_s: MINT_UNIX + 300)
+    let _ = turn.relay_poll(mut rl_part, t_exp)
+    if turn.relay_counts(rl_part).allocations != 0 {
+        fail("partitioned live relay did not expire allocation at grant deadline")
+    }
+    // Partition heals BEFORE expiry on `rl`: retry_revokes re-arms and completes revocation.
+    let retried = signal.retry_revokes(mut a)
+    if list.len(retried) != 1 || retried[0].id != rev_id {
+        fail("retry_revokes did not re-arm the unacknowledged revoke")
+    }
+    let t_heal = turn.Now(mono_ns: 10u64 * 1000000000u64, unix_s: MINT_UNIX + 9)
+    let deleted = signal.apply_revoke(mut rl, clone(retried[0].revoke), t_heal)?
+    if deleted != 1 || turn.relay_counts(rl).allocations != 0 {
+        fail("healed relay did not delete the live allocation")
+    }
+    if list.len(browser_send(mut rl, mut leg, t_heal, rnd, SFU_MEDIA, b"after")) != 0
+        || list.len(peer_send(mut rl, mut leg, t_heal, rnd, relayed, SFU_MEDIA, b"after")) != 0 {
+        fail("revoked allocation kept forwarding after partition healed")
+    }
+    // Stale reconnect after partition heal is rejected 401.
+    let creds_stale = signal.SessionCredentials(
+        ice_ufrag: b"ufrag555",
+        ice_pwd: b"passwordpasswordpassword",
+        turn_username: take u5,
+        turn_password: take pw5,
+        expiry_unix_s: MINT_UNIX + 300,
+    )
+    let mut stale = relay_leg(
+        mut rl,
+        t_heal,
+        false,
+        Addr(ip: V4(198, 51, 100, 6), port: 50006),
+        0,
+        creds_stale,
+    )
+    pump(mut rl, mut stale, t_heal, rnd)
+    let Closed(Credentials) = turn.client_state(stale.cl) else {
+        fail("stale credential re-allocated after healed revoke")
+    }
+    // Confirming ack releases Fenced and clears pending_revokes.
+    if let Some(_) = signal.ack_revoke(mut a, rev_id, Applied(deleted), mut out) {
+        fail("Applied ack unexpectedly returned a refusal")
+    }
+    if signal.pending_revokes(a) != 0 || count_fenced(signal.take_messages(mut out), 5) != 1 {
+        fail("Applied ack did not release Fenced and clear pending_revokes")
+    }
+    Ok(())
+}
+
+/// bug: signaling loss recovery (`settle`) emits Fenced for departed peers before the
+/// TURN relay acknowledges their revoke, or drops revokes when apply_revoke fails.
+/// oracle: after Lost -> Part(Complete) without peer -> PartEnd, Fenced is withheld
+/// across a Refused(Capacity) failure until retry_revokes + Applied completes.
+@test
+fn signaling_resync_holds_fence_until_relay_ack() -> Result[(), router.RouterError] {
+    let p600 = plan_with_lifetime(600, None)
+    let (take a0, take out0) = law_relay_adapter(take p600)
+    let mut a = take a0
+    let mut out = take out0
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0xab
+    feed_room(mut a, Part(Incarnation(inc), 1, Complete(Some(1u32)), true), mut out)
+    feed_room(mut a, Joined(7, store.Caller(issuer: 2, subject: b"peer7")), mut out)
+    feed_room(mut a, PartEnd, mut out)
+    let _ = signal.take_messages(mut out)
+    // Signaling loss and snapshot resync where peer 7 is absent.
+    feed_room(mut a, Lost, mut out)
+    feed_room(mut a, Part(Incarnation(inc), 2, Complete(Some(0u32)), true), mut out)
+    feed_room(mut a, PartEnd, mut out)
+    if count_fenced(signal.take_messages(mut out), 7) != 0 || signal.pending_revokes(a) != 1 {
+        fail("signaling resync emitted Fenced before relay ack")
+    }
+    let revokes = signal.take_revokes(mut a)
+    if list.len(revokes) != 1 {
+        fail("signaling resync did not emit PendingRevoke for departed peer")
+    }
+    let id = revokes[0].id
+    let Some((_, Capacity)) = signal.ack_revoke(mut a, id, Refused(Capacity), mut out) else {
+        fail("Refused(Capacity) was not surfaced")
+    }
+    if count_fenced(signal.take_messages(mut out), 7) != 0
+        || list.len(signal.unacknowledged_revokes(a)) != 1 {
+        fail("Refused(Capacity) advanced Fenced or dropped unacknowledged state")
+    }
+    let retried = signal.retry_revokes(mut a)
+    if list.len(retried) != 1 || retried[0].id != id {
+        fail("retry_revokes did not return the failed resync revoke")
+    }
+    let _ = signal.ack_revoke(mut a, id, Applied(1), mut out)
+    if signal.pending_revokes(a) != 0 || count_fenced(signal.take_messages(mut out), 7) != 1 {
+        fail("Applied ack after resync retry did not release Fenced")
+    }
+    Ok(())
+}
+
+fn law_deadline_adapter(
+    take p: signal.RelayPlan,
+    deadline_unix_s: u64,
+) -> (signal.Adapter[signal.Signal], signal.Output[u32, signal.Signal]) {
+    let embed = signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
+            signal.PeerRights(publish: true, expires_unix_s: Some(deadline_unix_s))
+        },
+    )
+    let mut a = signal.adapter(RoomId(2), revoke_limits(), take embed)
+    signal.relay(
+        mut a,
+        signal.Relaying(master: master("mac"), plan: take p, random: provide.random(7464)),
+    )
+    let client = result
+        .unwrap(signal.client_reservation(
+        signal.DEFAULT_FUNDING,
+        (None : Option[u32]),
+        (None : Option[signal.Signal]),
+    ))
+    (take a, signal.output(client))
+}
+
+/// bug: admit_new mints a relative duration (e.g. +600 s at t+590 -> t+1190) that outlasts
+/// the caller's absolute grant deadline (t+600), admits an already-expired grant, or drops
+/// acknowledged revocation when tightening a live peer's deadline.
+/// oracle: admit_new at t+590 with deadline t+600 mints a TURN credential expiring at t+600,
+/// Allocate at t+590 gets 10 s, Refresh at t+596 gets 4 s, Refresh/Allocate at t+600 returns
+/// 401 and sweeps to 0 allocations; admit_new at t+600 returns REFUSED_ADMISSION_EXPIRED;
+/// tighten_deadline immediately revokes a live peer through the acknowledged SFU+TURN barrier.
+@test
+fn admit_new_clamps_to_absolute_deadline_and_tightens_with_ack() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(7465)
+    let p600 = plan_with_lifetime(600, None)
+    let deadline = MINT_UNIX + 600u64
+    let (take a0, take out0) = law_deadline_adapter(clone(p600), deadline)
+    let mut a = take a0
+    let mut out = take out0
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x59
+    inc[15] = 0x60
+    // 1. admit_new at t+590 with absolute deadline t+600 (relative plan lifetime is 600 s).
+    signal.wall(mut a, MINT_UNIX + 590u64)
+    feed_room(mut a, Part(Incarnation(inc), 1, Complete(Some(1u32)), true), mut out)
+    feed_room(mut a, Joined(8, store.Caller(issuer: 2, subject: b"late8")), mut out)
+    feed_room(mut a, PartEnd, mut out)
+    let mut turn_user: Option[Bytes] = None
+    let mut turn_pass: Option[Bytes] = None
+    for take m in signal.take_messages(mut out) {
+        if let ToPeer(8, Servers(_, take u, take pw)) = take m {
+            turn_user = Some(take u)
+            turn_pass = Some(take pw)
+        }
+    }
+    let (Some(u8), Some(pw8)) = (turn_user, turn_pass) else {
+        fail("late peer at t+590 did not receive Servers credentials")
+    }
+    let parsed_user = option.unwrap(turn.username_of(u8, 0, list.len(u8)))
+    if parsed_user.expiry != deadline {
+        fail("admit_new at t+590 did not clamp TURN credential expiry to t+600")
+    }
+    let mut pool: List[Addr] = list.new()
+    list.push(mut pool, RELAY_POOL_1)
+    list.push(mut pool, RELAY_POOL_2)
+    let mut rl = turn.relay(
+        signal.relay_config(clone(p600))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take pool,
+    )?
+    let mut cc = turn.client_defaults()
+    cc.lifetime_s = 600
+    let mut cl = turn.client(
+        cc,
+        RELAY_LISTEN,
+        copy_of(u8),
+        result.unwrap(secret.seal(copy_of(pw8), "digest")),
+    )?
+    let mut leg = Leg(
+        cl: take cl,
+        o: turn.Origin(
+            ingress: Udp(RELAY_LISTEN),
+            client: Addr(ip: V4(198, 51, 100, 8), port: 50008),
+        ),
+        stream: false,
+        up: list.new(),
+        down: list.new(),
+        fu: turn.framer(),
+        fd: turn.framer(),
+    )
+    let t590 = turn.Now(mono_ns: 590u64 * 1000000000u64, unix_s: MINT_UNIX + 590u64)
+    pump(mut rl, mut leg, t590, rnd)
+    let Allocated(alloc590) = turn.client_state(leg.cl) else {
+        fail("late peer at t+590 did not allocate")
+    }
+    // Allocation granted at t+590 must expire at <= t+600 (10 s remaining, NOT 600 s).
+    if alloc590.expires_ns != 600u64 * 1000000000u64 {
+        fail("TURN Allocate at t+590 outlasted absolute deadline t+600")
+    }
+    // Refresh at t+596 (when client renewal fires at half of 10 s = 595 s, drive at 596 s):
+    // granted lifetime must shrink to 4 s so expiry stays <= t+600.
+    let t596 = turn.Now(mono_ns: 596u64 * 1000000000u64, unix_s: MINT_UNIX + 596u64)
+    pump(mut rl, mut leg, t596, rnd)
+    let Allocated(alloc596) = turn.client_state(leg.cl) else {
+        fail("late peer allocation disappeared before t+600")
+    }
+    if alloc596.expires_ns != 600u64 * 1000000000u64 {
+        fail("TURN Refresh at t+596 extended past absolute deadline t+600")
+    }
+    // At t+600: renewal is refused (401 -> Closed(Credentials)) and relay sweeps allocation.
+    let t600 = turn.Now(mono_ns: 600u64 * 1000000000u64, unix_s: deadline)
+    pump(mut rl, mut leg, t600, rnd)
+    let _ = turn.relay_poll(mut rl, t600)
+    if turn.relay_counts(rl).allocations != 0 {
+        fail("TURN allocation was still alive at absolute deadline t+600")
+    }
+    let mut stale = relay_leg(
+        mut rl,
+        t600,
+        false,
+        Addr(ip: V4(198, 51, 100, 18), port: 50018),
+        0,
+        signal.SessionCredentials(
+            ice_ufrag: b"ufrag888",
+            ice_pwd: b"passwordpasswordpassword",
+            turn_username: take u8,
+            turn_password: take pw8,
+            expiry_unix_s: deadline,
+        ),
+    )
+    pump(mut rl, mut stale, t600, rnd)
+    let Closed(Credentials) = turn.client_state(stale.cl) else {
+        fail("expired credential at t+600 was not refused")
+    }
+    // 2. admit_new at t+600 (now >= deadline) refuses with REFUSED_ADMISSION_EXPIRED and does not seat.
+    signal.wall(mut a, deadline)
+    feed_room(mut a, Joined(10, store.Caller(issuer: 2, subject: b"expired10")), mut out)
+    let mut saw_expired = false
+    for take m in signal.take_messages(mut out) {
+        match take m {
+            ToPeer(10, Refused(code, ForJoin)) if code == signal.REFUSED_ADMISSION_EXPIRED => {
+                saw_expired = true
+            },
+            ToPeer(
+                10,
+                Servers(..),
+            ) => fail("expired admission at t+600 still minted TURN credentials"),
+            _ => (),
+        }
+    }
+    if !saw_expired || signal.rights(a, 10) != None {
+        fail("admit_new did not refuse an already-expired grant at t+600")
+    }
+    // 3. Tightening a live peer's deadline triggers acknowledged revoke barrier.
+    let (take a1, take out1) = law_deadline_adapter(clone(p600), deadline)
+    let mut at = take a1
+    let mut out_t = take out1
+    signal.wall(mut at, MINT_UNIX + 100u64)
+    feed_room(mut at, Part(Incarnation(inc), 1, Complete(Some(1u32)), true), mut out_t)
+    feed_room(mut at, Joined(9, store.Caller(issuer: 2, subject: b"tighten9")), mut out_t)
+    feed_room(mut at, PartEnd, mut out_t)
+    let mut u9_opt: Option[Bytes] = None
+    let mut pw9_opt: Option[Bytes] = None
+    for take m in signal.take_messages(mut out_t) {
+        if let ToPeer(9, Servers(_, take u, take pw)) = take m {
+            u9_opt = Some(take u)
+            pw9_opt = Some(take pw)
+        }
+    }
+    let (Some(u9), Some(pw9)) = (u9_opt, pw9_opt) else {
+        fail("peer 9 did not receive credentials")
+    }
+    let t100 = turn.Now(mono_ns: 610u64 * 1000000000u64, unix_s: MINT_UNIX + 100u64)
+    let mut leg9 = relay_leg(
+        mut rl,
+        t100,
+        false,
+        Addr(ip: V4(198, 51, 100, 9), port: 50009),
+        0,
+        signal.SessionCredentials(
+            ice_ufrag: b"ufrag999",
+            ice_pwd: b"passwordpasswordpassword",
+            turn_username: copy_of(u9),
+            turn_password: copy_of(pw9),
+            expiry_unix_s: deadline,
+        ),
+    )
+    pump(mut rl, mut leg9, t100, rnd)
+    let Allocated(_) = turn.client_state(leg9.cl) else {
+        fail("peer 9 did not allocate before tightening")
+    }
+    if !signal.tighten_deadline(mut at, 9, MINT_UNIX + 100u64, mut out_t) {
+        fail("tighten_deadline did not find seated peer 9")
+    }
+    if count_fenced(signal.take_messages(mut out_t), 9) != 0 || signal.pending_revokes(at) != 1 {
+        fail("tighten_deadline emitted Fenced before relay acknowledged revoke")
+    }
+    let revs = signal.take_revokes(mut at)
+    if list.len(revs) != 1 || revs[0].revoke.until_unix_s != deadline {
+        fail("tighten_deadline did not emit exact deadline-bounded RelayRevoke")
+    }
+    let del9 = signal.apply_revoke(mut rl, clone(revs[0].revoke), t100)?
+    if del9 != 1 || turn.relay_counts(rl).allocations != 0 {
+        fail("apply_revoke at tightening did not delete peer 9's live allocation")
+    }
+    if let Some(_) = signal.ack_revoke(mut at, revs[0].id, Applied(del9), mut out_t) {
+        fail("ack_revoke(Applied) unexpectedly failed at tightening")
+    }
+    if signal.pending_revokes(at) != 0 || count_fenced(signal.take_messages(mut out_t), 9) != 1 {
+        fail("ack_revoke(Applied) at tightening did not release Fenced")
+    }
+    Ok(())
+}
+
+/// bug: signal_serve's revoke pump silently drops RelayRevoke on a full channel, loses
+/// cleanup when apply_revoke fails or the relay disconnects, or emits Fenced before the
+/// relay confirms revocation.
+/// oracle: driving signal.RevokePump + signal.Rooms + real turn.Relay with a pre-filled
+/// cap-1 channel drops zero revokes across two departures, surfaces Refused(Capacity) and
+/// Closed via PoolReport.RelayRevokeUnacknowledged while holding Fenced, and re-drives
+/// both revokes via replace_relay_pump to a restarted relay before releasing both Fenced.
+@test
+fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(7466)
+    let (test_clock, _hand) = provide.clock(0, MINT_UNIX * 1000)
+    let plane = units.Plane(inflight: 4, rooms: 4, media_take: 64)
+    let (
+        doors,
+        take control,
+        take media,
+    ) = result.unwrap(units.inboxes_with(SFU_MEDIA, 0, 1, plane, units.DEFAULT_MEDIA_QUEUES))
+    let mut all_doors: List[units.Doors] = list.new()
+    list.push(mut all_doors, take doors)
+    let mut u = result
+        .unwrap(units.unit_with(
+        rnd,
+        test_clock,
+        0,
+        all_doors,
+        take control,
+        take media,
+        units.DEFAULT_MEDIA_QUEUES,
+        plane,
+    ))
+    let session = peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 1048576,
+        pacer_packets: 64,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
+    let mut free: List[u64] = list.new()
+    list.push(mut free, 67108864u64)
+    let client = result
+        .unwrap(signal.client_reservation(
+        signal.DEFAULT_FUNDING,
+        (None : Option[u32]),
+        (None : Option[signal.Signal]),
+    ))
+    let mut rooms: signal.Rooms[
+        u32,
+        signal.Signal,
+    ] = signal.rooms(4, signal.ledger(take free, 16, session, client))
+    let p600 = plan_with_lifetime(600, None)
+    signal.relay_rooms(
+        mut rooms,
+        signal.Relaying(master: master("mac"), plan: clone(p600), random: rnd),
+    )
+    signal.wall_rooms(mut rooms, MINT_UNIX)
+    let embed = signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
+            signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+    )
+    let room = option
+        .unwrap(signal.open_room(
+        mut rooms,
+        mut u,
+        signal.room_name(b"barrier"),
+        revoke_limits(),
+        take embed,
+    ))
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x77
+    let p_part: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(2u32)), true)
+    let p_j1: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(11, store.Caller(issuer: 2, subject: b"p11"))
+    let p_j2: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(12, store.Caller(issuer: 2, subject: b"p12"))
+    let p_end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room, take p_part)
+    signal.enter(mut rooms, room, take p_j1)
+    signal.enter(mut rooms, room, take p_j2)
+    signal.enter(mut rooms, room, take p_end)
+    signal.step_rooms(mut rooms, mut u, 0)
+    // Extract both minted TURN credentials and allocate both peers on a live turn.Relay.
+    let mut c1: Option[(Bytes, Bytes)] = None
+    let mut c2: Option[(Bytes, Bytes)] = None
+    for take m in signal.take_out(mut rooms, room) {
+        match take m {
+            ToPeer(11, Servers(_, take u1, take pw1)) => {
+                c1 = Some((take u1, take pw1))
+            },
+            ToPeer(12, Servers(_, take u2, take pw2)) => {
+                c2 = Some((take u2, take pw2))
+            },
+            _ => (),
+        }
+    }
+    let (Some((u1, pw1)), Some((u2, pw2))) = (c1, c2) else {
+        fail("peers 11 and 12 did not receive Servers credentials")
+    }
+    let mut pool_addrs: List[Addr] = list.new()
+    list.push(mut pool_addrs, RELAY_POOL_1)
+    list.push(mut pool_addrs, RELAY_POOL_2)
+    let mut rl = turn.relay(
+        signal.relay_config(clone(p600))?,
+        rnd,
+        master("kdf"),
+        master("mac"),
+        take pool_addrs,
+    )?
+    let t0 = turn.Now(mono_ns: 1000 * MS, unix_s: MINT_UNIX)
+    let mut leg1 = relay_leg(
+        mut rl,
+        t0,
+        false,
+        Addr(ip: V4(198, 51, 100, 11), port: 50011),
+        0,
+        signal.SessionCredentials(
+            ice_ufrag: b"ufrag011",
+            ice_pwd: b"passwordpasswordpassword",
+            turn_username: copy_of(u1),
+            turn_password: copy_of(pw1),
+            expiry_unix_s: MINT_UNIX + 600,
+        ),
+    )
+    let mut leg2 = relay_leg(
+        mut rl,
+        t0,
+        false,
+        Addr(ip: V4(198, 51, 100, 12), port: 50012),
+        0,
+        signal.SessionCredentials(
+            ice_ufrag: b"ufrag012",
+            ice_pwd: b"passwordpasswordpassword",
+            turn_username: copy_of(u2),
+            turn_password: copy_of(pw2),
+            expiry_unix_s: MINT_UNIX + 600,
+        ),
+    )
+    pump(mut rl, mut leg1, t0, rnd)
+    pump(mut rl, mut leg2, t0, rnd)
+    if turn.relay_counts(rl).allocations != 2 {
+        fail("expected 2 live TURN allocations before departures")
+    }
+    // Capacity-1 revoke channel pre-filled with a sentinel item (100% FULL backpressure).
+    let (
+        rev1_to,
+        rev1_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(1u64)
+    let (
+        sent_ack,
+        _sent_rx,
+    ): (Sender[signal.RelayRevokeOutcome], Receiver[signal.RelayRevokeOutcome]) = channel.new(1u64)
+    let _ = channel.try_send(
+        rev1_to,
+        signal.RelayRevokeRequest(
+            revoke: signal.RelayRevoke(subject: b"sentinel", until_unix_s: MINT_UNIX),
+            ack: take sent_ack,
+        ),
+    )
+    let mut rp = signal.revoke_pump(Some(take rev1_to))
+    // Both peers depart while channel is full.
+    let l1: runner.room_client.RoomIn[u32, signal.Signal] = Left(11)
+    let l2: runner.room_client.RoomIn[u32, signal.Signal] = Left(12)
+    signal.enter(mut rooms, room, take l1)
+    signal.enter(mut rooms, room, take l2)
+    signal.step_rooms(mut rooms, mut u, 1000)
+    // Pump 3 times under full-queue backpressure: zero revokes dropped, zero Fenced emitted.
+    for _ in 0u64 .. 3u64 {
+        signal.pump_revokes(mut rp, mut rooms)
+    }
+    if signal.revoke_pump_queued(rp) != 2
+        || signal.revoke_pump_inflight(rp) != 0
+        || signal.pool_pending_revokes(rooms) != 2
+        || list.len(signal.take_out(mut rooms, room)) != 0 {
+        fail("full-queue backpressure dropped a revoke or prematurely emitted Fenced")
+    }
+    // Pop sentinel -> pump delivers revoke #1; revoke #2 stays queued behind cap=1.
+    let Ok(_) = channel.try_receive(rev1_from) else {
+        fail("missing sentinel item")
+    }
+    signal.pump_revokes(mut rp, mut rooms)
+    if signal.revoke_pump_queued(rp) != 1 || signal.revoke_pump_inflight(rp) != 1 {
+        fail("pump did not send revoke #1 and retain revoke #2 on cap-1 channel")
+    }
+    // Relay 1 returns Refused(Capacity) on revoke #1, then disconnects (drops rev1_from).
+    let Ok(take req1) = channel.try_receive(rev1_from) else {
+        fail("revoke #1 did not arrive on rev1_from")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack1) = take req1
+    let _ = channel.try_send(ack1, Refused(Capacity))
+    drop(take rev1_from)
+    signal.pump_revokes(mut rp, mut rooms)
+    let mut saw_cap = false
+    let mut saw_closed = false
+    for take rep in signal.take_reports(mut rooms) {
+        if let RelayRevokeUnacknowledged(error: err, ..) = take rep {
+            if err == Capacity {
+                saw_cap = true
+            } else if err == Closed {
+                saw_closed = true
+            }
+        }
+    }
+    if !saw_cap
+        || !saw_closed
+        || signal.pool_pending_revokes(rooms) != 2
+        || list.len(signal.take_out(mut rooms, room)) != 0 {
+        fail("Capacity/Closed failures were not surfaced as unacknowledged while holding Fenced")
+    }
+    // Relay 2 starts and replaces dead Relay 1: both revokes are re-driven and applied.
+    let (
+        rev2_to,
+        rev2_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
+    signal.pump_revokes(mut rp, mut rooms)
+    if signal.revoke_pump_queued(rp) != 0 || signal.revoke_pump_inflight(rp) != 2 {
+        fail("replace_relay_pump did not re-drive both unacknowledged revokes")
+    }
+    let t1 = turn.Now(mono_ns: 2000 * MS, unix_s: MINT_UNIX + 1)
+    for _ in 0u64 .. 2u64 {
+        let Ok(take req) = channel.try_receive(rev2_from) else {
+            fail("re-driven revoke did not arrive on restarted relay")
+        }
+        let signal.RelayRevokeRequest(revoke: take rv, ack: take ack) = take req
+        let del = signal.apply_revoke(mut rl, take rv, t1)?
+        if del != 1 {
+            fail("restarted relay did not delete the live allocation")
+        }
+        let _ = channel.try_send(ack, Applied(del))
+    }
+    if turn.relay_counts(rl).allocations != 0 {
+        fail("live allocations survived restarted relay revoke")
+    }
+    signal.pump_revokes(mut rp, mut rooms)
+    if signal.pool_pending_revokes(rooms) != 0
+        || signal.revoke_pump_queued(rp) != 0
+        || signal.revoke_pump_inflight(rp) != 0 {
+        fail("confirmed revokes did not clear pending state")
+    }
+    let final_msgs = signal.take_out(mut rooms, room)
+    if count_fenced(final_msgs, 11) != 1 || count_fenced(final_msgs, 12) != 1 {
+        fail("confirmed revokes did not release Fenced for both peers")
+    }
+    // Stale reconnect on restarted relay is rejected with 401.
+    let mut stale = relay_leg(
+        mut rl,
+        t1,
+        false,
+        Addr(ip: V4(198, 51, 100, 21), port: 50021),
+        0,
+        signal.SessionCredentials(
+            ice_ufrag: b"ufrag011",
+            ice_pwd: b"passwordpasswordpassword",
+            turn_username: take u1,
+            turn_password: take pw1,
+            expiry_unix_s: MINT_UNIX + 600,
+        ),
+    )
+    pump(mut rl, mut stale, t1, rnd)
+    let Closed(Credentials) = turn.client_state(stale.cl) else {
+        fail("stale credential re-allocated on restarted relay")
+    }
+    let _ = (take u2, take pw2)
     Ok(())
 }

@@ -50,12 +50,118 @@ pub type Pool[S, M] {
 }
 
 /// What signaling shares with the relay place (TURN-11): the master it mints with (it
-/// needs `mac`), the plan both places were configured from, and where revokes go.
+/// needs `mac`), the plan both places were configured from, and where acknowledged revokes go.
 pub type RelayLink {
     allocations: Option[Shared[units.AllocationRoute]],
     master: Secret,
     plan: RelayPlan,
-    revokes: Sender[RelayRevoke]
+    revokes: Sender[RelayRevokeRequest]
+}
+
+type InflightRevoke {
+    item: RoomRevoke,
+    ack: Receiver[RelayRevokeOutcome]
+}
+
+/// Reliable acknowledged revoke pump shared by `serve_pool`: retains revokes on a full
+/// channel, polls relay acknowledgements without blocking media, and re-drives pending
+/// or unacknowledged revokes when the relay channel is replaced.
+pub opaque type RevokePump {
+    to: Option[Sender[RelayRevokeRequest]],
+    unsent: List[RoomRevoke],
+    inflight: List[InflightRevoke]
+}
+
+pub fn revoke_pump(take to: Option[Sender[RelayRevokeRequest]]) -> RevokePump {
+    RevokePump(to: take to, unsent: list.new(), inflight: list.new())
+}
+
+pub fn replace_relay_pump[S, M](
+    mut pump: RevokePump,
+    mut pool: Rooms[S, M],
+    take to: Sender[RelayRevokeRequest],
+) {
+    pump.to = Some(take to)
+    for take stale in replace(mut pump.inflight, list.new()) {
+        let InflightRevoke(item: take item, ..) = take stale
+        list.push(mut pump.unsent, take item)
+    }
+    for take r in retry_room_revokes(mut pool) {
+        list.push(mut pump.unsent, take r)
+    }
+}
+
+pub fn pump_revokes[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
+    for take r in take_room_revokes(mut pool) {
+        list.push(mut pump.unsent, take r)
+    }
+    while list.len(pump.unsent) != 0 {
+        let head = list.remove(mut pump.unsent, 0)
+        let RoomRevoke(name: name, room: room, id: id, revoke: take revoke) = take head
+        if let Some(to) = pump.to {
+            let (
+                ack_to,
+                ack_from,
+            ): (Sender[RelayRevokeOutcome], Receiver[RelayRevokeOutcome]) = channel.new(1u64)
+            match channel.try_send(
+                to,
+                RelayRevokeRequest(revoke: clone(revoke), ack: take ack_to),
+            ) {
+                Ok(
+                    (),
+                ) => list.push(
+                    mut pump.inflight,
+                    InflightRevoke(
+                        item: RoomRevoke(name: name, room: room, id: id, revoke: take revoke),
+                        ack: take ack_from,
+                    ),
+                ),
+                Error(Full(_)) => {
+                    list.insert(
+                        mut pump.unsent,
+                        0,
+                        RoomRevoke(name: name, room: room, id: id, revoke: take revoke),
+                    )
+                    break
+                },
+                Error(Closed(_)) => ack_room_revoke(mut pool, room, name, id, Refused(Closed)),
+            }
+        } else {
+            ack_room_revoke(mut pool, room, name, id, Refused(Closed))
+        }
+    }
+    let mut r_idx = 0u64
+    while r_idx < list.len(pump.inflight) {
+        match channel.try_receive(pump.inflight[r_idx].ack) {
+            Ok(outcome) => {
+                let done = list.remove(mut pump.inflight, r_idx)
+                let InflightRevoke(
+                    item: RoomRevoke(name: name, room: room, id: id, ..),
+                    ..,
+                ) = take done
+                ack_room_revoke(mut pool, room, name, id, outcome)
+            },
+            Error(Closed) => {
+                let done = list.remove(mut pump.inflight, r_idx)
+                let InflightRevoke(
+                    item: RoomRevoke(name: name, room: room, id: id, ..),
+                    ..,
+                ) = take done
+                ack_room_revoke(mut pool, room, name, id, Refused(Closed))
+            },
+            Error(Empty) => {
+                r_idx += 1
+            },
+        }
+    }
+}
+
+pub fn revoke_pump_queued(pump: RevokePump) -> u64 {
+    list.len(pump.unsent)
+}
+
+pub fn revoke_pump_inflight(pump: RevokePump) -> u64 {
+    list.len(pump.inflight)
 }
 
 fn share_allocations(
@@ -78,6 +184,7 @@ pub type ServeError: cross + send =
     | Queues
     | Bridge(bridge.StartError)
     | AdvertisedAddress
+    | RelayPlan
 
 // What the entry moves into unit `index`'s task.
 type Start: cross {
@@ -553,6 +660,9 @@ pub fn serve_pool[S: codec + send, M: codec + send](
         relay: take linked,
         bridge: take bridge_link,
     ) = take p
+    if let Some(link) = linked {
+        let _ = relay_config(link.plan) ?=> |_| RelayPlan
+    }
     let state: Option[S] = None
     let message: Option[M] = None
     let client = client_reservation(limits.funding, state, message)?
@@ -774,7 +884,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
     }
     let mut pool: Rooms[S, M] = rooms(limits.rooms, take room_ledger)
     empty_idle(mut pool, timing.empty_idle_ns)
-    let mut revokes_to: Option[Sender[RelayRevoke]] = None
+    let mut revokes_to: Option[Sender[RelayRevokeRequest]] = None
     if let Some(take link) = take linked {
         let RelayLink(
             allocations: _,
@@ -785,6 +895,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
         relay_rooms(mut pool, Relaying(master: take master, plan: take plan, random: random))
         revokes_to = Some(take to)
     }
+    let mut revokes = revoke_pump(take revokes_to)
     let ready_slots: u64 = int.widen(limits.rooms)
     let (
         ready_to,
@@ -859,6 +970,12 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                     max_frame_bytes: cap,
                 ) => attach_bridge(mut pool, name, bridge_window, cap),
                 DetachBridge(name: name) => detach_bridge(mut pool, name),
+                ReplaceRelay(
+                    revokes: take to,
+                ) => replace_relay_pump(mut revokes, mut pool, take to),
+                TightenDeadline(name: name, peer: peer, deadline_unix_s: deadline_unix_s) => {
+                    let _ = tighten_room_deadline(mut pool, name, peer, deadline_unix_s)
+                },
             }
         }
         // The rooms marked ready, and only those.
@@ -902,13 +1019,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
             }
         }
         units.send(mut u, clock, mut sock)
-        // A revoke reaches the relay outside RTC-7's acknowledgement (TURN-9): the fence
-        // already drops the epoch's packets, so a full queue only delays reclaiming.
-        for take r in take_room_revokes(mut pool) {
-            if let Some(to) = revokes_to {
-                let _ = channel.try_send(to, take r)
-            }
-        }
+        pump_revokes(mut revokes, mut pool)
         // Each room client's messages, without waiting: a client that cannot take them
         // loses them, counted against its room.
         for i in 0u64 .. list.len(clients) {

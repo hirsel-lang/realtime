@@ -86,6 +86,8 @@ pub type PoolOrder[
     | Close(name: RoomName, returned: Sender[Option[runner.RoomHandle]])
     | AttachBridge(name: RoomName, max_frame_bytes: u64)
     | DetachBridge(name: RoomName)
+    | ReplaceRelay(revokes: Sender[RelayRevokeRequest])
+    | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
 
 pub type PoolReport: send =
     Opened(name: RoomName, room: peer.RoomId)
@@ -96,6 +98,26 @@ pub type PoolReport: send =
     | BridgeAttached(name: RoomName, room: peer.RoomId)
     | BridgeDetached(name: RoomName, room: peer.RoomId)
     | BridgeRefused(name: RoomName, why: PoolRefusal)
+    | RelayRevokeUnacknowledged(
+        name: RoomName,
+        room: peer.RoomId,
+        id: u64,
+        revoke: RelayRevoke,
+        error: RelayRevokeError,
+    )
+
+/// A room-scoped relay revoke emitted by `Rooms` awaiting acknowledgement under `id`.
+pub type RoomRevoke: send {
+    name: RoomName,
+    room: peer.RoomId,
+    id: u64,
+    revoke: RelayRevoke
+}
+
+type ClosedRelayWait {
+    item: RoomRevoke,
+    relay: RelayAckState
+}
 
 pub type PoolRefusal: send =
     Rooms
@@ -152,6 +174,8 @@ pub opaque type Rooms[S, M] {
     served: List[Served[S, M]],
     reports: List[PoolReport],
     ended: List[peer.RoomId],
+    revokes: List[RoomRevoke],
+    closed_relays: List[ClosedRelayWait],
     relaying: Option[Relaying],
     unix_s: u64,
     empty_idle_ns: u64
@@ -164,6 +188,8 @@ pub fn rooms[S, M](most: u32, take l: Ledger[S, M]) -> Rooms[S, M] {
         served: list.new(),
         reports: list.new(),
         ended: list.new(),
+        revokes: list.new(),
+        closed_relays: list.new(),
         relaying: None,
         unix_s: 0,
         empty_idle_ns: DEFAULT_TIMING.empty_idle_ns,
@@ -235,6 +261,7 @@ pub fn open_room[S, M: codec](
     let _ = reserve_room(mut p.l, room, limits)
     let mut a = adapter(room, limits, take embed)
     offer_limit(mut a, p.l.session.session_profile.sdp_limit)
+    wall(mut a, p.unix_s)
     if let Some(r) = p.relaying {
         relay(
             mut a,
@@ -255,6 +282,22 @@ pub fn close_room[S, M](mut p: Rooms[S, M], name: RoomName) -> Option[peer.RoomI
     Some(room_of(p.served[i].a))
 }
 
+/// Tighten `peer`'s absolute grant deadline in the room named `name`.
+pub fn tighten_room_deadline[S, M](
+    mut p: Rooms[S, M],
+    name: RoomName,
+    peer: u32,
+    deadline_unix_s: u64,
+) -> bool {
+    let Some(i) = named_at(p, name) else {
+        return false
+    }
+    let mut out = replace(mut p.served[i].out, output(p.l.client))
+    let hit = tighten_deadline(mut p.served[i].a, peer, deadline_unix_s, mut out)
+    p.served[i].out = take out
+    hit
+}
+
 /// The service's own peer number in `room`, as its room client knows it.
 pub fn you_in[S, M](mut p: Rooms[S, M], room: peer.RoomId, you_are: Option[u32]) {
     if let Some(i) = served_at(p, room) {
@@ -271,6 +314,7 @@ pub fn enter[S, M: codec](
     let Some(i) = served_at(p, room) else {
         return
     }
+    wall(mut p.served[i].a, p.unix_s)
     let mut out = replace(mut p.served[i].out, output(p.l.client))
     room_in(mut p.served[i].a, take e, mut out)
     p.served[i].out = take out
@@ -381,8 +425,27 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
             continue
         }
         let s = list.remove(mut p.served, i)
-        let Served(name: name, a: take a, out: _, why: why, occupancy: _) = take s
+        let Served(name: name, a: take owned_a, out: _, why: why, occupancy: _) = take s
+        let mut a = take owned_a
         let room = room_of(a)
+        for take pr in take_revokes(mut a) {
+            let PendingRevoke(id: id, revoke: take revoke) = take pr
+            list.push(
+                mut p.revokes,
+                RoomRevoke(name: name, room: room, id: id, revoke: take revoke),
+            )
+        }
+        for w in a.pending_relays {
+            if w.relay != Confirmed {
+                list.push(
+                    mut p.closed_relays,
+                    ClosedRelayWait(
+                        item: RoomRevoke(name: name, room: room, id: w.id, revoke: clone(w.revoke)),
+                        relay: w.relay,
+                    ),
+                )
+            }
+        }
         release_room(mut p.l, room)
         list.push(mut p.ended, room)
         if !was_refused(a) {
@@ -435,14 +498,103 @@ pub fn room_dropped[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[u64] {
 }
 
 /// Every room's relay revokes since the last call.
-pub fn take_room_revokes[S, M](mut p: Rooms[S, M]) -> List[RelayRevoke] {
-    let mut all: List[RelayRevoke] = list.new()
+pub fn take_room_revokes[S, M](mut p: Rooms[S, M]) -> List[RoomRevoke] {
+    let mut all = replace(mut p.revokes, list.new())
     for i in 0u64 .. list.len(p.served) {
-        for take r in take_revokes(mut p.served[i].a) {
-            list.push(mut all, take r)
+        let name = p.served[i].name
+        let room = room_of(p.served[i].a)
+        for take pr in take_revokes(mut p.served[i].a) {
+            let PendingRevoke(id: id, revoke: take revoke) = take pr
+            list.push(mut all, RoomRevoke(name: name, room: room, id: id, revoke: take revoke))
         }
     }
     all
+}
+
+/// Record a relay acknowledgement for revoke `(room, id)`.
+pub fn ack_room_revoke[S, M](
+    mut p: Rooms[S, M],
+    room: peer.RoomId,
+    name: RoomName,
+    id: u64,
+    outcome: RelayRevokeOutcome,
+) {
+    if let Some(i) = served_at(p, room) {
+        let mut out = replace(mut p.served[i].out, output(p.l.client))
+        let refused = ack_revoke(mut p.served[i].a, id, outcome, mut out)
+        p.served[i].out = take out
+        if let Some((take rv, err)) = take refused {
+            list.push(
+                mut p.reports,
+                RelayRevokeUnacknowledged(
+                    name: name,
+                    room: room,
+                    id: id,
+                    revoke: take rv,
+                    error: err,
+                ),
+            )
+        }
+        return
+    }
+    for i in 0u64 .. list.len(p.closed_relays) {
+        if p.closed_relays[i].item.room == room && p.closed_relays[i].item.id == id {
+            match outcome {
+                Applied(_) => {
+                    let _ = list.remove(mut p.closed_relays, i)
+                },
+                Refused(err) => {
+                    p.closed_relays[i].relay = Unacknowledged(err)
+                    list.push(
+                        mut p.reports,
+                        RelayRevokeUnacknowledged(
+                            name: name,
+                            room: room,
+                            id: id,
+                            revoke: clone(p.closed_relays[i].item.revoke),
+                            error: err,
+                        ),
+                    )
+                },
+            }
+            return
+        }
+    }
+}
+
+/// Re-arm all unacknowledged relay revokes across open and closed rooms for retry.
+pub fn retry_room_revokes[S, M](mut p: Rooms[S, M]) -> List[RoomRevoke] {
+    let mut all: List[RoomRevoke] = list.new()
+    for i in 0u64 .. list.len(p.served) {
+        let name = p.served[i].name
+        let room = room_of(p.served[i].a)
+        for take pr in retry_revokes(mut p.served[i].a) {
+            let PendingRevoke(id: id, revoke: take revoke) = take pr
+            list.push(mut all, RoomRevoke(name: name, room: room, id: id, revoke: take revoke))
+        }
+    }
+    for i in 0u64 .. list.len(p.closed_relays) {
+        if let Unacknowledged(_) = p.closed_relays[i].relay {
+            p.closed_relays[i].relay = Pending
+            list.push(mut all, clone(p.closed_relays[i].item))
+        }
+    }
+    all
+}
+
+/// Number of unconfirmed relay revokes for `room`.
+pub fn room_pending_revokes[S, M](p: Rooms[S, M], room: peer.RoomId) -> Option[u64] {
+    let i = served_at(p, room)?
+    Some(pending_revokes(p.served[i].a))
+}
+
+/// Total unconfirmed relay revokes across all open and closed rooms in the pool.
+pub fn pool_pending_revokes[S, M](p: Rooms[S, M]) -> u64 {
+    let mut total = list.len(p.closed_relays)
+    for s in p.served {
+        total += pending_revokes(s.a)
+    }
+    total
 }
 
 /// The reports for the application since the last call.

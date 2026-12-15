@@ -33,7 +33,7 @@ pub type Start: send {
     nonce: Secret,
     config: turn.RelayConfig,
     sockets: signal.RelaySocketPlan,
-    revokes: Receiver[signal.RelayRevoke],
+    revokes: Receiver[signal.RelayRevokeRequest],
     // Signals that the UDP and TCP listeners, allocation pool and relay are ready.
     ready: Sender[Option[Shared[units.AllocationRoute]]],
     until: u64
@@ -501,10 +501,29 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
 }
 
 // N1 (n1.mjs relay_only_*) reads this line as the relay's TURN-9 revocation.
-fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
+fn on_revoke(
+    mut s: Runtime,
+    take req: signal.RelayRevokeRequest,
+) -> Result[(), turn.TurnError] waits {
+    let signal.RelayRevokeRequest(revoke: take revoke, ack: take ack) = take req
     match signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
-        Ok(deleted) => say_number(s.out, "revoked", deleted),
-        Error(e) => report_error(s.out, e),
+        Ok(deleted) => match sync_allocations(mut s) {
+            Ok(()) => {
+                say_number(s.out, "revoked", deleted)
+                let _ = channel.try_send(ack, Applied(deleted))
+                Ok(())
+            },
+            Error(e) => {
+                report_error(s.out, e)
+                let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
+                Error(e)
+            },
+        },
+        Error(e) => {
+            report_error(s.out, e)
+            let _ = channel.try_send(ack, Refused(signal.revoke_error(e)))
+            Ok(())
+        },
     }
 }
 
@@ -678,7 +697,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
             StreamDropped => {
                 state.stream_drops += 1
             },
-            Revoked(take revoke) => on_revoke(mut state, revoke),
+            Revoked(take req) => on_revoke(mut state, take req)?,
         }
     }
     if state.stream_drops != 0 {

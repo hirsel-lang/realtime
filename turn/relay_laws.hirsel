@@ -1190,3 +1190,190 @@ fn quarantined_channels_count_against_cap() -> Result[(), turn.TurnError] {
     }
     Ok(())
 }
+
+/// bug: TURN Allocate or Refresh grants a lifetime that outlasts the authenticated
+/// credential's expiry, or accepts a config where lifetime_max_s exceeds credential_max_s,
+/// or allows Refresh/Allocate after grant expiry or revocation.
+/// oracle: caller-configured credential_max_s bounds relay_config defaults and rejects
+/// lifetime_max_s > credential_max_s; Allocate and Refresh cap LIFETIME to
+/// min(granted, expiry - now.unix_s); at expiry or after revoke, Refresh and Allocate
+/// return 401 until reauthorized with a fresh credential.
+@test
+fn allocation_and_refresh_bounded_by_credential_expiry() -> Result[(), turn.TurnError] {
+    let limits = std.data.Limits(
+        input_bytes: 1024,
+        depth: 16,
+        nodes: 128,
+        collection: 16,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let short_settings = result
+        .unwrap(turn.read_relay_settings(
+        b"turn.RelaySettings(credential_max_s: Some(300))",
+        limits,
+    ))
+    let short_cfg = turn.relay_config(b"example.org", short_settings)
+    if short_cfg.credential_max_s != 300
+        || short_cfg.lifetime_max_s != 300
+        || short_cfg.lifetime_s != 300 {
+        fail("relay_config did not cap omitted lifetime_s/lifetime_max_s to credential_max_s")
+    }
+    let mut bad = clone(short_cfg)
+    bad.lifetime_max_s = 301
+    require_relay_refusal(bad, LifetimeMax)
+
+    let rnd = provide.random(7461)
+    let mut cfg = relay_config()
+    cfg.credential_max_s = 600
+    cfg.lifetime_max_s = 600
+    cfg.lifetime_s = 600
+    let mut rl = new_relay(take cfg, list_of2(POOL_1, POOL_2), 7461)
+    let o = udp(HOST_A)
+    let base_unix = UNIX
+    let grant_expiry = base_unix + 600u64
+    let mut name: Bytes = list.new()
+    let mut password: Bytes = list.new()
+    turn.mint(sealed(20, 0x0b, "mac"), grant_expiry, b"alice", mut name, mut password)?
+    let key = turn.client_key(
+        result.unwrap(secret.seal(take password, "digest")),
+        name,
+        b"example.org",
+        Sha256,
+    )?
+    let t0 = turn.Now(mono_ns: 1000 * MS, unix_s: base_unix)
+    let n0 = nonce_for(mut rl, t0, rnd, o)
+    let alloc = signed_by(
+        name,
+        secret.share(key),
+        stun_ice.ALLOCATE,
+        1,
+        n0,
+        list_of2(udp_transport(), lifetime_attr(14400)),
+    )
+    let r0 = exchange(mut rl, t0, rnd, o, alloc)
+    if code_of(r0) != 0 || lifetime_in(r0) != 600 {
+        fail("Allocate did not cap requested 14400 s lifetime to the 600 s grant")
+    }
+    // At +540 s only 60 s remain in the grant: Refresh asking for 14400 s gets 60 s.
+    let t1 = turn.Now(mono_ns: 541 * S, unix_s: base_unix + 540)
+    let r1 = exchange(
+        mut rl,
+        t1,
+        rnd,
+        o,
+        signed_by(name, secret.share(key), stun_ice.REFRESH, 2, n0, list_of1(lifetime_attr(14400))),
+    )
+    if code_of(r1) != 0 || lifetime_in(r1) != 60 {
+        fail("Refresh did not cap renewal to the remaining 60 s of the grant")
+    }
+    // At +595 s only 5 s remain: Refresh asking for 600 s gets 5 s.
+    let t2 = turn.Now(mono_ns: 596 * S, unix_s: base_unix + 595)
+    let r2 = exchange(
+        mut rl,
+        t2,
+        rnd,
+        o,
+        signed_by(name, secret.share(key), stun_ice.REFRESH, 3, n0, list_of1(lifetime_attr(600))),
+    )
+    if code_of(r2) != 0 || lifetime_in(r2) != 5 {
+        fail("Refresh did not shrink to 5 s near grant expiry")
+    }
+    // At +600 s the grant has expired: Refresh is rejected 401 and the allocation expires.
+    let t3 = turn.Now(mono_ns: 601 * S, unix_s: grant_expiry)
+    let r3 = exchange(
+        mut rl,
+        t3,
+        rnd,
+        o,
+        signed_by(name, secret.share(key), stun_ice.REFRESH, 4, n0, list_of1(lifetime_attr(600))),
+    )
+    if code_of(r3) != 401 {
+        fail("Refresh at grant expiry was not rejected with 401")
+    }
+    let _ = turn.relay_poll(mut rl, t3)
+    if turn.relay_counts(rl).allocations != 0 {
+        fail("expired allocation was not swept at grant expiry")
+    }
+    // Stale Allocate with the expired credential is rejected 401.
+    let r4 = exchange(
+        mut rl,
+        t3,
+        rnd,
+        o,
+        signed_by(
+            name,
+            secret.share(key),
+            stun_ice.ALLOCATE,
+            5,
+            n0,
+            list_of2(udp_transport(), lifetime_attr(600)),
+        ),
+    )
+    if code_of(r4) != 401 {
+        fail("stale Allocate with expired credential was not rejected with 401")
+    }
+    // Reauthorization with a freshly minted credential succeeds, then revoke stops renewal.
+    let fresh_expiry = grant_expiry + 300u64
+    let mut name2: Bytes = list.new()
+    let mut pass2: Bytes = list.new()
+    turn.mint(sealed(20, 0x0b, "mac"), fresh_expiry, b"alice", mut name2, mut pass2)?
+    let key2 = turn.client_key(
+        result.unwrap(secret.seal(take pass2, "digest")),
+        name2,
+        b"example.org",
+        Sha256,
+    )?
+    let t4 = turn.Now(mono_ns: 602 * S, unix_s: grant_expiry + 1)
+    let r5 = exchange(
+        mut rl,
+        t4,
+        rnd,
+        o,
+        signed_by(
+            name2,
+            secret.share(key2),
+            stun_ice.ALLOCATE,
+            6,
+            n0,
+            list_of2(udp_transport(), lifetime_attr(600)),
+        ),
+    )
+    if code_of(r5) != 0 || lifetime_in(r5) != 299 {
+        fail("reauthorized Allocate did not cap to fresh grant remaining lifetime")
+    }
+    let t5 = turn.Now(mono_ns: 605 * S, unix_s: grant_expiry + 4)
+    if turn.revoke(mut rl, b"alice", fresh_expiry, t5)? != 1 {
+        fail("revoke did not delete alice's reauthorized allocation")
+    }
+    // Both Refresh and Allocate on the revoked credential return 401.
+    let r6 = exchange(
+        mut rl,
+        t5,
+        rnd,
+        o,
+        signed_by(name2, secret.share(key2), stun_ice.REFRESH, 7, n0, list_of1(lifetime_attr(300))),
+    )
+    let nb = nonce_for(mut rl, t5, rnd, udp(HOST_B))
+    let r7 = exchange(
+        mut rl,
+        t5,
+        rnd,
+        udp(HOST_B),
+        signed_by(
+            name2,
+            take key2,
+            stun_ice.ALLOCATE,
+            8,
+            nb,
+            list_of2(udp_transport(), lifetime_attr(300)),
+        ),
+    )
+    if code_of(r6) != 401 || code_of(r7) != 401 {
+        fail("revoked credential was allowed to refresh or re-allocate")
+    }
+    Ok(())
+}

@@ -132,5 +132,21 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
         Error(text) => return Error(text),
         Ok(_) => return Error("the SFU accepted an invalid Listen rule"),
     }
+    // Verify configurable TURN lifetime default and override.
+    let mut lt = defaults()
+    lt.rooms = 1
+    lt.participants = 2
+    lt.unit_bytes = 268435456
+    lt.down_tracks = 4
+    lt.relay_allocations = 2
+    let def_cfg = plan(lt, std.http_origin.native_origin()) ?=> |e| message(e)
+    if def_cfg.turn_lifetime_s != 600u32 {
+        return Error("default service turn_lifetime_s was not 600")
+    }
+    lt.turn_lifetime_s = 300u32
+    let short_cfg = plan(lt, std.http_origin.native_origin()) ?=> |e| message(e)
+    if short_cfg.turn_lifetime_s != 300u32 {
+        return Error("configured service turn_lifetime_s was not preserved")
+    }
     Ok(())
 }

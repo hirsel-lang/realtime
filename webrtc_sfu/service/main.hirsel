@@ -13,9 +13,6 @@
 // Stdout reports service startup, bound endpoints, allocations, revocations and refusals.
 const SECOND: u64 = 1000000000
 
-// Each credential's lifetime, from its mint (turn.md U8: the relay's credential_max_s).
-const LIFETIME_S: u32 = 3600
-
 // The service and the clients are told apart by Caller (RTC-8). The service holds the
 // Place's own room handles, whose Caller the Place config names; it has no session and no
 // credential. Every session is a client, with a fresh subject of its own.
@@ -233,7 +230,13 @@ fn place_config(
 }
 
 // The relay-only plan (TURN-7): relay only to the media units' ports, from the TURN host.
-fn plan_of(media_ip: Ip, lo: u16, hi: u16, turn_at: Addr) -> webrtc_sfu.signal.RelayPlan {
+fn plan_of(
+    media_ip: Ip,
+    lo: u16,
+    hi: u16,
+    turn_at: Addr,
+    lifetime_s: u32,
+) -> webrtc_sfu.signal.RelayPlan {
     let mut media: List[turn.Allow] = list.new()
     list.push(
         mut media,
@@ -244,7 +247,7 @@ fn plan_of(media_ip: Ip, lo: u16, hi: u16, turn_at: Addr) -> webrtc_sfu.signal.R
     webrtc_sfu.signal.RelayPlan(
         server: turn_at,
         realm: b"hirsel-sfu",
-        lifetime_s: LIFETIME_S,
+        lifetime_s: lifetime_s,
         media: take media,
         host: take host_ips,
         settings: None,
@@ -360,7 +363,7 @@ fn run(
         .unwrap(webrtc_sfu.signal.advertised(endpoints.media, endpoints.media.bind.port))
     let turn_at = option
         .unwrap(webrtc_sfu.signal.advertised(endpoints.turn, endpoints.turn.bind.port))
-    let plan = plan_of(media_at.ip, media_at.port, endpoints.media_hi, turn_at)
+    let plan = plan_of(media_at.ip, media_at.port, endpoints.media_hi, turn_at, c.turn_lifetime_s)
     let local_ip = match endpoints.media.bind.ip {
         V4(0, 0, 0, 0) => match endpoints.turn.bind.ip {
             V4(0, 0, 0, 0) => std.net.LOCALHOST_V4,
@@ -395,8 +398,8 @@ fn run(
         revoke_to,
         revoked,
     ): (
-        Sender[webrtc_sfu.signal.RelayRevoke],
-        Receiver[webrtc_sfu.signal.RelayRevoke],
+        Sender[webrtc_sfu.signal.RelayRevokeRequest],
+        Receiver[webrtc_sfu.signal.RelayRevokeRequest],
     ) = channel.new(256u64)
     let (
         relay_ready,
@@ -499,7 +502,7 @@ fn run(
                 Some(take m)
             },
             admit: fn(j: webrtc_sfu.signal.PeerJoin) -> webrtc_sfu.signal.PeerRights {
-                webrtc_sfu.signal.PeerRights(publish: true)
+                webrtc_sfu.signal.PeerRights(publish: true, expires_unix_s: None)
             },
         )
         let _ = channel.send(
@@ -547,6 +550,7 @@ fn run(
                 Queues => 105,
                 Bridge(_) => 106,
                 AdvertisedAddress => 109,
+                RelayPlan => 110,
             }
             let line = "served error \(code)"
             say(out, line)

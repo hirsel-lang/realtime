@@ -19,7 +19,8 @@ pub type Config {
     session: webrtc_sfu.peer.PeerLimits,
     pool: webrtc_sfu.signal.PoolLimits,
     queues: webrtc_sfu.units.MediaQueues,
-    relay_sockets: webrtc_sfu.signal.RelaySocketPlan
+    relay_sockets: webrtc_sfu.signal.RelaySocketPlan,
+    turn_lifetime_s: u32
 }
 
 pub type ConfigError =
@@ -59,6 +60,7 @@ type Settings {
     dtls_message_bytes: u32,
     repair_pps: u32,
     relay_allocations: u16,
+    turn_lifetime_s: u32,
     audio_forward: u8,
     seconds: u64
 }
@@ -102,6 +104,7 @@ fn defaults() -> Settings {
         dtls_message_bytes: dtls_defaults.max_message,
         repair_pps: webrtc_sfu.peer.DEFAULT_REPAIR.packets_per_second,
         relay_allocations: 0u16,
+        turn_lifetime_s: 600u32,
         audio_forward: 0u8,
         seconds: 0u64,
     )
@@ -148,6 +151,8 @@ pub fn parse(a: Args) -> Result[Config, ConfigError] {
             s.repair_pps = parsed(name, int.parse(value))?
         } else if name == "--relay-allocations" {
             s.relay_allocations = parsed(name, int.parse(value))?
+        } else if name == "--turn-lifetime" {
+            s.turn_lifetime_s = parsed(name, int.parse(value))?
         } else if name == "--units" {
             s.units = parsed(name, int.parse(value))?
         } else if name == "--audio-forward" {
@@ -176,6 +181,9 @@ pub fn parse(a: Args) -> Result[Config, ConfigError] {
     }
     if s.relay_allocations == 0 {
         return Error(RequiredPositive("--relay-allocations"))
+    }
+    if s.turn_lifetime_s == 0 {
+        return Error(RequiredPositive("--turn-lifetime"))
     }
     if list.len(origins) == 0 {
         return Error(OriginRequired)
@@ -264,6 +272,7 @@ fn plan(s: Settings, take origin: std.http_origin.OriginPolicy) -> Result[Config
         pool: pool_limits,
         queues,
         relay_sockets,
+        turn_lifetime_s: s.turn_lifetime_s,
     ))
 }
 
@@ -378,7 +387,7 @@ fn check_media_budget(
 }
 
 const USAGE: String =
-    "usage: service --origin ORIGIN --rooms N --participants N --unit-bytes N --down-tracks N --relay-allocations N [--listen IP:PORT] [--media IP:PORT] [--media-advertise IP] [--units N] [--turn IP:PORT] [--turn-advertise IP] [--turn-tcp-bind IP] [--dtls-mtu N] [--dtls-message-bytes N] [--repair-pps N] [--audio-forward N] [--seconds N]"
+    "usage: service --origin ORIGIN --rooms N --participants N --unit-bytes N --down-tracks N --relay-allocations N [--listen IP:PORT] [--media IP:PORT] [--media-advertise IP] [--units N] [--turn IP:PORT] [--turn-advertise IP] [--turn-tcp-bind IP] [--turn-lifetime N] [--dtls-mtu N] [--dtls-message-bytes N] [--repair-pps N] [--audio-forward N] [--seconds N]"
 
 /// Preserves the command's startup diagnostics for each typed refusal.
 pub fn message(e: ConfigError) -> String {
