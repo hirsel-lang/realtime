@@ -15,12 +15,12 @@ type BridgeEvent = Attached | Detached | Refused(PoolRefusal)
 
 fn attach_bridge[S, M](mut p: Rooms[S, M], name: RoomName, window: u64, max_frame_bytes: u64) {
     let Some(i) = named_at(p, name) else {
-        list.push(mut p.reports, BridgeRefused(name: name, why: Limits(NoRoom)))
+        push_advisory_report(mut p, BridgeRefused(name: name, why: Limits(NoRoom)))
         return
     }
     let result = request_bridge(mut p.served[i].a, mut p.l, window, max_frame_bytes)
     if let Error(take why) = take result {
-        list.push(mut p.reports, BridgeRefused(name: name, why: take why))
+        push_advisory_report(mut p, BridgeRefused(name: name, why: take why))
     }
 }
 
@@ -54,13 +54,13 @@ fn request_bridge[S, M](
 
 fn detach_bridge[S, M](mut p: Rooms[S, M], name: RoomName) {
     let Some(i) = named_at(p, name) else {
-        list.push(mut p.reports, BridgeRefused(name: name, why: Limits(NoRoom)))
+        push_advisory_report(mut p, BridgeRefused(name: name, why: Limits(NoRoom)))
         return
     }
     let b = match p.served[i].a.bridge {
         Some(b) => b.stage,
         None => {
-            list.push(mut p.reports, BridgeRefused(name: name, why: Limits(NoParticipant)))
+            push_advisory_report(mut p, BridgeRefused(name: name, why: Limits(NoParticipant)))
             return
         },
     }
@@ -70,7 +70,7 @@ fn detach_bridge[S, M](mut p: Rooms[S, M], name: RoomName) {
             entry.stage = Detaching(sent: false)
         }
     } else {
-        list.push(mut p.reports, BridgeRefused(name: name, why: Exists))
+        push_advisory_report(mut p, BridgeRefused(name: name, why: Exists))
     }
 }
 

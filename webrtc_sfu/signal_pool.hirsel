@@ -119,8 +119,12 @@ type ClosedRelayWait {
     item: RoomRevoke,
     peer: u32,
     epoch: u64,
+    sfu_fenced: bool,
     relay: RelayAckState
 }
+
+/// Terminal error returned by `pump_reports` when the pool owner's report receiver closes.
+pub type ReportPumpError: key + send = OwnerClosed()
 
 pub type PoolRefusal: send =
     Rooms
@@ -246,19 +250,22 @@ pub fn open_room[S, M: codec](
     take embed: Embed[M],
 ) -> Option[peer.RoomId] {
     if named_at(p, name) != None {
-        list.push(mut p.reports, Refused(name: name, why: Exists))
+        push_advisory_report(mut p, Refused(name: name, why: Exists))
+        return None
+    }
+    if pool_reports_backpressured(p) {
         return None
     }
     if list.len(p.served) >= int.widen(p.rooms) {
-        list.push(mut p.reports, Refused(name: name, why: Rooms))
+        push_advisory_report(mut p, Refused(name: name, why: Rooms))
         return None
     }
     if let Error(why) = room_fits(p.l, limits) {
-        list.push(mut p.reports, Refused(name: name, why: why))
+        push_advisory_report(mut p, Refused(name: name, why: why))
         return None
     }
     let Some(room) = units.next_room(mut u) else {
-        list.push(mut p.reports, Refused(name: name, why: Rooms))
+        push_advisory_report(mut p, Refused(name: name, why: Rooms))
         return None
     }
     let _ = reserve_room(mut p.l, room, limits)
@@ -289,8 +296,8 @@ fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
     let name = p.served[i].name
     let room = room_of(p.served[i].a)
     for f in take_fenced_admissions(mut p.served[i].a) {
-        list.push(
-            mut p.reports,
+        push_critical_report(
+            mut p,
             AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
         )
     }
@@ -374,11 +381,11 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
         let room = room_of(p.served[i].a)
         for take ev in replace(mut p.served[i].a.bridge_events, list.new()) {
             match take ev {
-                Attached => list.push(mut p.reports, BridgeAttached(name: name, room: room)),
-                Detached => list.push(mut p.reports, BridgeDetached(name: name, room: room)),
+                Attached => push_advisory_report(mut p, BridgeAttached(name: name, room: room)),
+                Detached => push_advisory_report(mut p, BridgeDetached(name: name, room: room)),
                 Refused(
                     take why,
-                ) => list.push(mut p.reports, BridgeRefused(name: name, why: take why)),
+                ) => push_advisory_report(mut p, BridgeRefused(name: name, why: take why)),
             }
         }
     }
@@ -389,18 +396,18 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
             let room = room_of(p.served[i].a)
             match r {
                 Ok(()) => {
-                    list.push(mut p.reports, Opened(name: name, room: room))
+                    push_critical_report(mut p, Opened(name: name, room: room))
                     if !lost(p.served[i].a) && peers(p.served[i].a) > 0 {
                         p.served[i].occupancy = Occupied
-                        list.push(mut p.reports, Occupied(name: name, room: room))
+                        push_advisory_report(mut p, Occupied(name: name, room: room))
                     } else if !lost(p.served[i].a) && p.empty_idle_ns == 0 {
                         p.served[i].occupancy = Vacant(since: now, reported: true, seen: false)
-                        list.push(mut p.reports, Empty(name: name, room: room, idle_ns: 0))
+                        push_advisory_report(mut p, Empty(name: name, room: room, idle_ns: 0))
                     } else {
                         p.served[i].occupancy = Vacant(since: now, reported: false, seen: false)
                     }
                 },
-                Error(e) => list.push(mut p.reports, Refused(name: name, why: Limits(e))),
+                Error(e) => push_advisory_report(mut p, Refused(name: name, why: Limits(e))),
             }
         }
         if !closed(p.served[i].a) {
@@ -415,7 +422,10 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                             if p.empty_idle_ns == 0 {
                                 p.served[i]
                                     .occupancy = Vacant(since: now, reported: true, seen: true)
-                                list.push(mut p.reports, Empty(name: name, room: room, idle_ns: 0))
+                                push_advisory_report(
+                                    mut p,
+                                    Empty(name: name, room: room, idle_ns: 0),
+                                )
                             } else {
                                 p.served[i]
                                     .occupancy = Vacant(since: now, reported: false, seen: true)
@@ -426,13 +436,13 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                         if n > 0 {
                             p.served[i].occupancy = Occupied
                             if reported || !seen {
-                                list.push(mut p.reports, Occupied(name: name, room: room))
+                                push_advisory_report(mut p, Occupied(name: name, room: room))
                             }
                         } else if !reported && int.saturating_sub(now, since) >= p.empty_idle_ns {
                             let idle_ns = int.saturating_sub(now, since)
                             p.served[i].occupancy = Vacant(since: since, reported: true, seen: seen)
-                            list.push(
-                                mut p.reports,
+                            push_advisory_report(
+                                mut p,
                                 Empty(name: name, room: room, idle_ns: idle_ns),
                             )
                         }
@@ -454,17 +464,17 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
             )
         }
         for f in take_fenced_admissions(mut a) {
-            list.push(
-                mut p.reports,
+            push_critical_report(
+                mut p,
                 AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
             )
         }
         for w in a.pending_relays {
             let Gen(id: _, epoch: epoch) = w.gen
             if w.relay == Confirmed {
-                if w.peer != 0 {
-                    list.push(
-                        mut p.reports,
+                if w.sfu_fenced && w.peer != 0 {
+                    push_critical_report(
+                        mut p,
                         AdmissionFenced(name: name, room: room, peer: w.peer, epoch: epoch),
                     )
                 }
@@ -475,6 +485,7 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                         item: RoomRevoke(name: name, room: room, id: w.id, revoke: clone(w.revoke)),
                         peer: w.peer,
                         epoch: epoch,
+                        sfu_fenced: w.sfu_fenced,
                         relay: w.relay,
                     ),
                 )
@@ -483,7 +494,7 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
         release_room(mut p.l, room)
         list.push(mut p.ended, room)
         if !was_refused(a) {
-            list.push(mut p.reports, Closed(name: name, room: room, why: why))
+            push_critical_report(mut p, Closed(name: name, room: room, why: why))
         }
     }
 }
@@ -559,8 +570,8 @@ pub fn ack_room_revoke[S, M](
         p.served[i].out = take out
         drain_fenced(mut p, i)
         if let Some((take rv, err)) = take refused {
-            list.push(
-                mut p.reports,
+            push_critical_report(
+                mut p,
                 RelayRevokeUnacknowledged(
                     name: name,
                     room: room,
@@ -577,9 +588,9 @@ pub fn ack_room_revoke[S, M](
             match outcome {
                 Applied(_) => {
                     let done = list.remove(mut p.closed_relays, i)
-                    if done.peer != 0 {
-                        list.push(
-                            mut p.reports,
+                    if done.sfu_fenced && done.peer != 0 {
+                        push_critical_report(
+                            mut p,
                             AdmissionFenced(
                                 name: done.item.name,
                                 room: done.item.room,
@@ -591,13 +602,15 @@ pub fn ack_room_revoke[S, M](
                 },
                 Refused(err) => {
                     p.closed_relays[i].relay = Unacknowledged(err)
-                    list.push(
-                        mut p.reports,
+                    let item_name = p.closed_relays[i].item.name
+                    let item_revoke = clone(p.closed_relays[i].item.revoke)
+                    push_critical_report(
+                        mut p,
                         RelayRevokeUnacknowledged(
-                            name: p.closed_relays[i].item.name,
+                            name: item_name,
                             room: room,
                             id: id,
-                            revoke: clone(p.closed_relays[i].item.revoke),
+                            revoke: take item_revoke,
                             error: err,
                         ),
                     )
@@ -643,6 +656,103 @@ pub fn pool_pending_revokes[S, M](p: Rooms[S, M]) -> u64 {
     total
 }
 
+/// Strict upper bound on retained non-completion reports and the backpressure
+/// watermark for new room/bridge orders while the report channel is full.
+/// Sized from the pool's room and session limits (minimum 16) so every active
+/// room's lifecycle and per-admission `AdmissionFenced` completions fit while
+/// preventing unbounded state growth under prolonged report backpressure.
+pub fn pool_report_bound[S, M](p: Rooms[S, M]) -> u64 {
+    let rooms: u64 = int.widen(p.rooms)
+    let sessions: u64 = int.widen(p.l.sessions)
+    let bound = int.saturating_add(
+        int.saturating_mul(rooms, 2u64),
+        int.saturating_mul(sessions, 2u64),
+    )
+    if bound < 16u64 {
+        16u64
+    } else {
+        bound
+    }
+}
+
+/// Whether the pool's report buffer has reached its backpressure watermark.
+pub fn pool_reports_backpressured[S, M](p: Rooms[S, M]) -> bool {
+    list.len(p.reports) >= pool_report_bound(p)
+}
+
+fn is_advisory_report(r: PoolReport) -> bool {
+    match r {
+        Refused(..)
+            | Occupied(..)
+            | Empty(..)
+            | BridgeAttached(..)
+            | BridgeDetached(..)
+            | BridgeRefused(..) => {
+            true
+        },
+        Opened(..) | Closed(..) | RelayRevokeUnacknowledged(..) | AdmissionFenced(..) => false,
+    }
+}
+
+fn same_advisory_key(a: PoolReport, b: PoolReport) -> bool {
+    match a {
+        Refused(name: na, why: Exists) => match b {
+            Refused(name: nb, why: Exists) => na == nb,
+            _ => false,
+        },
+        Refused(name: na, why: Rooms) => match b {
+            Refused(name: nb, why: Rooms) => na == nb,
+            _ => false,
+        },
+        Occupied(name: na, room: ra) => match b {
+            Occupied(name: nb, room: rb) => na == nb && ra == rb,
+            _ => false,
+        },
+        Empty(name: na, room: ra, ..) => match b {
+            Empty(name: nb, room: rb, ..) => na == nb && ra == rb,
+            _ => false,
+        },
+        BridgeRefused(name: na, ..) => match b {
+            BridgeRefused(name: nb, ..) => na == nb,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn push_advisory_report[S, M](mut p: Rooms[S, M], take report: PoolReport) {
+    for i in 0u64 .. list.len(p.reports) {
+        if same_advisory_key(p.reports[i], report) {
+            return
+        }
+    }
+    if list.len(p.reports) >= pool_report_bound(p) {
+        return
+    }
+    list.push(mut p.reports, take report)
+}
+
+fn push_critical_report[S, M](mut p: Rooms[S, M], take report: PoolReport) {
+    if let RelayRevokeUnacknowledged(room: rm, id: id, error: err, ..) = report {
+        for r in p.reports {
+            if let RelayRevokeUnacknowledged(room: rrm, id: rid, error: rerr, ..) = r {
+                if rrm == rm && rid == id && rerr == err {
+                    return
+                }
+            }
+        }
+    }
+    if list.len(p.reports) >= pool_report_bound(p) {
+        for i in 0u64 .. list.len(p.reports) {
+            if is_advisory_report(p.reports[i]) {
+                let _ = list.remove(mut p.reports, i)
+                break
+            }
+        }
+    }
+    list.push(mut p.reports, take report)
+}
+
 /// The reports for the application since the last call.
 pub fn take_reports[S, M](mut p: Rooms[S, M]) -> List[PoolReport] {
     replace(mut p.reports, list.new())
@@ -654,8 +764,13 @@ pub fn pool_pending_reports[S, M](p: Rooms[S, M]) -> u64 {
 }
 
 /// Deliver queued pool reports to `to` without dropping on a full channel.
-/// Preserves FIFO order across backpressure; returns the number of reports still buffered.
-pub fn pump_reports[S, M](mut p: Rooms[S, M], to: Sender[PoolReport]) -> u64 {
+/// Preserves FIFO order across backpressure; returns `Ok(remaining)` while the
+/// owner is connected, or `Error(OwnerClosed)` (retaining the undelivered report
+/// at the head of the buffer) if the owner's receiver has closed.
+pub fn pump_reports[S, M](
+    mut p: Rooms[S, M],
+    to: Sender[PoolReport],
+) -> Result[u64, ReportPumpError] {
     while list.len(p.reports) != 0 {
         let head = list.remove(mut p.reports, 0)
         match channel.try_send(to, take head) {
@@ -664,13 +779,13 @@ pub fn pump_reports[S, M](mut p: Rooms[S, M], to: Sender[PoolReport]) -> u64 {
                 list.insert(mut p.reports, 0, take back)
                 break
             },
-            Error(Closed(_)) => {
-                list.clear(mut p.reports)
-                break
+            Error(Closed(take back)) => {
+                list.insert(mut p.reports, 0, take back)
+                return Error(OwnerClosed())
             },
         }
     }
-    list.len(p.reports)
+    Ok(list.len(p.reports))
 }
 
 /// The rooms closed or refused since the last call, whose room clients end.

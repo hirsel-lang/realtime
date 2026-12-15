@@ -551,6 +551,7 @@ fn run(
                 Bridge(_) => 106,
                 AdvertisedAddress => 109,
                 RelayPlan => 110,
+                ReportsClosed => 111,
             }
             let line = "served error \(code)"
             say(out, line)

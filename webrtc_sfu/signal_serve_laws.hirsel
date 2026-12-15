@@ -1098,3 +1098,85 @@ fn serve_pool_rejects_invalid_relay_plan(
     }
     Ok(())
 }
+
+/// bug: serve_pool silently ignores Closed on the report channel and returns Ok(())
+/// instead of treating owner loss as terminal and shutting down cleanly.
+/// oracle: dropping the pool owner's Receiver[PoolReport] causes serve_pool to return
+/// Error(ReportsClosed) promptly (well before `until`) and shut down cleanly.
+@test
+fn serve_pool_returns_reports_closed_on_owner_loss(
+    tasks: Tasks,
+    net: Net,
+    c: Clock,
+    random: Random,
+) -> Result[(), u64] waits {
+    let mut endpoints: List[signal.Endpoint] = list.new()
+    list.push(mut endpoints, signal.Endpoint(bind: loopback(0), advertise: None))
+    let (
+        orders_to,
+        orders,
+    ): (
+        Sender[signal.PoolOrder[signal.Signal]],
+        Receiver[signal.PoolOrder[signal.Signal]],
+    ) = channel.new(4u64)
+    let (
+        reports,
+        reported,
+    ): (Sender[signal.PoolReport], Receiver[signal.PoolReport]) = channel.new(1u64)
+    let mut funding = signal.DEFAULT_FUNDING
+    funding.inflight = 1
+    let limits = signal.PoolLimits(
+        units: 1,
+        unit_bytes: 67108864,
+        rooms: 1,
+        sessions: 1,
+        funding: funding,
+        media_take: 1024,
+        room_pps: 1000,
+        open_pps: None,
+    )
+    let start_ns = host.mono_ns(c)
+    let long_until = start_ns + 10000u64 * MS
+    let pool: signal.Pool[
+        u32,
+        signal.Signal,
+    ] = signal.Pool(
+        tasks: tasks,
+        net: net,
+        clock: c,
+        random: random,
+        endpoints: endpoints,
+        policy: sdp.default_policy(),
+        session: peer.PeerLimits(
+            sections: 1,
+            down_tracks: 1,
+            rtx_bytes: 65536,
+            pacer_packets: 8,
+            start_bps: 300000,
+            dtls_transport: peer.DTLS_DEFAULT,
+            repair_profile: peer.DEFAULT_REPAIR,
+            rtp_profile: peer.DEFAULT_RTP_PROFILE,
+            session_profile: peer.DEFAULT_SESSION,
+        ),
+        limits: limits,
+        timing: signal.DEFAULT_TIMING,
+        queues: units.DEFAULT_MEDIA_QUEUES,
+        orders: take orders,
+        reports: take reports,
+        until: long_until,
+        relay: None,
+        bridge: None,
+    )
+    // Drop the owner's report receiver, then queue a DetachBridge on an absent room so
+    // unit 0 emits BridgeRefused and pump_reports observes OwnerClosed immediately.
+    drop(take reported)
+    let _ = channel.try_send(orders_to, DetachBridge(name: signal.room_name(b"absent")))
+    let Error(ReportsClosed) = signal.serve_pool(take pool) else {
+        return Error(1u64)
+    }
+    if host.mono_ns(c) >= start_ns + 5000u64 * MS {
+        return Error(2u64)
+    }
+    let _ = take orders_to
+    Ok(())
+}

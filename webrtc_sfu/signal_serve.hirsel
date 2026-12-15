@@ -185,6 +185,7 @@ pub type ServeError: cross + send =
     | Bridge(bridge.StartError)
     | AdvertisedAddress
     | RelayPlan
+    | ReportsClosed
 
 // What the entry moves into unit `index`'s task.
 type Start: cross {
@@ -409,16 +410,33 @@ fn unit_task(take s: Start) -> Result[(), ServeError] waits {
             wait_until(wake, now, timing.active_tick_ns, until),
         )
             ?=> |take e| Router(e)
-        while let Ok(b) = conn.try_receive(wanted) {
-            if !units.take_build(mut u, b.who.room) {
-                continue
+        let mut builders_closed = false
+        while true {
+            match conn.try_receive(wanted) {
+                Ok(b) => {
+                    if !units.take_build(mut u, b.who.room) {
+                        continue
+                    }
+                    let who: peer.Participant = b.who
+                    let outcome: Result[
+                        peer.OfferAnswer,
+                        u32,
+                    ] = match build_on(mut u, home, random, b) {
+                        Ok(take made) => Ok(take made),
+                        Error(e) => Error(code(e)),
+                    }
+                    let _ = conn.try_send(report, Finished(who: who, built: take outcome))
+                },
+                Error(Empty) => break,
+                Error(Closed) => {
+                    builders_closed = true
+                    break
+                },
+                Error(Capacity(_)) => break,
             }
-            let who: peer.Participant = b.who
-            let outcome: Result[peer.OfferAnswer, u32] = match build_on(mut u, home, random, b) {
-                Ok(take made) => Ok(take made),
-                Error(e) => Error(code(e)),
-            }
-            let _ = conn.try_send(report, Finished(who: who, built: take outcome))
+        }
+        if builders_closed {
+            break
         }
     }
     Ok(())
@@ -610,15 +628,21 @@ fn run_room_client[S: codec + send, M: codec + send](
                 return runner.room_local.leave(take c)
             }
         }
-        while let Ok(o) = channel.try_receive(outs) {
-            moved = true
-            match take o {
-                Say(take m) => {
-                    let _ = runner.room_local.send(mut c, take m)
+        while true {
+            match channel.try_receive(outs) {
+                Ok(take o) => {
+                    moved = true
+                    match take o {
+                        Say(take m) => {
+                            let _ = runner.room_local.send(mut c, take m)
+                        },
+                        Quit => {
+                            return runner.room_local.leave(take c)
+                        },
+                    }
                 },
-                Quit => {
-                    return runner.room_local.leave(take c)
-                },
+                Error(Empty) => break,
+                Error(Closed) => return runner.room_local.leave(take c),
             }
         }
         // Park only after the room said None: a later frame notes the channel.
@@ -905,6 +929,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
     let mut quit: List[RetiringRoom] = list.new()
     let mut sock = take socket
     let mut wake: Option[u64] = None
+    let mut serve_result: Result[(), ServeError] = Ok(())
     while true {
         let now = host.mono_ns(clock)
         if now >= until {
@@ -919,10 +944,14 @@ pub fn serve_pool[S: codec + send, M: codec + send](
             ?=> |take e| Router(e)
         let after = host.mono_ns(clock)
         wall_rooms(mut pool, host.wall_ms(clock) / 1000)
-        // The application's orders.
+        // The application's orders. Under report backpressure, non-cleanup room/bridge
+        // orders are backpressured while Close, ReplaceRelay, and TightenDeadline always run.
         while let Ok(o) = channel.try_receive(orders) {
             match take o {
                 Open(name: name, seat: take seat, limits: room_limits, embed: take embed) => {
+                    if pool_reports_backpressured(pool) {
+                        continue
+                    }
                     let Some(
                         room,
                     ) = open_room(mut pool, mut u, name, room_limits, take embed) else {
@@ -965,11 +994,16 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                         let _ = channel.try_send(to, None)
                     }
                 },
-                AttachBridge(
-                    name: name,
-                    max_frame_bytes: cap,
-                ) => attach_bridge(mut pool, name, bridge_window, cap),
-                DetachBridge(name: name) => detach_bridge(mut pool, name),
+                AttachBridge(name: name, max_frame_bytes: cap) => {
+                    if !pool_reports_backpressured(pool) {
+                        attach_bridge(mut pool, name, bridge_window, cap)
+                    }
+                },
+                DetachBridge(name: name) => {
+                    if !pool_reports_backpressured(pool) {
+                        detach_bridge(mut pool, name)
+                    }
+                },
                 ReplaceRelay(
                     revokes: take to,
                 ) => replace_relay_pump(mut revokes, mut pool, take to),
@@ -1072,12 +1106,17 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 },
             }
         }
-        let _ = pump_reports(mut pool, reports)
+        if let Error(OwnerClosed()) = pump_reports(mut pool, reports) {
+            serve_result = Error(ReportsClosed)
+            break
+        }
     }
     drop(take ready)
+    drop(take builders)
     for take c in clients {
         let RoomClient(
             entries: take entries,
+            outs: take outs,
             wake: take noting,
             task: take t,
             quitting: fence_done,
@@ -1085,6 +1124,8 @@ pub fn serve_pool[S: codec + send, M: codec + send](
             ..,
         ) = take c
         drop(take entries)
+        let _ = channel.try_send(outs, Quit)
+        drop(take outs)
         let _ = channel.try_send(noting, 0u64)
         let to = if fence_done {
             take reply
@@ -1106,7 +1147,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
     if let Some(take worker) = take bridge_task {
         let _ = task.join(take worker)
     }
-    Ok(())
+    serve_result
 }
 
 // ---- RTC-10 Sizing ----

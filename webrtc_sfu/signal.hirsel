@@ -276,7 +276,10 @@ pub opaque type Adapter[M] {
     life: Life,
     // The answer to the room's `Open`, until the pool takes it, and whether it was refused.
     opening: Option[Result[(), router.RouterError]],
-    refused: bool
+    refused: bool,
+    // Whether `Open` succeeded on the SFU units and whether any `Build` was homed.
+    sfu_opened: bool,
+    sfu_built: bool
 }
 
 type Life: key = Serving | Closing | Gone
@@ -320,6 +323,8 @@ pub fn adapter[M: codec](
         life: Serving,
         opening: None,
         refused: false,
+        sfu_opened: false,
+        sfu_built: false,
     )
 }
 
@@ -672,6 +677,7 @@ pub fn home_builds[S, M](
         }
         let mut sent = take b
         sent.home = home
+        a.sfu_built = true
         list.push(mut homed, take sent)
     }
     homed
@@ -1211,38 +1217,73 @@ fn answered[S, M](
         Discard => (),
         Ended => {
             a.life = Gone
-            for fw in replace(mut a.fencing, list.new()) {
-                if !has_pending_relay(a, fw.gen) && fw.peer != 0 {
-                    let Gen(id: _, epoch: epoch) = fw.gen
-                    list.push(mut a.fenced_admissions, FencedAdmission(peer: fw.peer, epoch: epoch))
-                }
+            // Only mark SFU teardown confirmed when every unit acknowledged Close (`Ok(_)`)
+            // or when `Close` returned `NoRoom` on a room that was never opened or built on
+            // any unit. Any other Close error leaves `sfu_fenced` false for unconfirmed seats.
+            let sfu_torn_down = match answer {
+                Ok(_) => true,
+                Error(NoRoom) => !a.sfu_opened && !a.sfu_built,
+                Error(_) => false,
             }
-            for gb in replace(mut a.gone, list.new()) {
-                if !has_pending_relay(a, gb.gen) && gb.peer != 0 {
-                    let Gen(id: _, epoch: epoch) = gb.gen
-                    list.push(mut a.fenced_admissions, FencedAdmission(peer: gb.peer, epoch: epoch))
-                }
-            }
-            let mut k = 0u64
-            while k < list.len(a.pending_relays) {
-                if a.pending_relays[k].relay == Confirmed {
-                    let done = list.remove(mut a.pending_relays, k)
-                    if done.peer != 0 {
-                        let Gen(id: _, epoch: epoch) = done.gen
+            if sfu_torn_down {
+                for fw in replace(mut a.fencing, list.new()) {
+                    if !has_pending_relay(a, fw.gen) && fw.peer != 0 {
+                        let Gen(id: _, epoch: epoch) = fw.gen
                         list.push(
                             mut a.fenced_admissions,
-                            FencedAdmission(peer: done.peer, epoch: epoch),
+                            FencedAdmission(peer: fw.peer, epoch: epoch),
                         )
                     }
-                } else {
-                    a.pending_relays[k].sfu_fenced = true
-                    k += 1
+                }
+                for gb in replace(mut a.gone, list.new()) {
+                    if !has_pending_relay(a, gb.gen) && gb.peer != 0 {
+                        let Gen(id: _, epoch: epoch) = gb.gen
+                        list.push(
+                            mut a.fenced_admissions,
+                            FencedAdmission(peer: gb.peer, epoch: epoch),
+                        )
+                    }
+                }
+                let mut k = 0u64
+                while k < list.len(a.pending_relays) {
+                    if a.pending_relays[k].relay == Confirmed {
+                        let done = list.remove(mut a.pending_relays, k)
+                        if done.peer != 0 {
+                            let Gen(id: _, epoch: epoch) = done.gen
+                            list.push(
+                                mut a.fenced_admissions,
+                                FencedAdmission(peer: done.peer, epoch: epoch),
+                            )
+                        }
+                    } else {
+                        a.pending_relays[k].sfu_fenced = true
+                        k += 1
+                    }
+                }
+            } else {
+                let _ = replace(mut a.fencing, list.new())
+                let _ = replace(mut a.gone, list.new())
+                let mut k = 0u64
+                while k < list.len(a.pending_relays) {
+                    if a.pending_relays[k].sfu_fenced && a.pending_relays[k].relay == Confirmed {
+                        let done = list.remove(mut a.pending_relays, k)
+                        if done.peer != 0 {
+                            let Gen(id: _, epoch: epoch) = done.gen
+                            list.push(
+                                mut a.fenced_admissions,
+                                FencedAdmission(peer: done.peer, epoch: epoch),
+                            )
+                        }
+                    } else {
+                        k += 1
+                    }
                 }
             }
         },
         // A room the units refused to open is gone on every unit.
         Opening => match answer {
             Ok(_) => {
+                a.sfu_opened = true
                 a.opening = Some(Ok(()))
             },
             Error(e) => {
