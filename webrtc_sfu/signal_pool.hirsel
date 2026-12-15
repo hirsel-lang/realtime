@@ -84,9 +84,8 @@ pub type RoomSeat: send {
 /// open and later room and drains every admission classified `(key, e <= through)`;
 /// `ScopeSealed` answers it once that whole set, seen or not, is positively torn down and
 /// the pool's serving term is proven. Replaying the same seal is idempotent and answers
-/// again. `PriorRetired(term)` is the caller's positive evidence (never a timeout, a lost
-/// connection or an orphaned owner) that every owner before serving term `term` has torn
-/// its SFU and RTC authority down.
+/// again. `ExternalRetired` confirms teardown of one inventoried SFU or RTC owner
+/// outside supervision. It cannot change the startup snapshot.
 pub type PoolOrder[
     M,
 ]: send =
@@ -97,23 +96,35 @@ pub type PoolOrder[
     | ReplaceRelay(revokes: Sender[RelayRequest])
     | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
     | Seal(key: ScopeKey, through: u64, token: u64)
-    | PriorRetired(term: u64)
+    | ExternalRetired(term: ServingTerm, owner: u64)
 
 /// A positive drain proof: under serving term `term`, every admission the pool ever
 /// classified `(key, e)` with `e <= through` is torn down on the SFU and RTC and its TURN
 /// relay authority acknowledged `Applied`, and no such admission can be seated again by
 /// this owner. `token` is the caller's own correlation value from `Seal`.
-pub type SealProof: key + codec + send {
+pub opaque type SealProof: key + send {
+    fields: SealFields
+}
+
+pub type SealFields: key + codec + send {
     key: ScopeKey,
     through: u64,
     token: u64,
-    term: u64
+    term: ServingTerm
 }
 
-/// Whether a drain proof may settle state under the applying transaction's own
-/// authoritative serving term: a proof from any other term is stale and refused.
-pub fn proof_admissible(proof: SealProof, serving_term: u64) -> bool {
-    proof.term == serving_term
+pub fn seal_fields(proof: SealProof) -> SealFields {
+    clone(proof.fields)
+}
+
+/// The applying transaction supplies its current authority and matches the
+/// outstanding key, floor and token separately. Decoded fields confer no authority.
+pub fn proof_admissible(
+    proof: SealProof,
+    serving_term: ServingTerm,
+    supervision: Option[SupervisionEvidence],
+) -> bool {
+    proof.fields.term == serving_term && supervised(serving_term, supervision)
 }
 
 pub type PoolReport: send =
@@ -134,9 +145,9 @@ pub type PoolReport: send =
     )
     | AdmissionFenced(name: RoomName, room: peer.RoomId, peer: u32, epoch: u64)
     | ScopeSealed(proof: SealProof)
-    | TermServing(term: u64)
-    | TermSuperseded(term: u64, by: u64)
-    | TermUnacknowledged(term: u64, error: RelayRevokeError)
+    | TermServing(term: ServingTerm)
+    | TermSuperseded(term: ServingTerm, by: ServingTerm)
+    | TermUnacknowledged(term: ServingTerm, error: RelayRevokeError)
 
 /// A room-scoped relay revoke emitted by `Rooms` awaiting acknowledgement under `id`.
 pub type RoomRevoke: send {
@@ -155,9 +166,84 @@ type ClosedRelayWait {
     scope: Option[Scope]
 }
 
+/// Immutable facts from authenticated serving startup.
+pub type SupervisionEvidence: codec + shareable + send {
+    domain: (u64, u64),
+    group: String,
+    incarnation: u64,
+    generation: u64,
+    prior_retired: bool
+}
+
+/// Only a proven member of an earlier supervised execution may use Supervised.
+/// External IDs uniquely identify individual owners within this inventory.
+pub type EarlierOwner: send = Supervised(ServingTerm) | External(u64)
+
+/// Supply only a complete inventory of all earlier SFU and RTC owners, including
+/// an explicit empty inventory when absence is established. Unknown means None.
+pub type OwnerInventory: send {
+    term: ServingTerm,
+    earlier: List[EarlierOwner]
+}
+
+pub type TermContext: send {
+    term: ServingTerm,
+    supervision: Option[SupervisionEvidence],
+    owners: Option[OwnerInventory]
+}
+
+fn supervised(t: ServingTerm, supervision: Option[SupervisionEvidence]) -> bool {
+    let Some(e) = view supervision else {
+        return false
+    }
+    valid_term(t)
+        && e.prior_retired
+        && e.domain == t.domain
+        && e.group == t.group
+        && e.incarnation == t.incarnation
+        && e.generation == t.generation
+}
+
+fn pending_owners(context: TermContext) -> Option[List[u64]] {
+    let t = view context.term
+    if !supervised(t, context.supervision) {
+        return None
+    }
+    let Some(inventory) = view context.owners else {
+        return None
+    }
+    if inventory.term != t {
+        return None
+    }
+    let mut pending: List[u64] = list.new()
+    for owner in inventory.earlier {
+        match owner {
+            Supervised(prior) => {
+                if !later_term(t, prior) {
+                    return None
+                }
+            },
+            External(id) => {
+                for seen in pending {
+                    if seen == id {
+                        return None
+                    }
+                }
+                list.push(mut pending, id)
+            },
+        }
+    }
+    Some(take pending)
+}
+
 // The serving term's fence at the relay place: not yet asked, asked, `Serving` at this
 // term, superseded by a later term, or refused or unreachable (retried on `ReplaceRelay`).
-type TermFence: key = Unsent | Sent | Fenced | Superseded(u64) | Unacknowledged(RelayRevokeError)
+type TermFence: key =
+    Unsent
+    | Sent
+    | Fenced
+    | Superseded(ServingTerm)
+    | Unacknowledged(RelayRevokeError)
 
 type SealHold: key {
     key: ScopeKey,
@@ -230,9 +316,9 @@ pub opaque type Rooms[S, M] {
     empty_idle_ns: u64,
     // The owner's serving term, its fence at the relay place, and whether every earlier
     // owner's SFU authority is positively retired.
-    term: u64,
+    term: ServingTerm,
     term_fence: TermFence,
-    prior_retired: bool,
+    pending_owners: Option[List[u64]],
     term_reported: bool,
     // The monotone seal floors, the seals awaiting their drain, and the scopes of
     // admissions whose teardown a closed room left unproven.
@@ -241,9 +327,10 @@ pub opaque type Rooms[S, M] {
     unproven: List[Option[Scope]]
 }
 
-/// The rooms of an owner serving term `term`. Without a relay the term's only prior
-/// authority is the SFU's, retired by `retire_prior`.
-pub fn rooms[S, M](most: u32, term: u64, take l: Ledger[S, M]) -> Rooms[S, M] {
+/// Capture the sealed snapshot once. Incomplete supervision requires a new launch.
+pub fn rooms[S, M](most: u32, take context: TermContext, take l: Ledger[S, M]) -> Rooms[S, M] {
+    let pending = pending_owners(context)
+    let TermContext(term: take term, ..) = take context
     Rooms(
         rooms: most,
         l: take l,
@@ -255,9 +342,9 @@ pub fn rooms[S, M](most: u32, term: u64, take l: Ledger[S, M]) -> Rooms[S, M] {
         relaying: None,
         unix_s: 0,
         empty_idle_ns: DEFAULT_TIMING.empty_idle_ns,
-        term: term,
-        term_fence: Fenced,
-        prior_retired: false,
+        term: take term,
+        term_fence: Unsent,
+        pending_owners: take pending,
         term_reported: false,
         floors: list.new(),
         holds: list.new(),
@@ -275,65 +362,82 @@ pub fn empty_idle[S, M](mut p: Rooms[S, M], idle_ns: u64) {
 /// place answers the term fence (`take_room_term`, `ack_room_term`) with `Serving(term)`.
 pub fn relay_rooms[S, M](mut p: Rooms[S, M], take r: Relaying) {
     p.relaying = Some(take r)
+    if let Superseded(_) = p.term_fence {
+        return
+    }
+    p.term_reported = false
     p.term_fence = Unsent
 }
 
 /// The pool's serving term.
-pub fn serving_term[S, M](p: Rooms[S, M]) -> u64 {
-    p.term
+pub fn serving_term[S, M](p: Rooms[S, M]) -> ServingTerm {
+    clone(p.term)
 }
 
-/// Whether the serving term is proven: the relay place (if any) fenced every earlier
-/// term's TURN authority and the caller retired every earlier owner's SFU authority.
-/// A bare term number is never enough.
 pub fn term_proven[S, M](p: Rooms[S, M]) -> bool {
-    p.term_fence == Fenced && p.prior_retired
+    let Some(pending) = view p.pending_owners else {
+        return false
+    }
+    p.term_fence == Fenced && list.len(pending) == 0
 }
 
-/// Record the caller's positive evidence that every owner before `term` is retired.
-/// Evidence for another term is ignored.
-pub fn retire_prior[S, M](mut p: Rooms[S, M], term: u64) {
-    if term == p.term {
-        p.prior_retired = true
+pub fn retire_external[S, M](mut p: Rooms[S, M], term: ServingTerm, owner: u64) {
+    if term != p.term {
+        return
+    }
+    if let Some(mut pending) = p.pending_owners {
+        for i in 0u64 .. list.len(pending) {
+            if pending[i] == owner {
+                let _ = list.remove(mut pending, i)
+                break
+            }
+        }
     }
     settle_seals(mut p)
 }
 
 /// The serving term to fence at the relay place, once, until it is answered or re-armed.
-pub fn take_room_term[S, M](mut p: Rooms[S, M]) -> Option[u64] {
-    if p.term_fence != Unsent {
+pub fn take_room_term[S, M](mut p: Rooms[S, M]) -> Option[ServingTerm] {
+    if let None = p.relaying {
+        return None
+    }
+    if p.term_fence != Unsent || !valid_term(p.term) {
         return None
     }
     p.term_fence = Sent
-    Some(p.term)
+    Some(clone(p.term))
 }
 
 /// Record the relay place's answer to the term fence.
 pub fn ack_room_term[S, M](mut p: Rooms[S, M], outcome: RelayTermOutcome) {
-    match p.term_fence {
-        Fenced | Superseded(_) => return,
-        _ => (),
+    if p.term_fence != Sent {
+        return
     }
-    let term = p.term
+    let term = clone(p.term)
     match outcome {
         Serving(t) => {
             if t == term {
                 p.term_fence = Fenced
-            } else if t > term {
-                p.term_fence = Superseded(t)
-                push_critical_report(mut p, TermSuperseded(term: term, by: t))
+            } else if later_term(t, term) {
+                p.term_fence = Superseded(clone(t))
+                push_critical_report(mut p, TermSuperseded(term: clone(term), by: clone(t)))
             } else {
                 p.term_fence = Unacknowledged(Failed)
-                push_critical_report(mut p, TermUnacknowledged(term: term, error: Failed))
+                push_critical_report(mut p, TermUnacknowledged(term: clone(term), error: Failed))
             }
         },
         Superseded(by) => {
-            p.term_fence = Superseded(by)
-            push_critical_report(mut p, TermSuperseded(term: term, by: by))
+            if !later_term(by, term) {
+                p.term_fence = Unacknowledged(Failed)
+                push_critical_report(mut p, TermUnacknowledged(term: take term, error: Failed))
+                return
+            }
+            p.term_fence = Superseded(clone(by))
+            push_critical_report(mut p, TermSuperseded(term: clone(term), by: clone(by)))
         },
         Refused(e) => {
             p.term_fence = Unacknowledged(e)
-            push_critical_report(mut p, TermUnacknowledged(term: term, error: e))
+            push_critical_report(mut p, TermUnacknowledged(term: clone(term), error: e))
         },
     }
     settle_seals(mut p)
@@ -416,10 +520,10 @@ fn settle_seals[S, M](mut p: Rooms[S, M]) {
     if !term_proven(p) {
         return
     }
-    let term = p.term
+    let term = clone(p.term)
     if !p.term_reported {
         p.term_reported = true
-        push_critical_report(mut p, TermServing(term: term))
+        push_critical_report(mut p, TermServing(term: clone(term)))
     }
     let mut i = 0u64
     while i < list.len(p.holds) {
@@ -429,7 +533,14 @@ fn settle_seals[S, M](mut p: Rooms[S, M]) {
             push_critical_report(
                 mut p,
                 ScopeSealed(
-                    proof: SealProof(key: h.key, through: h.through, token: h.token, term: term),
+                    proof: SealProof(
+                        fields: SealFields(
+                            key: h.key,
+                            through: h.through,
+                            token: h.token,
+                            term: clone(term),
+                        ),
+                    ),
                 ),
             )
             continue

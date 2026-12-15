@@ -128,18 +128,39 @@ pub type RelayRevokeRequest: send {
     ack: Sender[RelayRevokeOutcome]
 }
 
+pub type ServingTerm: key + codec + shareable + send {
+    domain: (u64, u64),
+    group: String,
+    incarnation: u64,
+    generation: u64
+}
+
+pub fn valid_term(t: ServingTerm) -> bool {
+    t.domain != (0u64, 0u64) && t.generation != 0
+}
+
+/// Generations are ordered only within one supervision scope.
+pub fn later_term(next: ServingTerm, current: ServingTerm) -> bool {
+    valid_term(next)
+        && valid_term(current)
+        && next.domain == current.domain
+        && next.group == current.group
+        && next.incarnation == current.incarnation
+        && next.generation > current.generation
+}
+
 /// The relay place's answer to a serving-term fence. `Serving(t)`: the relay is keyed to
 /// term `t`, every allocation made under an earlier term is torn down and every credential
 /// minted under one is refused. `Superseded(t)`: the relay already serves the later term `t`.
 pub type RelayTermOutcome: key + codec + send =
-    Serving(u64)
-    | Superseded(u64)
+    Serving(ServingTerm)
+    | Superseded(ServingTerm)
     | Refused(RelayRevokeError)
 
 /// Fence the relay place at serving term `term`: the effect owner's own proof that no
 /// earlier-term owner's TURN authority survives.
 pub type RelayTermRequest: send {
-    term: u64,
+    term: ServingTerm,
     ack: Sender[RelayTermOutcome]
 }
 
@@ -149,10 +170,23 @@ pub type RelayRequest: send = Revoke(RelayRevokeRequest) | Term(RelayTermRequest
 /// The TURN master of serving term `term`, derived from the base `master` (which needs
 /// `kdf`) with `uses`. Signaling mints with `uses` "mac", the relay place keys with "mac kdf".
 /// Credentials minted under one term never authenticate at a relay keyed to another.
-pub fn term_master(master: Secret, term: u64, uses: String) -> Result[Secret, turn.TurnError] {
-    let mut data: Bytes = list.with_capacity(20)
-    put_decimal(mut data, term)
-    let keyed = secret.derive_hmac_sha256(master, b"hirsel.ai/webrtc_sfu serving term ", data, uses)
+pub fn term_master(
+    master: Secret,
+    term: ServingTerm,
+    uses: String,
+) -> Result[Secret, turn.TurnError] {
+    if !valid_term(term) {
+        return Error(Config)
+    }
+    let co: std.codec.Codec[ServingTerm] = std.codec.of()
+    let mut data: Bytes = list.new()
+    std.codec.encode(co, mut data, term) ?=> |_| Config
+    let keyed = secret.derive_hmac_sha256(
+        master,
+        b"hirsel.ai/webrtc_sfu scoped serving term ",
+        data,
+        uses,
+    )
         ?=> |_| Config
     Ok(keyed)
 }

@@ -12,6 +12,7 @@ fn sfu_bound(
     Ok(Named(runner.BoundCaller(
         caller: store.Caller(issuer: 2u8, subject: runner.fixture.presented(credential)),
         expires_at_ms: None,
+        origin: None,
     )))
 }
 
@@ -485,7 +486,7 @@ fn answer_case(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
-        term: 1,
+        context: law_context(),
         net: net,
         clock: c,
         random: random,
@@ -818,7 +819,7 @@ fn spoke_offers_reach_the_service_alone(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
-        term: 1,
+        context: law_context(),
         net: net,
         clock: c,
         random: random,
@@ -937,7 +938,7 @@ fn startup_pool(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
-        term: 1,
+        context: law_context(),
         net: net,
         clock: c,
         random: random,
@@ -1148,7 +1149,7 @@ fn serve_pool_returns_reports_closed_on_owner_loss(
         signal.Signal,
     ] = signal.Pool(
         tasks: tasks,
-        term: 1,
+        context: law_context(),
         net: net,
         clock: c,
         random: random,

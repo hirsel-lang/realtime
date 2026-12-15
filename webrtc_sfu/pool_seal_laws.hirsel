@@ -83,13 +83,36 @@ fn seal_leave(mut rooms: signal.Rooms[u32, signal.Signal], room: peer.RoomId, wh
     signal.enter(mut rooms, room, take left)
 }
 
-// Fence the serving term at the relay and retire every earlier owner, as `serve_pool`
-// does once the relay place answers `Serving` and the caller sends `PriorRetired`.
+fn law_term(generation: u64) -> signal.ServingTerm {
+    signal.ServingTerm(domain: (11, 12), group: "pool", incarnation: 7, generation: generation)
+}
+
+fn law_evidence(t: signal.ServingTerm, retired: bool) -> signal.SupervisionEvidence {
+    signal.SupervisionEvidence(
+        domain: t.domain,
+        group: clone(t.group),
+        incarnation: t.incarnation,
+        generation: t.generation,
+        prior_retired: retired,
+    )
+}
+
+fn law_context() -> signal.TermContext {
+    let mut earlier: List[signal.EarlierOwner] = list.new()
+    list.push(mut earlier, External(23))
+    signal.TermContext(
+        term: law_term(1),
+        supervision: Some(law_evidence(law_term(1), true)),
+        owners: Some(signal.OwnerInventory(term: law_term(1), earlier: take earlier)),
+    )
+}
+
 fn seal_prove[S](mut rooms: signal.Rooms[S, signal.Signal]) {
     if let Some(t) = signal.take_room_term(mut rooms) {
         signal.ack_room_term(mut rooms, Serving(t))
     }
-    signal.retire_prior(mut rooms, signal.serving_term(rooms))
+    let term = signal.serving_term(rooms)
+    signal.retire_external(mut rooms, term, 23)
 }
 
 // A pool at term 1 whose relay place has not yet answered the term fence.
@@ -111,7 +134,7 @@ fn sealed(reports: List[signal.PoolReport], token: u64) -> u64 {
     let mut n = 0u64
     for r in reports {
         if let ScopeSealed(proof: p) = r {
-            if p.token == token {
+            if signal.seal_fields(p).token == token {
                 n += 1
             }
         }
@@ -132,8 +155,8 @@ fn sealed_any(reports: List[signal.PoolReport]) -> u64 {
 fn proof_of(reports: List[signal.PoolReport], token: u64) -> signal.SealProof {
     for r in reports {
         if let ScopeSealed(proof: p) = r {
-            if p.token == token {
-                return p
+            if signal.seal_fields(p).token == token {
+                return clone(p)
             }
         }
     }
@@ -167,12 +190,236 @@ fn seal_ack_all[S](
     }
 }
 
+fn scoped_context() -> signal.TermContext {
+    let mut earlier: List[signal.EarlierOwner] = list.new()
+    list.push(mut earlier, Supervised(law_term(1)))
+    list.push(mut earlier, External(23))
+    list.push(mut earlier, External(24))
+    signal.TermContext(
+        term: law_term(2),
+        supervision: Some(law_evidence(law_term(2), true)),
+        owners: Some(signal.OwnerInventory(term: law_term(2), earlier: take earlier)),
+    )
+}
+
+fn scoped_pool(take context: signal.TermContext) -> signal.Rooms[(), signal.Signal] {
+    let mut rooms = signal.rooms(4, take context, law_ledger(2, 2))
+    signal.relay_rooms(
+        mut rooms,
+        signal.Relaying(
+            master: master("mac"),
+            plan: plan_with_lifetime(600, None),
+            random: provide.random(7490),
+        ),
+    )
+    signal.seal_rooms(mut rooms, seal_key(0x41), 3, 12)
+    take rooms
+}
+
+fn scoped_held(mut rooms: signal.Rooms[(), signal.Signal]) {
+    if signal.term_proven(rooms)
+        || signal.pending_seals(rooms) != 1
+        || sealed_any(signal.take_reports(mut rooms)) != 0 {
+        fail("incomplete scoped evidence released a drain")
+    }
+}
+
+fn scoped_refuse(take context: signal.TermContext, ack: signal.ServingTerm) {
+    let mut rooms = scoped_pool(take context)
+    if signal.take_room_term(mut rooms) != Some(law_term(2)) {
+        fail("the relay request lost the current scope")
+    }
+    signal.ack_room_term(mut rooms, Serving(clone(ack)))
+    signal.retire_external(mut rooms, law_term(2), 23)
+    signal.retire_external(mut rooms, law_term(2), 24)
+    scoped_held(mut rooms)
+}
+
+fn other_terms() -> List[signal.ServingTerm] {
+    let mut terms: List[signal.ServingTerm] = list.new()
+    let mut hi = law_term(2)
+    hi.domain = (10, 12)
+    list.push(mut terms, take hi)
+    let mut lo = law_term(2)
+    lo.domain = (11, 13)
+    list.push(mut terms, take lo)
+    let mut group = law_term(2)
+    group.group = "pool2"
+    list.push(mut terms, take group)
+    let mut incarnation = law_term(2)
+    incarnation.incarnation = 8
+    list.push(mut terms, take incarnation)
+    list.push(mut terms, law_term(1))
+    take terms
+}
+
+/// bug: a later local order upgrades an absent or negative sealed snapshot.
+/// oracle: even matching external retirements and TURN cannot release the hold.
+@test
+fn scoped_term_requires_positive_startup() {
+    let mut absent = scoped_context()
+    absent.supervision = None
+    scoped_refuse(take absent, law_term(2))
+    let mut negative = scoped_context()
+    negative.supervision = Some(law_evidence(law_term(2), false))
+    scoped_refuse(take negative, law_term(2))
+    let mut unknown = scoped_context()
+    unknown.owners = None
+    scoped_refuse(take unknown, law_term(2))
+    let mut ambiguous = scoped_context()
+    if let Some(mut inv) = ambiguous.owners {
+        list.push(mut inv.earlier, External(23))
+    }
+    let mut no_relay = signal.rooms(4, law_context(), law_ledger(2, 2))
+    signal.retire_external(mut no_relay, law_term(1), 23)
+    if signal.take_room_term(mut no_relay) != None || signal.term_proven(no_relay) {
+        fail("a pool without a relay issued a term request")
+    }
+    let mut duplicate = scoped_pool(take ambiguous)
+    let _ = signal.take_room_term(mut duplicate)
+    signal.ack_room_term(mut duplicate, Serving(law_term(2)))
+    signal.retire_external(mut duplicate, law_term(2), 23)
+    signal.retire_external(mut duplicate, law_term(2), 24)
+    signal.retire_external(mut duplicate, law_term(2), 23)
+    scoped_held(mut duplicate)
+}
+
+/// bug: a partial scope match transfers a supervisor fact or a TURN key.
+/// oracle: changing either domain word, group, incarnation or generation changes
+/// the derived MAC and invalidates each independently supplied fact.
+@test
+fn scoped_term_checks_each_coordinate() {
+    let current = law_term(2)
+    let key = result.unwrap(signal.term_master(master("kdf"), current, "mac"))
+    let tag = result.unwrap(secret.hmac_sha256(key, b"check"))
+    for other in other_terms() {
+        let mut context = scoped_context()
+        context.supervision = Some(law_evidence(other, true))
+        scoped_refuse(take context, current)
+        let mut wrong_inventory = scoped_context()
+        if let Some(mut inv) = wrong_inventory.owners {
+            inv.term = clone(other)
+        }
+        scoped_refuse(take wrong_inventory, current)
+        let foreign = result.unwrap(signal.term_master(master("kdf"), other, "mac"))
+        if result.unwrap(secret.hmac_sha256(foreign, b"check")) == tag {
+            fail("a different scope derived the current TURN key")
+        }
+    }
+    let mut zero = law_term(2)
+    zero.domain = (0, 0)
+    if signal.valid_term(zero) || signal.valid_term(law_term(0)) {
+        fail("a zero domain or generation identified a term")
+    }
+    if let Ok(_) = signal.term_master(master("kdf"), zero, "mac") {
+        fail("a zero domain derived a TURN key")
+    }
+    if let Ok(_) = signal.term_master(master("kdf"), law_term(0), "mac") {
+        fail("a zero generation derived a TURN key")
+    }
+}
+
+/// bug: a claimed supervised owner belongs to another execution scope or is current.
+/// oracle: only strictly earlier generations within the same boundary are covered.
+@test
+fn scoped_term_checks_supervised_predecessors() {
+    for other in other_terms() {
+        let mut prior = clone(other)
+        prior.generation = 1
+        if prior != law_term(1) {
+            let mut context = scoped_context()
+            if let Some(mut inv) = context.owners {
+                list.push(mut inv.earlier, Supervised(take prior))
+            }
+            scoped_refuse(take context, law_term(2))
+        }
+    }
+    let mut current = scoped_context()
+    if let Some(mut inv) = current.owners {
+        list.push(mut inv.earlier, Supervised(law_term(2)))
+    }
+    scoped_refuse(take current, law_term(2))
+}
+
+/// bug: one owner's confirmation covers another, or a stale proof settles a new term.
+/// oracle: both external IDs must retire under the current tuple, in addition to
+/// supervision and TURN. Only that tuple accepts the resulting proof.
+@test
+fn scoped_term_requires_every_owner_and_current_proof() {
+    let mut rooms = scoped_pool(scoped_context())
+    signal.ack_room_term(mut rooms, Serving(law_term(2)))
+    if signal.take_room_term(mut rooms) != Some(law_term(2)) {
+        fail("an unsolicited answer fenced the relay")
+    }
+    signal.ack_room_term(mut rooms, Serving(law_term(2)))
+    scoped_held(mut rooms)
+    signal.retire_external(mut rooms, law_term(2), 23)
+    signal.retire_external(mut rooms, law_term(2), 23)
+    signal.retire_external(mut rooms, law_term(2), 25)
+    for other in other_terms() {
+        signal.retire_external(mut rooms, other, 24)
+    }
+    scoped_held(mut rooms)
+    signal.retire_external(mut rooms, law_term(2), 24)
+    let reports = signal.take_reports(mut rooms)
+    if !signal.term_proven(rooms) || sealed(reports, 12) != 1 {
+        fail("complete scoped coverage did not release exactly one seal")
+    }
+    let proof = proof_of(reports, 12)
+    if signal.proof_admissible(proof, law_term(2), None)
+        || signal.proof_admissible(proof, law_term(2), Some(law_evidence(law_term(2), false))) {
+        fail("unproven current supervision admitted a proof")
+    }
+    if !signal.proof_admissible(proof, law_term(2), Some(law_evidence(law_term(2), true))) {
+        fail("the current term rejected its own proof")
+    }
+    for other in other_terms() {
+        if signal.proof_admissible(proof, law_term(2), Some(law_evidence(other, true))) {
+            fail("a mismatched current snapshot admitted a proof")
+        }
+        if signal.proof_admissible(proof, other, Some(law_evidence(other, true))) {
+            fail("a foreign term accepted a seal proof")
+        }
+    }
+}
+
+/// bug: TURN acknowledges another owner, or a replacement inherits a prior answer.
+/// oracle: require a requested Serving for the entire current term on this link.
+@test
+fn scoped_term_requires_same_turn_ack() {
+    for other in other_terms() {
+        scoped_refuse(scoped_context(), other)
+    }
+    scoped_refuse(scoped_context(), law_term(3))
+    let mut rooms = scoped_pool(scoped_context())
+    signal.retire_external(mut rooms, law_term(2), 23)
+    signal.retire_external(mut rooms, law_term(2), 24)
+    scoped_held(mut rooms)
+    let _ = signal.take_room_term(mut rooms)
+    signal.ack_room_term(mut rooms, Serving(law_term(2)))
+    if sealed(signal.take_reports(mut rooms), 12) != 1 {
+        fail("the matching TURN answer did not release a seal")
+    }
+    let mut pump = signal.revoke_pump(None)
+    let (to, _from): (Sender[signal.RelayRequest], Receiver[signal.RelayRequest]) = channel.new(1)
+    signal.replace_relay_pump(mut pump, mut rooms, take to)
+    signal.seal_rooms(mut rooms, seal_key(0x41), 3, 13)
+    scoped_held(mut rooms)
+    if signal.take_room_term(mut rooms) != Some(law_term(2)) {
+        fail("a replacement inherited the old relay acknowledgement")
+    }
+    signal.ack_room_term(mut rooms, Serving(law_term(2)))
+    if sealed(signal.take_reports(mut rooms), 13) != 1 {
+        fail("a replacement's matching acknowledgement did not release the seal")
+    }
+}
+
 /// bug: a seal over a set that is already empty never answers (the caller can never
 /// prove it), or answers on a bare term number before the relay place fenced the earlier
 /// terms' TURN authority and the caller retired the earlier owner; or a successor accepts
 /// a proof minted under an earlier term.
 /// oracle: docs-by-hand from the 4761e contract: an empty `(A, 3)` seal answers exactly
-/// once, and only after both `Serving(1)` from the relay and `PriorRetired(1)`; evidence
+/// once, and only after both `Serving(1)` from the relay and external retirement for term 1; evidence
 /// for term 2, a lost or refused term fence, and a `Superseded(2)` answer are never proof;
 /// the proof carries term 1, which `proof_admissible` accepts at term 1 and refuses at 2;
 /// a replay after the answer is answered again.
@@ -182,17 +429,17 @@ fn seal_of_an_empty_set_answers_only_under_a_proven_term() -> Result[(), turn.Tu
     // An owner whose relay answers that a later term already serves is never proven.
     let mut stale = unfenced_pool(7480)
     signal.seal_rooms(mut stale, key, 3, 11)
-    signal.retire_prior(mut stale, 1)
-    let Some(1u64) = signal.take_room_term(mut stale) else {
+    signal.retire_external(mut stale, law_term(1), 23)
+    if signal.take_room_term(mut stale) != Some(law_term(1)) {
         fail("the relay pool did not ask the relay to fence term 1")
     }
-    signal.ack_room_term(mut stale, Superseded(2))
-    signal.ack_room_term(mut stale, Serving(1))
+    signal.ack_room_term(mut stale, Superseded(law_term(2)))
+    signal.ack_room_term(mut stale, Serving(law_term(1)))
     let mut saw_superseded = false
     let reps0 = signal.take_reports(mut stale)
     for r in reps0 {
-        if let TermSuperseded(term: 1, by: 2) = r {
-            saw_superseded = true
+        if let TermSuperseded(term: t, by: next) = r {
+            saw_superseded = t == law_term(1) && next == law_term(2)
         }
     }
     if !saw_superseded || sealed_any(reps0) != 0 || signal.term_proven(stale) {
@@ -205,49 +452,53 @@ fn seal_of_an_empty_set_answers_only_under_a_proven_term() -> Result[(), turn.Tu
         fail("an empty seal counted an admission or was not held")
     }
     // Retiring another term's owner is not evidence for this term.
-    signal.retire_prior(mut rooms, 2)
+    signal.retire_external(mut rooms, law_term(2), 23)
     if sealed_any(signal.take_reports(mut rooms)) != 0 {
         fail("evidence for term 2 proved term 1")
     }
-    signal.retire_prior(mut rooms, 1)
+    signal.retire_external(mut rooms, law_term(1), 23)
     if sealed_any(signal.take_reports(mut rooms)) != 0 {
         fail("a seal answered before the relay fenced the term")
     }
     // A term fence lost on the way is retried, never taken as proof.
-    let Some(1u64) = signal.take_room_term(mut rooms) else {
+    if signal.take_room_term(mut rooms) != Some(law_term(1)) {
         fail("the relay pool did not ask the relay to fence term 1")
     }
     signal.ack_room_term(mut rooms, Refused(Closed))
     let reps1 = signal.take_reports(mut rooms)
     let mut saw_unack = false
     for r in reps1 {
-        if let TermUnacknowledged(term: 1, error: Closed) = r {
-            saw_unack = true
+        if let TermUnacknowledged(term: t, error: Closed) = r {
+            saw_unack = t == law_term(1)
         }
     }
     if !saw_unack || sealed_any(reps1) != 0 {
         fail("a lost term fence was not surfaced or was taken as proof")
     }
     let _ = signal.retry_room_revokes(mut rooms)
-    let Some(1u64) = signal.take_room_term(mut rooms) else {
+    if signal.take_room_term(mut rooms) != Some(law_term(1)) {
         fail("the retried term fence was not sent again")
     }
-    signal.ack_room_term(mut rooms, Serving(1))
+    signal.ack_room_term(mut rooms, Serving(law_term(1)))
     let reps2 = signal.take_reports(mut rooms)
     let mut serving = 0u64
     for r in reps2 {
-        if let TermServing(term: 1) = r {
-            serving += 1
+        if let TermServing(term: t) = r {
+            if t == law_term(1) {
+                serving += 1
+            }
         }
     }
     if serving != 1 || sealed(reps2, 11) != 1 || signal.pending_seals(rooms) != 0 {
         fail("the empty seal did not answer exactly once under the proven term")
     }
     let proof = proof_of(reps2, 11)
-    if proof.key != key || proof.through != 3 || proof.term != 1 {
+    let fields = signal.seal_fields(proof)
+    if fields.key != key || fields.through != 3 || fields.term != law_term(1) {
         fail("the seal proof names another scope, floor or term")
     }
-    if !signal.proof_admissible(proof, 1) || signal.proof_admissible(proof, 2) {
+    if !signal.proof_admissible(proof, law_term(1), Some(law_evidence(law_term(1), true)))
+        || signal.proof_admissible(proof, law_term(2), Some(law_evidence(law_term(2), true))) {
         fail("a proof was judged by something other than its serving term")
     }
     // A replay after the answer is a new hold over the same (empty) set.
@@ -468,12 +719,19 @@ fn tighten_room_deadline_reports_live_turn_subjects_until_applied() -> Result[()
     Ok(())
 }
 
-fn term_ask(to: Sender[signal.RelayRequest], term: u64) -> signal.RelayTermOutcome waits {
+fn term_ask(
+    to: Sender[signal.RelayRequest],
+    term: signal.ServingTerm,
+) -> signal.RelayTermOutcome waits {
     let (
         ack_to,
         ack_from,
     ): (Sender[signal.RelayTermOutcome], Receiver[signal.RelayTermOutcome]) = channel.new(1)
-    result.unwrap(channel.send(to, Term(signal.RelayTermRequest(term: term, ack: take ack_to))))
+    result
+        .unwrap(channel.send(
+        to,
+        Term(signal.RelayTermRequest(term: clone(term), ack: take ack_to)),
+    ))
     let Ok(outcome) = channel.receive(ack_from) else {
         fail("the relay place dropped a term fence unanswered")
     }
@@ -521,14 +779,19 @@ fn turn_runtime_term_fence_rekeys_and_tears_down_earlier_terms(
     let Allocated(_) = turn.client_state(earlier) else {
         fail("the term-1 client did not allocate")
     }
-    let Serving(1u64) = term_ask(requests, 1) else {
+    for other in other_terms() {
+        if other != law_term(1) && term_ask(requests, other) != Refused(Failed) {
+            fail("a different supervision scope advanced the relay")
+        }
+    }
+    if term_ask(requests, law_term(1)) != Serving(law_term(1)) {
         fail("the serving term was not answered Serving again")
     }
-    let Serving(2u64) = term_ask(requests, 2) else {
+    if term_ask(requests, law_term(2)) != Serving(law_term(2)) {
         fail("the later term was not answered Serving")
     }
     relay_net_drain(mut served)
-    let Superseded(2u64) = term_ask(requests, 1) else {
+    if term_ask(requests, law_term(1)) != Superseded(law_term(2)) {
         fail("an earlier term was not answered Superseded")
     }
     let later = relay_net_open_in(mut served, 6, rnd, 2)
@@ -557,7 +820,7 @@ fn rejoin_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 39300)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, 1, law_ledger(2, 2)),
+        p: signal.rooms(4, law_context(), law_ledger(2, 2)),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),

@@ -13,8 +13,10 @@
 // Stdout reports service startup, bound endpoints, allocations, revocations and refusals.
 const SECOND: u64 = 1000000000
 
-// The one serving term of a single-host process.
-const SERVING_TERM: u64 = 1
+// Local key separation only. Standalone startup has no supervision evidence.
+fn local_term() -> webrtc_sfu.signal.ServingTerm {
+    webrtc_sfu.signal.ServingTerm(domain: (0, 1), group: "local", incarnation: 0, generation: 1)
+}
 
 // The service and the clients are told apart by Caller (RTC-8). The service holds the
 // Place's own room handles, whose Caller the Place config names; it has no session and no
@@ -49,6 +51,7 @@ fn bind_caller(
     Ok(Named(runner.BoundCaller(
         caller: store.Caller(issuer: CLIENT_ISSUER, subject: clone(k.subject)),
         expires_at_ms: None,
+        origin: None,
     )))
 }
 
@@ -427,7 +430,7 @@ fn run(
         config: take relay_config,
         sockets: c.relay_sockets,
         revokes: take revoked,
-        term: SERVING_TERM,
+        term: local_term(),
         ready: take relay_ready,
         until: until,
     )
@@ -517,15 +520,12 @@ fn run(
             Open(name: name, seat: take seat, limits: c.limits, embed: take embed),
         )
     }
-    // The relay master is drawn fresh for this process, so no earlier owner holds a credential
-    // the relay accepts, and the earlier process's SFU died with it.
-    let _ = channel.send(order_to, PriorRetired(term: SERVING_TERM))
     let pool: webrtc_sfu.signal.Pool[
         List[Bytes],
         webrtc_sfu.signal.Signal,
     ] = webrtc_sfu.signal.Pool(
         tasks,
-        term: SERVING_TERM,
+        context: webrtc_sfu.signal.TermContext(term: local_term(), supervision: None, owners: None),
         net: n,
         clock,
         random,

@@ -87,7 +87,7 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 39100)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, 1, law_ledger(2, 4)),
+        p: signal.rooms(4, law_context(), law_ledger(2, 4)),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),
@@ -278,7 +278,7 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
     let fixture = hall(net, clock, 39200)
     let mut t = PoolSig(
         h: take fixture,
-        p: signal.rooms(4, 1, signal.ledger(take free, 4, session, law_client())),
+        p: signal.rooms(4, law_context(), signal.ledger(take free, 4, session, law_client())),
         stalled: None,
         answered: list.new(),
         pubs: list.new(),

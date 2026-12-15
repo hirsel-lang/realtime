@@ -32,7 +32,7 @@ pub type Start: send {
     // The base master each serving term's key derives from (`signal.term_master`; it
     // needs `kdf`), and the term the relay starts keyed to.
     master: Secret,
-    term: u64,
+    term: signal.ServingTerm,
     nonce: Secret,
     config: turn.RelayConfig,
     sockets: signal.RelaySocketPlan,
@@ -131,7 +131,7 @@ type Runtime {
     nonce: Secret,
     config: turn.RelayConfig,
     pool: List[Addr],
-    term: u64
+    term: signal.ServingTerm
 }
 
 fn now_of(clock: Clock) -> turn.Now {
@@ -522,13 +522,17 @@ fn on_request(mut s: Runtime, take req: signal.RelayRequest) -> Result[(), turn.
 // earlier term fails authentication from then on. The current term answers `Serving`
 // again (idempotent); an earlier one is answered `Superseded`.
 fn on_term(mut s: Runtime, take req: signal.RelayTermRequest) -> Result[(), turn.TurnError] waits {
-    let signal.RelayTermRequest(term: term, ack: take ack) = take req
-    if term < s.term {
-        let _ = channel.try_send(ack, Superseded(s.term))
+    let signal.RelayTermRequest(term: take term, ack: take ack) = take req
+    if signal.later_term(s.term, term) {
+        let _ = channel.try_send(ack, Superseded(clone(s.term)))
         return Ok(())
     }
     if term == s.term {
-        let _ = channel.try_send(ack, Serving(term))
+        let _ = channel.try_send(ack, Serving(take term))
+        return Ok(())
+    }
+    if !signal.later_term(term, s.term) {
+        let _ = channel.try_send(ack, Refused(Failed))
         return Ok(())
     }
     let rekeyed = match signal.term_master(s.master, term, "mac kdf") {
@@ -555,9 +559,9 @@ fn on_term(mut s: Runtime, take req: signal.RelayTermRequest) -> Result[(), turn
     s.allocation_revision = 0xffffffffffffffffu64
     match sync_allocations(mut s) {
         Ok(()) => {
-            s.term = term
-            say_number(s.out, "turn term", term)
-            let _ = channel.try_send(ack, Serving(term))
+            s.term = clone(term)
+            say_number(s.out, "turn term", term.generation)
+            let _ = channel.try_send(ack, Serving(take term))
             Ok(())
         },
         Error(e) => {
@@ -646,7 +650,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         tcp_ip,
         media,
         master: take master,
-        term,
+        term: take term,
         nonce: take nonce,
         config: take config,
         sockets,
@@ -743,7 +747,7 @@ pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
         nonce: take nonce,
         config: take config,
         pool: take pool_addrs,
-        term: term,
+        term: take term,
     )
     say_endpoint(out, "turn UDP bound", local)
     say_endpoint(out, "turn TCP bound", tcp_bound)
