@@ -1896,3 +1896,494 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
     let _ = (take u2, take pw2)
     Ok(())
 }
+
+fn law_pool(seed: u64, with_relay: bool) -> (units.Unit, signal.Rooms[u32, signal.Signal]) {
+    let rnd = provide.random(seed)
+    let (test_clock, _hand) = provide.clock(0, MINT_UNIX * 1000)
+    let plane = units.Plane(inflight: 4, rooms: 4, media_take: 64)
+    let (
+        doors,
+        take control,
+        take media,
+    ) = result.unwrap(units.inboxes_with(SFU_MEDIA, 0, 1, plane, units.DEFAULT_MEDIA_QUEUES))
+    let mut all_doors: List[units.Doors] = list.new()
+    list.push(mut all_doors, take doors)
+    let u = result
+        .unwrap(units.unit_with(
+        rnd,
+        test_clock,
+        0,
+        all_doors,
+        take control,
+        take media,
+        units.DEFAULT_MEDIA_QUEUES,
+        plane,
+    ))
+    let session = peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 1048576,
+        pacer_packets: 64,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
+    let mut free: List[u64] = list.new()
+    list.push(mut free, 67108864u64)
+    let client = result
+        .unwrap(signal.client_reservation(
+        signal.DEFAULT_FUNDING,
+        (None : Option[u32]),
+        (None : Option[signal.Signal]),
+    ))
+    let mut rooms: signal.Rooms[
+        u32,
+        signal.Signal,
+    ] = signal.rooms(4, signal.ledger(take free, 16, session, client))
+    if with_relay {
+        let p600 = plan_with_lifetime(600, None)
+        signal.relay_rooms(
+            mut rooms,
+            signal.Relaying(master: master("mac"), plan: take p600, random: rnd),
+        )
+    }
+    signal.wall_rooms(mut rooms, MINT_UNIX)
+    (take u, take rooms)
+}
+
+fn law_embed() -> signal.Embed[signal.Signal] {
+    signal.Embed(
+        wrap: fn(take s: signal.Signal) -> signal.Signal {
+            take s
+        },
+        unwrap: fn(take s: signal.Signal) -> Option[signal.Signal] {
+            Some(take s)
+        },
+        admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
+            signal.PeerRights(publish: true, expires_unix_s: None)
+        },
+    )
+}
+
+fn count_admission_fenced(
+    reports: List[signal.PoolReport],
+    room: peer.RoomId,
+    peer_num: u32,
+    epoch: u64,
+) -> u64 {
+    let mut n = 0u64
+    for r in reports {
+        if let AdmissionFenced(room: rm, peer: p, epoch: e, ..) = r {
+            if rm == room && p == peer_num && e == epoch {
+                n += 1
+            }
+        }
+    }
+    n
+}
+
+fn count_any_admission_fenced(reports: List[signal.PoolReport]) -> u64 {
+    let mut n = 0u64
+    for r in reports {
+        if let AdmissionFenced(..) = r {
+            n += 1
+        }
+    }
+    n
+}
+
+/// bug: closed-room Applied revokes silently delete closed_relays without a positive
+/// pool-owner completion report, or delayed/duplicate replies confuse reused peer IDs
+/// across epochs or reopened rooms with the same RoomName.
+/// oracle: PoolReport.AdmissionFenced(name, room, peer, epoch) fires strictly once per
+/// exact admission after both SFU fence and relay Applied(_); delayed Applied for an
+/// earlier epoch does not complete a reused peer ID's newer epoch; room closure emits
+/// Closed without premature AdmissionFenced; reopening the same RoomName allocates a
+/// distinct RoomId while closed-room Refused + replace_relay_pump retry + Applied
+/// completes the exact closed admission; duplicate replies emit zero extra reports.
+@test
+fn pool_admission_fenced_closed_room_retry_and_reopen_disambiguates_peer_reuse() -> Result[
+    (),
+    turn.TurnError,
+] {
+    let (take u0, take r0) = law_pool(7467, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    let name = signal.room_name(b"reopen-call")
+    let room1 = option
+        .unwrap(signal.open_room(mut rooms, mut u, name, revoke_limits(), law_embed()))
+    signal.step_rooms(mut rooms, mut u, 100)
+    let _ = signal.take_reports(mut rooms)
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x88
+    let p_part: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(1u32)), true)
+    let p_j1: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(5, store.Caller(issuer: 2, subject: b"p5-a"))
+    let p_end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room1, take p_part)
+    signal.enter(mut rooms, room1, take p_j1)
+    signal.enter(mut rooms, room1, take p_end)
+    let Gen(id: _, epoch: ep1) = option.unwrap(signal.room_participant(rooms, room1, 5))
+    let (
+        rev1_to,
+        rev1_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    let mut rp = signal.revoke_pump(Some(take rev1_to))
+    // Peer 5 (ep1) leaves -> revoke #1 is in flight, NOT yet acked.
+    let p_l1: runner.room_client.RoomIn[u32, signal.Signal] = Left(5)
+    signal.enter(mut rooms, room1, take p_l1)
+    signal.step_rooms(mut rooms, mut u, 200)
+    signal.pump_revokes(mut rp, mut rooms)
+    if count_any_admission_fenced(signal.take_reports(mut rooms)) != 0 {
+        fail("emitted AdmissionFenced before relay Applied")
+    }
+    let Ok(take req1) = channel.try_receive(rev1_from) else {
+        fail("missing revoke #1 for peer 5 epoch 1")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack1) = take req1
+    // Peer ID 5 is reused at a new epoch (ep2) while revoke #1 is still in flight.
+    let p_j2: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(5, store.Caller(issuer: 2, subject: b"p5-b"))
+    signal.enter(mut rooms, room1, take p_j2)
+    let Gen(id: _, epoch: ep2) = option.unwrap(signal.room_participant(rooms, room1, 5))
+    if ep2 == ep1 {
+        fail("reused peer ID did not advance epoch")
+    }
+    // Delayed Applied for revoke #1 completes strictly (room1, 5, ep1), not ep2.
+    let _ = channel.try_send(ack1, Applied(1))
+    signal.pump_revokes(mut rp, mut rooms)
+    let reps1 = signal.take_reports(mut rooms)
+    if count_admission_fenced(reps1, room1, 5, ep1) != 1
+        || count_admission_fenced(reps1, room1, 5, ep2) != 0
+        || signal.room_participant(rooms, room1, 5) == None {
+        fail("delayed Applied did not correlate strictly to (room1, 5, ep1)")
+    }
+    // Stale/duplicate ack for revoke #1 is ignored.
+    signal.ack_room_revoke(mut rooms, room1, name, 1, Applied(1))
+    signal.ack_room_revoke(mut rooms, room1, name, 1, Refused(Closed))
+    if list.len(signal.take_reports(mut rooms)) != 0 {
+        fail("duplicate/stale ack for revoke #1 produced spurious reports")
+    }
+    // Close room1 while peer 5 (ep2) is still seated; step until Closed.
+    let Some(closed_id) = signal.close_room(mut rooms, name) else {
+        fail("close_room did not find room1")
+    }
+    if closed_id != room1 {
+        fail("close_room returned unexpected room id")
+    }
+    // Step twice to drive Close through unit 0 and remove room1 into closed_relays.
+    signal.step_rooms(mut rooms, mut u, 300)
+    signal.step_rooms(mut rooms, mut u, 400)
+    let reps_close = signal.take_reports(mut rooms)
+    let mut saw_closed = false
+    for rep in reps_close {
+        if let Closed(room: rm, ..) = rep {
+            if rm == room1 {
+                saw_closed = true
+            }
+        }
+    }
+    if !saw_closed || count_any_admission_fenced(reps_close) != 0 {
+        fail(
+            "room close either missed Closed or prematurely emitted AdmissionFenced before Applied",
+        )
+    }
+    if signal.pool_pending_revokes(rooms) != 1 {
+        fail("closed room did not retain pending revoke in closed_relays")
+    }
+    // Reopen a new room with the SAME RoomName while room1's revoke is still pending.
+    let room2 = option
+        .unwrap(signal.open_room(mut rooms, mut u, name, revoke_limits(), law_embed()))
+    if room2 == room1 {
+        fail("reopened room reused closed RoomId")
+    }
+    signal.step_rooms(mut rooms, mut u, 500)
+    let p_part2: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(1u32)), true)
+    let p_j3: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(5, store.Caller(issuer: 2, subject: b"p5-room2"))
+    let p_end2: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room2, take p_part2)
+    signal.enter(mut rooms, room2, take p_j3)
+    signal.enter(mut rooms, room2, take p_end2)
+    let _ = signal.take_reports(mut rooms)
+    // Pump room1's closed-room revoke, fail it with Refused(Closed), then retry via ReplaceRelay.
+    signal.pump_revokes(mut rp, mut rooms)
+    let Ok(take req2) = channel.try_receive(rev1_from) else {
+        fail("closed-room revoke #2 did not arrive on relay 1")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack2) = take req2
+    let _ = channel.try_send(ack2, Refused(Closed))
+    drop(take rev1_from)
+    signal.pump_revokes(mut rp, mut rooms)
+    let reps_fail = signal.take_reports(mut rooms)
+    let mut saw_unack = false
+    for rep in reps_fail {
+        if let RelayRevokeUnacknowledged(room: rm, error: Closed, ..) = rep {
+            if rm == room1 {
+                saw_unack = true
+            }
+        }
+    }
+    if !saw_unack || count_any_admission_fenced(reps_fail) != 0 {
+        fail(
+            "closed-room Refused did not surface RelayRevokeUnacknowledged or prematurely completed",
+        )
+    }
+    let (
+        rev2_to,
+        rev2_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
+    signal.pump_revokes(mut rp, mut rooms)
+    let Ok(take req2_retry) = channel.try_receive(rev2_from) else {
+        fail("replace_relay_pump did not re-drive closed-room revoke #2")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack2_retry) = take req2_retry
+    let _ = channel.try_send(ack2_retry, Applied(1))
+    signal.pump_revokes(mut rp, mut rooms)
+    let reps_done = signal.take_reports(mut rooms)
+    if count_admission_fenced(reps_done, room1, 5, ep2) != 1
+        || count_any_admission_fenced(reps_done) != 1
+        || signal.pool_pending_revokes(rooms) != 0
+        || signal.room_participant(rooms, room2, 5) == None {
+        fail("closed-room retry Applied did not emit exact AdmissionFenced(room1, 5, ep2)")
+    }
+    // Duplicate Applied for closed room1 revoke #2 emits nothing.
+    signal.ack_room_revoke(mut rooms, room1, name, 2, Applied(1))
+    if list.len(signal.take_reports(mut rooms)) != 0 {
+        fail("duplicate closed-room Applied emitted extra report")
+    }
+    let _ = take rev2_from
+    Ok(())
+}
+
+/// bug: relay-first Confirmed records are dropped when a room closes before SFU Close
+/// finishes, or no-relay admissions fail to emit PoolReport.AdmissionFenced.
+/// oracle: (1) relay-first Applied during Closing holds AdmissionFenced until Close
+/// finishes on units (ignoring stale Refused) and then emits exact AdmissionFenced once;
+/// (2) no-relay admissions emit exact AdmissionFenced on Waiting departure and on room
+/// close once SFU Close finishes.
+@test
+fn pool_admission_fenced_both_ack_orders_and_no_relay() -> Result[(), turn.TurnError] {
+    // 1. Relay-first Confirmed before room removal.
+    let (take u0, take r0) = law_pool(7468, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    let name = signal.room_name(b"relay-first")
+    let room = option.unwrap(signal.open_room(mut rooms, mut u, name, revoke_limits(), law_embed()))
+    signal.step_rooms(mut rooms, mut u, 100)
+    let _ = signal.take_reports(mut rooms)
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0x99
+    let p_part: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(1u32)), true)
+    let p_j: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(9, store.Caller(issuer: 2, subject: b"p9"))
+    let p_end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room, take p_part)
+    signal.enter(mut rooms, room, take p_j)
+    signal.enter(mut rooms, room, take p_end)
+    let Gen(id: _, epoch: ep9) = option.unwrap(signal.room_participant(rooms, room, 9))
+    let _ = signal.close_room(mut rooms, name)
+    // Take revoke immediately BEFORE stepping Close to completion on unit 0.
+    let revs = signal.take_room_revokes(mut rooms)
+    if list.len(revs) != 1 {
+        fail("close_room did not queue relay revoke for seated peer")
+    }
+    let rev_id = revs[0].id
+    // Relay Applied arrives FIRST while SFU Close is still pending -> Confirmed, NOT yet fenced!
+    signal.ack_room_revoke(mut rooms, room, name, rev_id, Applied(1))
+    // Stale Refused after Confirmed must not downgrade or report unacknowledged.
+    signal.ack_room_revoke(mut rooms, room, name, rev_id, Refused(Closed))
+    if count_any_admission_fenced(signal.take_reports(mut rooms)) != 0 {
+        fail("relay-first Applied emitted AdmissionFenced before SFU Close completed")
+    }
+    // Now step SFU Close to completion -> AdmissionFenced MUST be emitted (not dropped!).
+    signal.step_rooms(mut rooms, mut u, 200)
+    signal.step_rooms(mut rooms, mut u, 300)
+    let reps_rf = signal.take_reports(mut rooms)
+    if count_admission_fenced(reps_rf, room, 9, ep9) != 1
+        || signal.pool_pending_revokes(rooms) != 0 {
+        fail("relay-first Confirmed record was dropped or duplicated on room removal")
+    }
+    // 2. No-relay pool: both Waiting departure and close_room emit exact AdmissionFenced.
+    let (take u1, take r1) = law_pool(7469, false)
+    let mut u_nr = take u1
+    let mut rooms_nr = take r1
+    let name_nr = signal.room_name(b"no-relay")
+    let room_nr = option
+        .unwrap(signal.open_room(mut rooms_nr, mut u_nr, name_nr, revoke_limits(), law_embed()))
+    signal.step_rooms(mut rooms_nr, mut u_nr, 100)
+    let _ = signal.take_reports(mut rooms_nr)
+    let nr_part: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(2u32)), true)
+    let nr_j1: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(3, store.Caller(issuer: 2, subject: b"nr3"))
+    let nr_j2: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(4, store.Caller(issuer: 2, subject: b"nr4"))
+    let nr_end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms_nr, room_nr, take nr_part)
+    signal.enter(mut rooms_nr, room_nr, take nr_j1)
+    signal.enter(mut rooms_nr, room_nr, take nr_j2)
+    signal.enter(mut rooms_nr, room_nr, take nr_end)
+    let Gen(id: _, epoch: ep3) = option.unwrap(signal.room_participant(rooms_nr, room_nr, 3))
+    let Gen(id: _, epoch: ep4) = option.unwrap(signal.room_participant(rooms_nr, room_nr, 4))
+    let _ = signal.take_reports(mut rooms_nr)
+    // Peer 3 leaves while Waiting (no relay) -> emits exact AdmissionFenced immediately.
+    let nr_l1: runner.room_client.RoomIn[u32, signal.Signal] = Left(3)
+    signal.enter(mut rooms_nr, room_nr, take nr_l1)
+    let reps_nr1 = signal.take_reports(mut rooms_nr)
+    if count_admission_fenced(reps_nr1, room_nr, 3, ep3) != 1
+        || count_any_admission_fenced(reps_nr1) != 1 {
+        fail("no-relay Waiting departure did not emit exact AdmissionFenced")
+    }
+    // Peer 4 is seated at close_room (no relay) -> NOT emitted before Close finishes, emitted once after.
+    let _ = signal.close_room(mut rooms_nr, name_nr)
+    if count_any_admission_fenced(signal.take_reports(mut rooms_nr)) != 0 {
+        fail("no-relay close_room emitted AdmissionFenced before SFU Close finished")
+    }
+    signal.step_rooms(mut rooms_nr, mut u_nr, 200)
+    signal.step_rooms(mut rooms_nr, mut u_nr, 300)
+    let reps_nr2 = signal.take_reports(mut rooms_nr)
+    if count_admission_fenced(reps_nr2, room_nr, 4, ep4) != 1
+        || count_any_admission_fenced(reps_nr2) != 1 {
+        fail("no-relay close_room did not emit exact AdmissionFenced after SFU Close finished")
+    }
+    Ok(())
+}
+
+/// bug: serve_pool drops PoolReport values (including AdmissionFenced and
+/// RelayRevokeUnacknowledged) on a full report channel via `let _ = channel.try_send`.
+/// oracle: pump_reports against a pre-filled cap-1 channel retains every report in FIFO
+/// order across full-channel backpressure and delivers Opened, Closed,
+/// RelayRevokeUnacknowledged, and AdmissionFenced with zero loss once drained.
+@test
+fn pool_report_backpressure_never_drops_fenced_completion() -> Result[(), turn.TurnError] {
+    let (take u0, take r0) = law_pool(7470, true)
+    let mut u = take u0
+    let mut rooms = take r0
+    let (
+        rep_to,
+        rep_from,
+    ): (Sender[signal.PoolReport], Receiver[signal.PoolReport]) = channel.new(1u64)
+    // Pre-fill cap-1 report channel with a sentinel so every pump_reports faces Full.
+    let sentinel_name = signal.room_name(b"sentinel")
+    let _ = channel.try_send(rep_to, Opened(name: sentinel_name, room: RoomId(0)))
+    let name = signal.room_name(b"bp-room")
+    let room = option.unwrap(signal.open_room(mut rooms, mut u, name, revoke_limits(), law_embed()))
+    signal.step_rooms(mut rooms, mut u, 100)
+    let _ = signal.pump_reports(mut rooms, rep_to)
+    let mut inc: Inline[u8, 16] = [0u8; 16]
+    inc[0] = 0xaa
+    let p_part: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Part(Incarnation(inc), 1, Complete(Some(1u32)), true)
+    let p_j: runner.room_client.RoomIn[
+        u32,
+        signal.Signal,
+    ] = Joined(6, store.Caller(issuer: 2, subject: b"p6"))
+    let p_end: runner.room_client.RoomIn[u32, signal.Signal] = PartEnd
+    signal.enter(mut rooms, room, take p_part)
+    signal.enter(mut rooms, room, take p_j)
+    signal.enter(mut rooms, room, take p_end)
+    let Gen(id: _, epoch: ep6) = option.unwrap(signal.room_participant(rooms, room, 6))
+    let (
+        rev_to,
+        rev_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    let mut rp = signal.revoke_pump(Some(take rev_to))
+    // Close room -> Closed, fail revoke -> RelayRevokeUnacknowledged, retry + Applied -> AdmissionFenced,
+    // all while rep_to is 100% FULL!
+    let _ = signal.close_room(mut rooms, name)
+    signal.step_rooms(mut rooms, mut u, 200)
+    signal.step_rooms(mut rooms, mut u, 300)
+    let _ = signal.pump_reports(mut rooms, rep_to)
+    signal.pump_revokes(mut rp, mut rooms)
+    let Ok(take req) = channel.try_receive(rev_from) else {
+        fail("missing revoke under report backpressure")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack) = take req
+    let _ = channel.try_send(ack, Refused(Capacity))
+    signal.pump_revokes(mut rp, mut rooms)
+    let _ = signal.pump_reports(mut rooms, rep_to)
+    let (
+        rev2_to,
+        rev2_from,
+    ): (Sender[signal.RelayRevokeRequest], Receiver[signal.RelayRevokeRequest]) = channel.new(4u64)
+    signal.replace_relay_pump(mut rp, mut rooms, take rev2_to)
+    signal.pump_revokes(mut rp, mut rooms)
+    let Ok(take req2) = channel.try_receive(rev2_from) else {
+        fail("missing retried revoke under report backpressure")
+    }
+    let signal.RelayRevokeRequest(revoke: _, ack: take ack2) = take req2
+    let _ = channel.try_send(ack2, Applied(1))
+    signal.pump_revokes(mut rp, mut rooms)
+    let buffered = signal.pump_reports(mut rooms, rep_to)
+    if buffered < 4 || signal.pool_pending_reports(rooms) != buffered {
+        fail("pump_reports dropped buffered reports under full-channel backpressure")
+    }
+    // Pop sentinel, then drain all buffered reports one at a time via pump_reports.
+    let Ok(_) = channel.try_receive(rep_from) else {
+        fail("missing sentinel report")
+    }
+    let mut drained: List[signal.PoolReport] = list.new()
+    while signal.pool_pending_reports(rooms) > 0 {
+        let _ = signal.pump_reports(mut rooms, rep_to)
+        while let Ok(take r) = channel.try_receive(rep_from) {
+            list.push(mut drained, take r)
+        }
+    }
+    let mut saw_opened = false
+    let mut saw_closed = false
+    let mut saw_unack = false
+    for r in drained {
+        match r {
+            Opened(room: rm, ..) if rm == room => {
+                saw_opened = true
+            },
+            Closed(room: rm, ..) if rm == room => {
+                saw_closed = true
+            },
+            RelayRevokeUnacknowledged(room: rm, error: Capacity, ..) if rm == room => {
+                saw_unack = true
+            },
+            _ => (),
+        }
+    }
+    if !saw_opened
+        || !saw_closed
+        || !saw_unack
+        || count_admission_fenced(drained, room, 6, ep6) != 1
+        || signal.pool_pending_reports(rooms) != 0 {
+        fail(
+            "report backpressure lost Opened, Closed, RelayRevokeUnacknowledged, or AdmissionFenced",
+        )
+    }
+    let _ = (take rev_from, take rev2_from)
+    Ok(())
+}

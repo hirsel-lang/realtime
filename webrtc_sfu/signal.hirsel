@@ -176,11 +176,30 @@ pub type UnacknowledgedRevoke: send {
     error: RelayRevokeError
 }
 
+/// Exact admission whose SFU fence and any associated TURN relay revocation have both completed.
+pub type FencedAdmission: key + send {
+    peer: u32,
+    epoch: u64
+}
+
+type FenceWait {
+    gen: peer.Gen,
+    peer: u32,
+    notify_room: bool
+}
+
+type GoneBuild {
+    gen: peer.Gen,
+    peer: u32,
+    home: u16
+}
+
 type RelayAckState: key = Pending | Confirmed | Unacknowledged(RelayRevokeError)
 
 type RelayWait {
     id: u64,
     peer: u32,
+    notify_room: bool,
     gen: peer.Gen,
     revoke: RelayRevoke,
     sfu_fenced: bool,
@@ -238,12 +257,14 @@ pub opaque type Adapter[M] {
     // The control order: the call in flight and what waits, in order.
     calling: Option[After],
     jobs: List[Job],
-    // Revokes whose `Fenced` waits on the fence: the participant and its peer.
-    fencing: List[(peer.Gen, u32)],
-    // Sessions being built, and their home units, for admissions that ended before
+    // Revokes whose `Fenced` waits on the fence: the participant, its peer, and room-notify flag.
+    fencing: List[FenceWait],
+    // Sessions being built, and their peer + home unit, for admissions that ended before
     // the build came back.
-    gone: List[(peer.Gen, u16)],
+    gone: List[GoneBuild],
     builds: List[Build],
+    // Exact admissions whose SFU fence and any associated TURN relay revoke both completed.
+    fenced_admissions: List[FencedAdmission],
     // The relay this room's admissions get TURN credentials for, the wall clock in
     // Unix seconds the driver last gave, and acknowledged revokes for the relay place.
     relaying: Option[Relaying],
@@ -290,6 +311,7 @@ pub fn adapter[M: codec](
         fencing: list.new(),
         gone: list.new(),
         builds: list.new(),
+        fenced_admissions: list.new(),
         relaying: None,
         unix_s: 0,
         revokes: list.new(),
@@ -324,9 +346,39 @@ pub fn take_revokes[M](mut a: Adapter[M]) -> List[PendingRevoke] {
     replace(mut a.revokes, list.new())
 }
 
-/// Record the relay place's acknowledgement for revoke `id`. `Fenced` is emitted only
-/// once both the SFU fence and the relay acknowledgement hold; a refusal keeps the
-/// revoke pending in unacknowledged state for durable retry.
+/// Take the exact admissions whose SFU fence and any associated relay revoke have completed.
+pub fn take_fenced_admissions[M](mut a: Adapter[M]) -> List[FencedAdmission] {
+    replace(mut a.fenced_admissions, list.new())
+}
+
+fn complete_fence[S, M](
+    mut a: Adapter[M],
+    peer: u32,
+    epoch: u64,
+    notify_room: bool,
+    mut out: Output[S, M],
+) {
+    if peer != 0 {
+        list.push(mut a.fenced_admissions, FencedAdmission(peer: peer, epoch: epoch))
+        if notify_room && a.life == Serving {
+            to_room(a, Fenced(int.widen(peer), epoch), mut out)
+        }
+    }
+}
+
+fn has_pending_relay[M](a: Adapter[M], g: peer.Gen) -> bool {
+    for w in a.pending_relays {
+        if w.gen == g {
+            return true
+        }
+    }
+    false
+}
+
+/// Record the relay place's acknowledgement for revoke `id`. `Fenced` and
+/// `FencedAdmission` are emitted only once both the SFU fence and the relay
+/// acknowledgement hold; a refusal keeps the revoke pending in unacknowledged state
+/// for durable retry.
 pub fn ack_revoke[S, M](
     mut a: Adapter[M],
     id: u64,
@@ -340,15 +392,16 @@ pub fn ack_revoke[S, M](
                     if a.pending_relays[i].sfu_fenced {
                         let done = list.remove(mut a.pending_relays, i)
                         let Gen(id: _, epoch: epoch) = done.gen
-                        if done.peer != 0 {
-                            to_room(a, Fenced(int.widen(done.peer), epoch), mut out)
-                        }
+                        complete_fence(mut a, done.peer, epoch, done.notify_room, mut out)
                     } else {
                         a.pending_relays[i].relay = Confirmed
                     }
                     return None
                 },
                 Refused(err) => {
+                    if a.pending_relays[i].relay == Confirmed {
+                        return None
+                    }
                     a.pending_relays[i].relay = Unacknowledged(err)
                     return Some((clone(a.pending_relays[i].revoke), err))
                 },
@@ -401,7 +454,7 @@ pub fn unacknowledged_revokes[M](a: Adapter[M]) -> List[UnacknowledgedRevoke] {
 fn queue_relay_revoke[M](
     mut a: Adapter[M],
     peer: u32,
-    notify_peer: u32,
+    notify_room: bool,
     gen: peer.Gen,
     sfu_fenced: bool,
     turn_expiry: Option[u64],
@@ -423,7 +476,8 @@ fn queue_relay_revoke[M](
         mut a.pending_relays,
         RelayWait(
             id: id,
-            peer: notify_peer,
+            peer: peer,
+            notify_room: notify_room,
             gen: gen,
             revoke: take rv,
             sfu_fenced: sfu_fenced,
@@ -510,7 +564,10 @@ pub fn close[M](mut a: Adapter[M]) {
     let seats = replace(mut a.seats, list.new())
     for s in seats {
         let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
-        let _ = queue_relay_revoke(mut a, s.peer, 0u32, g, true, s.turn_expiry)
+        let relay_wait = queue_relay_revoke(mut a, s.peer, false, g, false, s.turn_expiry)
+        if !relay_wait {
+            list.push(mut a.fencing, FenceWait(gen: g, peer: s.peer, notify_room: false))
+        }
     }
     a.life = Closing
     list.clear(mut a.jobs)
@@ -609,8 +666,8 @@ pub fn home_builds[S, M](
             a.seats[i].home = home
         }
         for k in 0u64 .. list.len(a.gone) {
-            if a.gone[k].0 == who.gen {
-                a.gone[k] = (who.gen, home)
+            if a.gone[k].gen == who.gen {
+                a.gone[k].home = home
             }
         }
         let mut sent = take b
@@ -824,20 +881,17 @@ fn drop_pubs[S, M](mut a: Adapter[M], g: peer.Gen, mut out: Output[S, M]) {
     }
 }
 
-// End the admission at seat `i`: its session is revoked, and `Fenced` is sent once both
-// the SFU fence and any relay revoke acknowledgement hold.
+// End the admission at seat `i`: its session is revoked, and `Fenced` /
+// `FencedAdmission` are emitted once both the SFU fence and any relay revoke
+// acknowledgement hold.
 fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     let s = list.remove(mut a.seats, i)
     let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
-    let notify_peer = if s.stage == Building {
-        0u32
-    } else {
-        s.peer
-    }
+    let notify_room = s.stage != Building
     let relay_wait = queue_relay_revoke(
         mut a,
         s.peer,
-        notify_peer,
+        notify_room,
         g,
         s.stage == Waiting,
         s.turn_expiry,
@@ -845,11 +899,11 @@ fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     drop_pubs(mut a, g, mut out)
     match s.stage {
         Waiting => if !relay_wait {
-            to_room(a, Fenced(int.widen(s.peer), s.epoch), mut out)
+            complete_fence(mut a, s.peer, s.epoch, true, mut out)
         },
-        Building => list.push(mut a.gone, (g, s.home)),
+        Building => list.push(mut a.gone, GoneBuild(gen: g, peer: s.peer, home: s.home)),
         _ => {
-            list.push(mut a.fencing, (g, s.peer))
+            list.push(mut a.fencing, FenceWait(gen: g, peer: s.peer, notify_room: true))
             list.push(
                 mut a.jobs,
                 Job(
@@ -870,7 +924,7 @@ fn rejoin_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     let epoch = a.seats[i].epoch
     let g: peer.Gen = Gen(id: id, epoch: epoch)
     drop_pubs(mut a, g, mut out)
-    list.push(mut a.fencing, (g, number))
+    list.push(mut a.fencing, FenceWait(gen: g, peer: number, notify_room: true))
     list.push(
         mut a.jobs,
         Job(change: Revoke(room: a.room, id: id, epoch: epoch), after: Fence(number, g)),
@@ -927,13 +981,15 @@ pub fn built[S, M](
     let g = who.gen
     let Gen(id: gid, epoch: gepoch) = g
     let mut was_gone = false
+    let mut gone_peer = 0u32
     let mut gone_home = 0u16
     list.retain(
         mut a.gone,
-        scoped fn(x: (peer.Gen, u16)) -> bool {
-            if x.0 == g {
+        scoped fn(x: GoneBuild) -> bool {
+            if x.gen == g {
                 was_gone = true
-                gone_home = x.1
+                gone_peer = x.peer
+                gone_home = x.home
                 false
             } else {
                 true
@@ -942,15 +998,18 @@ pub fn built[S, M](
     )
     let Some(i) = seat_of(a, g) else {
         // The admission ended while its session was built: admit and revoke it, so
-        // nothing stays parked, and send `Fenced` once the fence holds.
+        // nothing stays parked, and record completion once the fence holds.
         if was_gone {
             if let Ok(_) = result {
                 list.push(mut a.jobs, Job(change: Admit(who: who, home: gone_home), after: Discard))
             }
-            list.push(mut a.fencing, (g, 0))
+            list.push(mut a.fencing, FenceWait(gen: g, peer: gone_peer, notify_room: false))
             list.push(
                 mut a.jobs,
-                Job(change: Revoke(room: a.room, id: gid, epoch: gepoch), after: Fence(0, g)),
+                Job(
+                    change: Revoke(room: a.room, id: gid, epoch: gepoch),
+                    after: Fence(gone_peer, g),
+                ),
             )
         }
         return
@@ -1112,17 +1171,14 @@ fn remote_reserved[S, M](
 fn fenced[S, M](mut a: Adapter[M], mut l: Ledger[S, M], g: peer.Gen, mut out: Output[S, M]) {
     release_session(mut l, a.room, g)
     for i in 0u64 .. list.len(a.fencing) {
-        let (x, p) = a.fencing[i]
-        if x == g {
-            let _ = list.remove(mut a.fencing, i)
+        if a.fencing[i].gen == g {
+            let fw = list.remove(mut a.fencing, i)
             for k in 0u64 .. list.len(a.pending_relays) {
                 if a.pending_relays[k].gen == g {
                     if a.pending_relays[k].relay == Confirmed {
-                        let _ = list.remove(mut a.pending_relays, k)
+                        let done = list.remove(mut a.pending_relays, k)
                         let Gen(id: _, epoch: epoch) = g
-                        if p != 0 {
-                            to_room(a, Fenced(int.widen(p), epoch), mut out)
-                        }
+                        complete_fence(mut a, done.peer, epoch, done.notify_room, mut out)
                     } else {
                         a.pending_relays[k].sfu_fenced = true
                     }
@@ -1130,9 +1186,7 @@ fn fenced[S, M](mut a: Adapter[M], mut l: Ledger[S, M], g: peer.Gen, mut out: Ou
                 }
             }
             let Gen(id: _, epoch: epoch) = g
-            if p != 0 {
-                to_room(a, Fenced(int.widen(p), epoch), mut out)
-            }
+            complete_fence(mut a, fw.peer, epoch, fw.notify_room, mut out)
             return
         }
     }
@@ -1157,6 +1211,34 @@ fn answered[S, M](
         Discard => (),
         Ended => {
             a.life = Gone
+            for fw in replace(mut a.fencing, list.new()) {
+                if !has_pending_relay(a, fw.gen) && fw.peer != 0 {
+                    let Gen(id: _, epoch: epoch) = fw.gen
+                    list.push(mut a.fenced_admissions, FencedAdmission(peer: fw.peer, epoch: epoch))
+                }
+            }
+            for gb in replace(mut a.gone, list.new()) {
+                if !has_pending_relay(a, gb.gen) && gb.peer != 0 {
+                    let Gen(id: _, epoch: epoch) = gb.gen
+                    list.push(mut a.fenced_admissions, FencedAdmission(peer: gb.peer, epoch: epoch))
+                }
+            }
+            let mut k = 0u64
+            while k < list.len(a.pending_relays) {
+                if a.pending_relays[k].relay == Confirmed {
+                    let done = list.remove(mut a.pending_relays, k)
+                    if done.peer != 0 {
+                        let Gen(id: _, epoch: epoch) = done.gen
+                        list.push(
+                            mut a.fenced_admissions,
+                            FencedAdmission(peer: done.peer, epoch: epoch),
+                        )
+                    }
+                } else {
+                    a.pending_relays[k].sfu_fenced = true
+                    k += 1
+                }
+            }
         },
         // A room the units refused to open is gone on every unit.
         Opening => match answer {

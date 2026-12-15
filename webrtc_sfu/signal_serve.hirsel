@@ -1072,9 +1072,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 },
             }
         }
-        for take r in take_reports(mut pool) {
-            let _ = channel.try_send(reports, take r)
-        }
+        let _ = pump_reports(mut pool, reports)
     }
     drop(take ready)
     for take c in clients {
@@ -1202,9 +1200,9 @@ fn control_bytes(limits: router.RoomLimits) -> u64 {
     let pubs = participants * int.widen(limits.publications)
     bytes[Adapter[u8]]
         + priced(bytes[Seat], ids)
-        + priced(bytes[(peer.Gen, u32)], ids)
+        + priced(bytes[FenceWait], ids)
         + priced(bytes[Build], participants)
-        + priced(bytes[(peer.Gen, u16)], participants)
+        + priced(bytes[GoneBuild], participants)
         + priced(bytes[Pub], pubs)
 }
 

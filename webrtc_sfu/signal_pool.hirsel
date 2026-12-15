@@ -105,6 +105,7 @@ pub type PoolReport: send =
         revoke: RelayRevoke,
         error: RelayRevokeError,
     )
+    | AdmissionFenced(name: RoomName, room: peer.RoomId, peer: u32, epoch: u64)
 
 /// A room-scoped relay revoke emitted by `Rooms` awaiting acknowledgement under `id`.
 pub type RoomRevoke: send {
@@ -116,6 +117,8 @@ pub type RoomRevoke: send {
 
 type ClosedRelayWait {
     item: RoomRevoke,
+    peer: u32,
+    epoch: u64,
     relay: RelayAckState
 }
 
@@ -282,6 +285,17 @@ pub fn close_room[S, M](mut p: Rooms[S, M], name: RoomName) -> Option[peer.RoomI
     Some(room_of(p.served[i].a))
 }
 
+fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
+    let name = p.served[i].name
+    let room = room_of(p.served[i].a)
+    for f in take_fenced_admissions(mut p.served[i].a) {
+        list.push(
+            mut p.reports,
+            AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
+        )
+    }
+}
+
 /// Tighten `peer`'s absolute grant deadline in the room named `name`.
 pub fn tighten_room_deadline[S, M](
     mut p: Rooms[S, M],
@@ -295,6 +309,7 @@ pub fn tighten_room_deadline[S, M](
     let mut out = replace(mut p.served[i].out, output(p.l.client))
     let hit = tighten_deadline(mut p.served[i].a, peer, deadline_unix_s, mut out)
     p.served[i].out = take out
+    drain_fenced(mut p, i)
     hit
 }
 
@@ -318,6 +333,7 @@ pub fn enter[S, M: codec](
     let mut out = replace(mut p.served[i].out, output(p.l.client))
     room_in(mut p.served[i].a, take e, mut out)
     p.served[i].out = take out
+    drain_fenced(mut p, i)
 }
 
 /// A build's outcome, for the room it names.
@@ -336,6 +352,7 @@ pub fn built_in[S, M](
     let mut out = replace(mut p.served[i].out, output(p.l.client))
     built(mut p.served[i].a, who, take result, mut out)
     p.served[i].out = take out
+    drain_fenced(mut p, i)
 }
 
 /// Step every room's control order on the control unit. An error in a room's shared
@@ -348,6 +365,7 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
         let mut out = replace(mut p.served[i].out, output(p.l.client))
         let stepped = step(mut p.served[i].a, mut p.l, mut u, now, mut out)
         p.served[i].out = take out
+        drain_fenced(mut p, i)
         if let Error(e) = stepped {
             p.served[i].why = Fault(e)
             close(mut p.served[i].a)
@@ -435,12 +453,28 @@ pub fn step_rooms[S, M: codec](mut p: Rooms[S, M], mut u: units.Unit, now: u64) 
                 RoomRevoke(name: name, room: room, id: id, revoke: take revoke),
             )
         }
+        for f in take_fenced_admissions(mut a) {
+            list.push(
+                mut p.reports,
+                AdmissionFenced(name: name, room: room, peer: f.peer, epoch: f.epoch),
+            )
+        }
         for w in a.pending_relays {
-            if w.relay != Confirmed {
+            let Gen(id: _, epoch: epoch) = w.gen
+            if w.relay == Confirmed {
+                if w.peer != 0 {
+                    list.push(
+                        mut p.reports,
+                        AdmissionFenced(name: name, room: room, peer: w.peer, epoch: epoch),
+                    )
+                }
+            } else {
                 list.push(
                     mut p.closed_relays,
                     ClosedRelayWait(
                         item: RoomRevoke(name: name, room: room, id: w.id, revoke: clone(w.revoke)),
+                        peer: w.peer,
+                        epoch: epoch,
                         relay: w.relay,
                     ),
                 )
@@ -523,6 +557,7 @@ pub fn ack_room_revoke[S, M](
         let mut out = replace(mut p.served[i].out, output(p.l.client))
         let refused = ack_revoke(mut p.served[i].a, id, outcome, mut out)
         p.served[i].out = take out
+        drain_fenced(mut p, i)
         if let Some((take rv, err)) = take refused {
             list.push(
                 mut p.reports,
@@ -541,14 +576,25 @@ pub fn ack_room_revoke[S, M](
         if p.closed_relays[i].item.room == room && p.closed_relays[i].item.id == id {
             match outcome {
                 Applied(_) => {
-                    let _ = list.remove(mut p.closed_relays, i)
+                    let done = list.remove(mut p.closed_relays, i)
+                    if done.peer != 0 {
+                        list.push(
+                            mut p.reports,
+                            AdmissionFenced(
+                                name: done.item.name,
+                                room: done.item.room,
+                                peer: done.peer,
+                                epoch: done.epoch,
+                            ),
+                        )
+                    }
                 },
                 Refused(err) => {
                     p.closed_relays[i].relay = Unacknowledged(err)
                     list.push(
                         mut p.reports,
                         RelayRevokeUnacknowledged(
-                            name: name,
+                            name: p.closed_relays[i].item.name,
                             room: room,
                             id: id,
                             revoke: clone(p.closed_relays[i].item.revoke),
@@ -600,6 +646,31 @@ pub fn pool_pending_revokes[S, M](p: Rooms[S, M]) -> u64 {
 /// The reports for the application since the last call.
 pub fn take_reports[S, M](mut p: Rooms[S, M]) -> List[PoolReport] {
     replace(mut p.reports, list.new())
+}
+
+/// Number of pool reports currently buffered awaiting delivery.
+pub fn pool_pending_reports[S, M](p: Rooms[S, M]) -> u64 {
+    list.len(p.reports)
+}
+
+/// Deliver queued pool reports to `to` without dropping on a full channel.
+/// Preserves FIFO order across backpressure; returns the number of reports still buffered.
+pub fn pump_reports[S, M](mut p: Rooms[S, M], to: Sender[PoolReport]) -> u64 {
+    while list.len(p.reports) != 0 {
+        let head = list.remove(mut p.reports, 0)
+        match channel.try_send(to, take head) {
+            Ok(()) => (),
+            Error(Full(take back)) => {
+                list.insert(mut p.reports, 0, take back)
+                break
+            },
+            Error(Closed(_)) => {
+                list.clear(mut p.reports)
+                break
+            },
+        }
+    }
+    list.len(p.reports)
 }
 
 /// The rooms closed or refused since the last call, whose room clients end.
