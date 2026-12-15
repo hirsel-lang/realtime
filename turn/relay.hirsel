@@ -168,6 +168,7 @@ type Lease {
     tx: stun_ice.Transaction,
     partial: bool,
     credential_expiry: u64,
+    until: u64,
     expires_ns: u64,
     grants: List[Grant],
     grant_by_ip: Map[Ip, u64],
@@ -193,6 +194,7 @@ pub opaque type Relay {
     has_v4: bool,
     has_v6: bool,
     leases: List[Lease],
+    renewals: List[ActiveDecision],
     allocation_revision: u64,
     on_origin: Map[Origin, u64],
     at_relayed: Map[Addr, u64],
@@ -412,6 +414,7 @@ pub fn relay(
         has_v4: has_v4,
         has_v6: has_v6,
         leases: take leases,
+        renewals: list.new(),
         allocation_revision: 0,
         on_origin: take on_origin,
         at_relayed: take at_relayed,
@@ -492,7 +495,7 @@ pub opaque type AllocationDeadline: key + send {
 
 pub fn allocation_deadline(r: Relay, relayed: Addr) -> Option[AllocationDeadline] {
     let i = lease_at(r, relayed)?
-    Some(AllocationDeadline(mono_ns: r.leases[i].expires_ns, unix_s: r.leases[i].credential_expiry))
+    Some(AllocationDeadline(mono_ns: r.leases[i].expires_ns, unix_s: r.leases[i].until))
 }
 
 /// For each write, sample monotonic time first, then wall time. Reserve the
@@ -531,16 +534,25 @@ fn drop_binding(mut l: Lease, k: u64) {
 /// the earliest time any of them changes next. Between sweeps every record is current.
 fn sweep(mut r: Relay, now_ns: u64, unix_s: u64) {
     r.due_unix_s = NEVER
+    let mut j = 0u64
+    while j < list.len(r.renewals) {
+        if unix_s >= r.renewals[j].until {
+            let _ = list.swap_remove(mut r.renewals, j)
+            continue
+        }
+        r.due_unix_s = order.min(r.due_unix_s, r.renewals[j].until)
+        j += 1
+    }
     let mut due = NEVER
     let mut i = 0u64
     while i < list.len(r.leases) {
-        if now_ns >= r.leases[i].expires_ns || unix_s >= r.leases[i].credential_expiry {
+        if now_ns >= r.leases[i].expires_ns || unix_s >= r.leases[i].until {
             let gone = drop_lease(mut r, i)
             let end_ns = order.min(now_ns, gone.expires_ns)
             end_lease(mut r, take gone, end_ns)
             continue
         }
-        r.due_unix_s = order.min(r.due_unix_s, r.leases[i].credential_expiry)
+        r.due_unix_s = order.min(r.due_unix_s, r.leases[i].until)
         due = order.min(due, r.leases[i].expires_ns)
         let mut k = 0u64
         while k < list.len(r.leases[i].grants) {
@@ -585,6 +597,13 @@ fn advance(mut r: Relay, now: Now) -> Result[(), TurnError] {
         sweep(mut r, now_ns, now.unix_s)
     }
     Ok(())
+}
+
+/// Bound the wait after relay_poll by the next absolute expiry. Sample
+/// monotonic time first. A renewal can leave an earlier harmless wake pending.
+pub fn wall_wake(r: Relay, mono_ns: u64, wall_ms: u64) -> u64 {
+    let ms = int.saturating_sub(int.saturating_mul(r.due_unix_s, 1000), wall_ms)
+    int.saturating_add(mono_ns, int.saturating_mul(ms, 1000000))
 }
 
 /// Expire what is due and answer the next expiry. A clock that went back changes nothing:
@@ -882,6 +901,10 @@ fn allocate(
     }
     // 10. The subject's quota, under any of its usernames.
     let subject = list.slice(packet, v.username.subject.lo, v.username.subject.hi)
+    let until = allocation_until(r, subject, v.username.expiry)
+    if now.unix_s >= until {
+        return relay_error(v, h, 403, None, mut out, mut r.scratch)
+    }
     let mut held_by_subject = 0u64
     for i in 0u64 .. list.len(r.leases) {
         if list.compare_bytes(r.leases[i].subject, subject) == Equal {
@@ -932,6 +955,7 @@ fn allocate(
             tx: h.transaction,
             partial: partial,
             credential_expiry: v.username.expiry,
+            until,
             expires_ns: expires,
             grants: take grants,
             grant_by_ip: take grant_by_ip,
@@ -941,7 +965,7 @@ fn allocate(
         ),
     )
     r.due_ns = order.min(r.due_ns, expires)
-    r.due_unix_s = order.min(r.due_unix_s, v.username.expiry)
+    r.due_unix_s = order.min(r.due_unix_s, until)
     stream_held(mut r, o)
     let i = list.len(r.leases) - 1
     allocated_reply(mut r, v, h, i, lifetime, mut out)
@@ -958,6 +982,12 @@ pub fn revoke(mut r: Relay, subject: Bytes, until_unix_s: u64, now: Now) -> Resu
     }
     gate_revoke(mut r.g, subject, until_unix_s)?
     advance(mut r, now)?
+    list.retain(
+        mut r.renewals,
+        scoped fn(x: ActiveDecision) -> bool {
+            list.compare_bytes(x.subject, subject) != Equal
+        },
+    )
     let mut deleted = 0u64
     let mut i = 0u64
     while i < list.len(r.leases) {

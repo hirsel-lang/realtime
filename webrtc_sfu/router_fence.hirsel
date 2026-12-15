@@ -72,6 +72,8 @@ pub fn change_room(c: Change) -> peer.RoomId {
         Close(room: room) => room,
         Admit(who: who, ..) => who.room,
         AdmitUntil(who: who, ..) => who.room,
+        AdmitDecision(who: who, ..) => who.room,
+        RefreshDeadline(who: who, ..) => who.room,
         Publish(room: room, ..) => room,
         PublishRemote(room: room, ..) => room,
         Subscribe(room: room, ..) => room,
@@ -262,6 +264,8 @@ pub fn first(r: Router, c: Change) -> u16 {
         Negotiate(room: room, who: w, ..) => (room, w),
         Admit(who: _, home: h) => return h,
         AdmitUntil(home: h, ..) => return h,
+        AdmitDecision(home: h, ..) => return h,
+        RefreshDeadline(who: w, ..) => (w.room, w.gen),
         Publish(room: room, who: w, ..) => (room, w),
         Subscribe(room: room, who: w, ..) => (room, w),
         Retarget(room: room, who: w, ..) => (room, w),
@@ -378,6 +382,29 @@ fn change(
             home: home,
             unix_s: until,
         ) => seat_change(mut r, who, home, Some(until)),
+        AdmitDecision(who, home, unix_s: until, limit) => {
+            let deadline = order.min(until, limit.grant_expires_unix_s)
+            let _ = seat_change(mut r, who, home, Some(deadline))?
+            let i = option.unwrap(seat_at(r, who.room, who.gen))
+            r.roster[i].renewal = Some(limit)
+            Ok(Done)
+        },
+        RefreshDeadline(who, decided_unix_s: decided) => {
+            let Some(i) = seat_at(r, who.room, who.gen) else {
+                return Error(NoParticipant)
+            }
+            let Some(limit) = r.roster[i].renewal else {
+                return Error(Fenced)
+            }
+            let current = option.unwrap(r.roster[i].until_unix_s)
+            let Some(
+                next,
+            ) = turn.next_deadline(limit, current, decided, host.wall_ms(r.clock) / 1000) else {
+                return Error(Fenced)
+            }
+            r.roster[i].until_unix_s = Some(next)
+            Ok(Done)
+        },
         Publish(room: room, who: who, section: section, id: id, shape: shape) => {
             let PublicationId(raw) = id
             if raw >= r.next_publication {

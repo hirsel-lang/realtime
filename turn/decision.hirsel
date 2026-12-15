@@ -1,0 +1,126 @@
+/// The ceiling and window fixed at admission. Decision times are Unix seconds.
+pub type DecisionLimit: key + cross + send {
+    grant_expires_unix_s: u64,
+    window_s: u32
+}
+
+pub fn decision_deadline(limit: DecisionLimit, decided_unix_s: u64) -> u64 {
+    order.min(
+        limit.grant_expires_unix_s,
+        int.saturating_add(decided_unix_s, int.widen(limit.window_s)),
+    )
+}
+
+/// With a fixed window the absolute deadline itself is the replay watermark.
+pub fn next_deadline(limit: DecisionLimit, current: u64, decided: u64, now: u64) -> Option[u64] {
+    let next = decision_deadline(limit, decided)
+    if now >= current || decided > now || next <= current {
+        return None
+    }
+    Some(next)
+}
+
+/// Reserved 64-byte subject. The username MAC covers the credential ceiling,
+/// initial deadline, window and a fresh 128-bit admission identity.
+pub fn decision_subject(random: Random, initial: u64, window_s: u32) -> Bytes {
+    let mut out: Bytes = list.with_capacity(64)
+    list.append(mut out, b"~lease1-")
+    for i in 0u64 .. 8 {
+        push_hex(mut out, int.truncate(initial >> (56 - 8 * i)))
+    }
+    let window: u64 = int.widen(window_s)
+    for i in 0u64 .. 4 {
+        push_hex(mut out, int.truncate(window >> (24 - 8 * i)))
+    }
+    let mut raw: Bytes = list.with_capacity(16)
+    host.random(random, mut raw)
+    for i in 0u64 .. 16 {
+        push_hex(mut out, raw[i])
+    }
+    take out
+}
+
+fn decision_of(subject: Bytes) -> Option[(u64, u32)] {
+    if list.len(subject) != 64
+        || list.compare_bytes(list.slice(subject, 0, 8), b"~lease1-") != Equal {
+        return None
+    }
+    Some((hex_word(subject, 8, 16)?, int.narrow(hex_word(subject, 24, 8)?)))
+}
+
+type ActiveDecision {
+    subject: Bytes,
+    expiry: u64,
+    until: u64
+}
+
+fn renewal_at(r: Relay, subject: Bytes, expiry: u64) -> Option[u64] {
+    for i in 0u64 .. list.len(r.renewals) {
+        if r.renewals[i].expiry == expiry
+            && list.compare_bytes(r.renewals[i].subject, subject) == Equal {
+            return Some(i)
+        }
+    }
+    None
+}
+
+fn allocation_until(r: Relay, subject: Bytes, expiry: u64) -> u64 {
+    let Some((initial, _)) = decision_of(subject) else {
+        return expiry
+    }
+    match renewal_at(r, subject, expiry) {
+        Some(i) => r.renewals[i].until,
+        None => order.min(initial, expiry),
+    }
+}
+
+/// Apply a verified owner decision, including for a credential still negotiating.
+/// Neither the protocol allocation lifetime nor queued write snapshots are renewed.
+pub fn refresh_deadline(
+    mut r: Relay,
+    subject: Bytes,
+    credential_expiry: u64,
+    decided_unix_s: u64,
+    now: Now,
+) -> Result[bool, TurnError] {
+    advance(mut r, now)?
+    let Some((initial, window)) = decision_of(subject) else {
+        return Ok(false)
+    }
+    let range = stun_ice.Range(lo: 0, hi: list.len(subject))
+    if revoked(mut r.g, subject, range, now.unix_s) {
+        return Ok(false)
+    }
+    let at = renewal_at(r, subject, credential_expiry)
+    let current = match at {
+        Some(i) => r.renewals[i].until,
+        None => order.min(initial, credential_expiry),
+    }
+    let limit = DecisionLimit(grant_expires_unix_s: credential_expiry, window_s: window)
+    let Some(next) = next_deadline(limit, current, decided_unix_s, now.unix_s) else {
+        return Ok(false)
+    }
+    match at {
+        Some(i) => {
+            r.renewals[i].until = next
+        },
+        None => {
+            list.try_reserve(mut r.renewals, 1) ?=> Capacity
+            let mut owned: Bytes = list.new()
+            list.try_reserve(mut owned, list.len(subject)) ?=> Capacity
+            list.append(mut owned, subject)
+            list.push(
+                mut r.renewals,
+                ActiveDecision(subject: take owned, expiry: credential_expiry, until: next),
+            )
+        },
+    }
+    r.due_unix_s = order.min(r.due_unix_s, next)
+    for i in 0u64 .. list.len(r.leases) {
+        if r.leases[i].credential_expiry == credential_expiry
+            && list.compare_bytes(r.leases[i].subject, subject) == Equal {
+            r.leases[i].until = next
+        }
+    }
+    Ok(true)
+}

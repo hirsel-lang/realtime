@@ -37,12 +37,12 @@ pub type Request: key + codec + send =
     | ForPublish(u8)
     | OtherSignal
 
-/// Per-peer capabilities minted once when a peer joins the room and carried on its
-/// seat for the life of that admission (RTC-8). `expires_unix_s`, when set, is the
-/// caller's absolute grant deadline clamping credential, allocation, and seat lifetime.
+/// The current active expiry and optional immutable renewal limit. Fixed grants
+/// and one-shot decisions use renewal: None.
 pub type PeerRights: key + send {
     publish: bool,
-    expires_unix_s: Option[u64]
+    expires_unix_s: Option[u64],
+    renewal: Option[turn.DecisionLimit]
 }
 
 /// Derive each admission from the original authenticated grant and decision time.
@@ -53,7 +53,29 @@ pub fn decision_rights(grant: PeerRights, decided_unix_s: u64, lifetime_s: u32) 
         Some(ceiling) => order.min(ceiling, until),
         None => until,
     }
-    PeerRights(publish: grant.publish, expires_unix_s: Some(expiry))
+    PeerRights(publish: grant.publish, expires_unix_s: Some(expiry), renewal: None)
+}
+
+/// Start a renewable admission from the original grant and verified decision time.
+pub fn continuous_rights(
+    publish: bool,
+    grant_expires_unix_s: u64,
+    decided_unix_s: u64,
+    window_s: u32,
+) -> PeerRights {
+    let limit = turn.DecisionLimit(grant_expires_unix_s, window_s)
+    PeerRights(
+        publish,
+        expires_unix_s: Some(turn.decision_deadline(limit, decided_unix_s)),
+        renewal: Some(limit),
+    )
+}
+
+/// Stable across renegotiation. A new admission receives a new epoch.
+pub type Admission: key + send {
+    room: peer.RoomId,
+    peer: u32,
+    epoch: u64
 }
 
 /// Read-only view of one admitted peer in the room's roster, passed to `Embed.admit`.
@@ -67,6 +89,7 @@ pub type PeerMember: key + send {
 /// the relay-stamped peer number, the authenticated `Caller` identity, and the
 /// room's current roster of admitted peers.
 pub type PeerJoin: send {
+    admission: Admission,
     peer: u32,
     caller: store.Caller,
     roster: List[PeerMember]
@@ -138,6 +161,7 @@ type Stage: key = Waiting | Building | Admitting | Live
 
 // One admission identity (incarnation, peer) and the router participant it maps to.
 type Seat {
+    admission: Admission,
     peer: u32,
     caller: store.Caller,
     rights: PeerRights,
@@ -158,6 +182,7 @@ type Seat {
     ice: Option[(Bytes, Bytes)],
     // The TURN credential expiry minted for this admission, if any.
     turn_expiry: Option[u64],
+    turn_subject: Option[Bytes],
     // The caller's classification of the admission, fixed at join.
     scope: Option[Scope]
 }
@@ -178,6 +203,7 @@ type After =
     | BridgeLeft
     | BridgeSubscribed
     | Quiet
+    | Refreshed(peer.Gen)
     | Admitted(peer.Gen, u64, Bytes, List[u8])
     | Discard
     | Opening
@@ -657,9 +683,15 @@ fn queue_relay_revoke[M](
     gen: peer.Gen,
     sfu_fenced: bool,
     turn_expiry: Option[u64],
+    turn_subject: Option[Bytes],
     scope: Option[Scope],
 ) -> bool {
-    let Some(subject) = subject_of(a, peer, turn_expiry) else {
+    let Some(subject) = (
+        match turn_subject {
+            Some(s) => Some(copied(s)),
+            None => subject_of(a, peer, turn_expiry),
+        }
+    ) else {
         return false
     }
     let Some(r) = a.relaying else {
@@ -713,6 +745,48 @@ fn ending[M](a: Adapter[M], peer: u32) -> bool {
     false
 }
 
+fn refresh_deadline[M](
+    mut a: Adapter[M],
+    term: ServingTerm,
+    admission: Admission,
+    decided_unix_s: u64,
+) -> RefreshResult {
+    let Some(i) = seat_at(a, admission.peer) else {
+        return Rejected
+    }
+    if a.life != Serving
+        || lost(a)
+        || a.seats[i].admission != admission
+        || below_floor(a, a.seats[i].scope) {
+        return Rejected
+    }
+    let Some(limit) = a.seats[i].rights.renewal else {
+        return Rejected
+    }
+    let current = option.unwrap(a.seats[i].rights.expires_unix_s)
+    let Some(next) = turn.next_deadline(limit, current, decided_unix_s, a.unix_s) else {
+        return Rejected
+    }
+    a.seats[i].rights.expires_unix_s = Some(next)
+    if a.seats[i].stage == Admitting || a.seats[i].stage == Live {
+        let g: peer.Gen = Gen(id: a.seats[i].id, epoch: a.seats[i].epoch)
+        let who = peer.Participant(room: a.room, gen: g)
+        list.push(
+            mut a.jobs,
+            Job(change: RefreshDeadline(who, decided_unix_s), after: Refreshed(g)),
+        )
+    }
+    if let Some(subject) = a.seats[i].turn_subject {
+        return Advanced(Some(RelayRefresh(
+            term: clone(term),
+            subject: copied(subject),
+            expiry: option.unwrap(a.seats[i].turn_expiry),
+            decided_unix_s,
+        )))
+    }
+    Advanced(None)
+}
+
 /// Tighten peer `peer`'s absolute grant deadline; never loosens an existing deadline.
 /// If the tightened deadline is at or before `a.unix_s`, ends the seat immediately
 /// through the acknowledged SFU + TURN revocation barrier. A peer no longer seated whose
@@ -733,6 +807,11 @@ pub fn tighten_deadline[S, M](
     let tighter = match a.seats[i].rights.expires_unix_s {
         Some(existing) => order.min(existing, deadline_unix_s),
         None => deadline_unix_s,
+    }
+    if let Some(limit) = a.seats[i].rights.renewal {
+        if deadline_unix_s < limit.grant_expires_unix_s {
+            a.seats[i].rights.renewal = None
+        }
     }
     a.seats[i].rights.expires_unix_s = Some(tighter)
     if a.unix_s >= tighter {
@@ -800,7 +879,16 @@ pub fn close[M](mut a: Adapter[M]) {
     let seats = replace(mut a.seats, list.new())
     for s in seats {
         let g: peer.Gen = Gen(id: s.id, epoch: s.epoch)
-        let relay_wait = queue_relay_revoke(mut a, s.peer, false, g, false, s.turn_expiry, s.scope)
+        let relay_wait = queue_relay_revoke(
+            mut a,
+            s.peer,
+            false,
+            g,
+            false,
+            s.turn_expiry,
+            s.turn_subject,
+            s.scope,
+        )
         if !relay_wait {
             list.push(
                 mut a.fencing,
@@ -1026,27 +1114,43 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
     for s in a.seats {
         list.push(mut roster, PeerMember(peer: s.peer, caller: clone(s.caller), rights: s.rights))
     }
-    let grant = (a.embed.admit)(PeerJoin(peer: peer, caller: clone(caller), roster: take roster))
+    a.epoch += 1
+    let admission = Admission(room: a.room, peer, epoch: a.epoch)
+    let grant = (a.embed.admit)(
+        PeerJoin(admission, peer: peer, caller: clone(caller), roster: take roster),
+    )
+    let mut ceiling = grant.expires_unix_s
+    if let Some(limit) = grant.renewal {
+        let latest = turn.decision_deadline(limit, a.unix_s)
+        if grant.expires_unix_s == None || option.unwrap(grant.expires_unix_s) > latest {
+            to_peer(a, peer, Refused(REFUSED_ADMISSION_EXPIRED, ForJoin), mut out)
+            return
+        }
+        ceiling = Some(limit.grant_expires_unix_s)
+    }
     if let Some(deadline) = grant.expires_unix_s {
         if a.unix_s >= deadline {
             to_peer(a, peer, Refused(REFUSED_ADMISSION_EXPIRED, ForJoin), mut out)
             return
         }
     }
-    a.epoch += 1
     let mut ice: Option[(Bytes, Bytes)] = None
     let mut turn_expiry: Option[u64] = None
+    let mut turn_subject: Option[Bytes] = None
     if let Some(r) = a.relaying {
-        let until = session_expiry(a.unix_s, r.plan, grant.expires_unix_s)
-        if let Some(subject) = subject_of(a, peer, Some(until)) {
-            match mint_session(
-                r.master,
+        let until = session_expiry(a.unix_s, r.plan, ceiling)
+        let identity = match grant.renewal {
+            Some(
+                limit,
+            ) => Some(turn.decision_subject(
                 r.random,
-                subject,
-                a.unix_s,
-                r.plan,
-                grant.expires_unix_s,
-            ) {
+                option.unwrap(grant.expires_unix_s),
+                limit.window_s,
+            )),
+            None => subject_of(a, peer, Some(until)),
+        }
+        if let Some(subject) = identity {
+            match mint_session(r.master, r.random, subject, a.unix_s, r.plan, ceiling) {
                 Ok(take c) => {
                     let SessionCredentials(
                         ice_ufrag: take ufrag,
@@ -1057,6 +1161,7 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
                     ) = take c
                     ice = Some((take ufrag, take pwd))
                     turn_expiry = Some(expiry)
+                    turn_subject = Some(copied(subject))
                     to_peer(
                         a,
                         peer,
@@ -1071,6 +1176,7 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
     list.push(
         mut a.seats,
         Seat(
+            admission,
             peer: peer,
             caller: take caller,
             rights: grant,
@@ -1087,6 +1193,7 @@ fn admit_new[S, M](mut a: Adapter[M], peer: u32, take caller: store.Caller, mut 
             offered: None,
             ice: take ice,
             turn_expiry: turn_expiry,
+            turn_subject: take turn_subject,
             scope: scope,
         ),
     )
@@ -1148,6 +1255,7 @@ fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
         g,
         s.stage == Waiting,
         s.turn_expiry,
+        s.turn_subject,
         s.scope,
     )
     drop_pubs(mut a, g, mut out)
@@ -1317,7 +1425,10 @@ pub fn built[S, M](
                 mut a.jobs,
                 Job(
                     change: match a.seats[i].rights.expires_unix_s {
-                        Some(until) => AdmitUntil(who: who, home: home, unix_s: until),
+                        Some(until) => match a.seats[i].rights.renewal {
+                            Some(limit) => AdmitDecision(who, home, unix_s: until, limit),
+                            None => AdmitUntil(who: who, home: home, unix_s: until),
+                        },
                         None => Admit(who: who, home: home),
                     },
                     after: Admitted(g, version, take answer, take recvs),
@@ -1517,6 +1628,11 @@ fn answered[S, M](
             }
         },
         Quiet => (),
+        Refreshed(g) => if let Error(_) = answer {
+            if let Some(i) = seat_of(a, g) {
+                end_seat(mut a, i, mut out)
+            }
+        },
         Discard => (),
         Ended => {
             a.life = Gone

@@ -164,8 +164,30 @@ pub type RelayTermRequest: send {
     ack: Sender[RelayTermOutcome]
 }
 
-/// What signaling sends the relay place: an admission's revoke or a serving-term fence.
-pub type RelayRequest: send = Revoke(RelayRevokeRequest) | Term(RelayTermRequest)
+pub opaque type RelayRefresh: send {
+    term: ServingTerm,
+    subject: Bytes,
+    expiry: u64,
+    decided_unix_s: u64
+}
+
+pub type RelayRequest: send =
+    Revoke(RelayRevokeRequest)
+    | Term(RelayTermRequest)
+    | Refresh(RelayRefresh)
+
+/// Sample now at dispatch, before forwarding or polling again.
+pub fn apply_refresh(
+    mut r: turn.Relay,
+    current: ServingTerm,
+    update: RelayRefresh,
+    now: turn.Now,
+) -> Result[bool, turn.TurnError] {
+    if current != update.term || !valid_term(current) {
+        return Ok(false)
+    }
+    turn.refresh_deadline(mut r, update.subject, update.expiry, update.decided_unix_s, now)
+}
 
 /// The TURN master of serving term `term`, derived from the base `master` (which needs
 /// `kdf`) with `uses`. Signaling mints with `uses` "mac", the relay place keys with "mac kdf".

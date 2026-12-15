@@ -12,6 +12,7 @@ pkg_v1.Package(
         ("client.hirsel", "turn"),
         ("client_rx.hirsel", "turn"),
         ("relay.hirsel", "turn"),
+        ("decision.hirsel", "turn"),
         ("relay_paths.hirsel", "turn"),
         ("streams.hirsel", "turn"),
         ("policy.hirsel", "turn"),

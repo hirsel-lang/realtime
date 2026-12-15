@@ -509,7 +509,7 @@ fn run(
                 Some(take m)
             },
             admit: fn(j: webrtc_sfu.signal.PeerJoin) -> webrtc_sfu.signal.PeerRights {
-                webrtc_sfu.signal.PeerRights(publish: true, expires_unix_s: None)
+                webrtc_sfu.signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
             },
             scope: fn(_c: store.Caller) -> Option[webrtc_sfu.signal.Scope] {
                 None

@@ -313,6 +313,12 @@ pub fn observer_apply(
 
 fn project(mut r: ObservedRoom, home: u16, c: Change) -> Result[Answer, RouterError] {
     match c {
+        RefreshDeadline(who, ..) => {
+            if observed_home(r, who.gen) == None {
+                return Error(NoParticipant)
+            }
+        },
+        AdmitDecision(who, home: h, ..) => return project(mut r, home, Admit(who, home: h)),
         AdmitUntil(who: who, home: h, ..) => return project(mut r, home, Admit(who: who, home: h)),
         Admit(who: who, home: h) => {
             let Gen(id: id, epoch: epoch) = who.gen

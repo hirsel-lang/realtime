@@ -72,6 +72,7 @@ type InflightRevoke {
 pub opaque type RevokePump {
     to: Option[Sender[RelayRequest]],
     unsent: List[RoomRevoke],
+    refreshes: List[(Admission, RelayRefresh)],
     inflight: List[InflightRevoke],
     term_unsent: Option[ServingTerm],
     term_inflight: Option[Receiver[RelayTermOutcome]]
@@ -81,6 +82,7 @@ pub fn revoke_pump(take to: Option[Sender[RelayRequest]]) -> RevokePump {
     RevokePump(
         to: take to,
         unsent: list.new(),
+        refreshes: list.new(),
         inflight: list.new(),
         term_unsent: None,
         term_inflight: None,
@@ -148,6 +150,52 @@ fn pump_term[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
     }
 }
 
+/// Retain only the newest verified update per admission under backpressure.
+pub fn queue_refresh[S, M](
+    mut pump: RevokePump,
+    mut pool: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    decided_unix_s: u64,
+) -> bool {
+    let Advanced(
+        take relay,
+    ) = refresh_room_deadline(mut pool, term, admission, decided_unix_s) else {
+        return false
+    }
+    if let Some(take update) = take relay {
+        for i in 0u64 .. list.len(pump.refreshes) {
+            if pump.refreshes[i].0 == admission {
+                pump.refreshes[i] = (admission, take update)
+                return true
+            }
+        }
+        list.push(mut pump.refreshes, (admission, take update))
+    }
+    true
+}
+
+fn pump_refreshes[S, M](mut pump: RevokePump, pool: Rooms[S, M]) {
+    let Some(to) = pump.to else {
+        list.clear(mut pump.refreshes)
+        return
+    }
+    list.retain(
+        mut pump.refreshes,
+        scoped fn(item: (Admission, RelayRefresh)) -> bool {
+            let id = item.0
+            room_admission(pool, id.room, id.peer) == Some(id)
+        },
+    )
+    while list.len(pump.refreshes) != 0 {
+        let (id, take update) = list.remove(mut pump.refreshes, 0)
+        if let Error(Full(Refresh(take pending))) = channel.try_send(to, Refresh(take update)) {
+            list.insert(mut pump.refreshes, 0, (id, take pending))
+            break
+        }
+    }
+}
+
 pub fn pump_revokes[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
     for take r in take_room_revokes(mut pool) {
         list.push(mut pump.unsent, take r)
@@ -189,6 +237,7 @@ pub fn pump_revokes[S, M](mut pump: RevokePump, mut pool: Rooms[S, M]) {
     }
     // The term fence rides behind queued revokes; a seal needs both answered, in any order.
     pump_term(mut pump, mut pool)
+    pump_refreshes(mut pump, pool)
     let mut r_idx = 0u64
     while r_idx < list.len(pump.inflight) {
         match channel.try_receive(pump.inflight[r_idx].ack) {
@@ -1066,6 +1115,10 @@ pub fn serve_pool[S: codec + send, M: codec + send](
                 ReplaceRelay(
                     revokes: take to,
                 ) => replace_relay_pump(mut revokes, mut pool, take to),
+                RefreshDeadline(term, admission, decided_unix_s) => {
+                    wall_rooms(mut pool, host.wall_ms(clock) / 1000)
+                    let _ = queue_refresh(mut revokes, mut pool, term, admission, decided_unix_s)
+                },
                 TightenDeadline(name: name, peer: peer, deadline_unix_s: deadline_unix_s) => {
                     let _ = tighten_room_deadline(mut pool, name, peer, deadline_unix_s)
                 },

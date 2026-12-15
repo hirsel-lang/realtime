@@ -770,13 +770,22 @@ fn relay_net_open(mut net: RelayNet, socket: u64, rnd: Random) -> turn.Client wa
 
 // A stream client holding credentials minted under serving term `term`'s signing master.
 fn relay_net_open_in(mut net: RelayNet, socket: u64, rnd: Random, term: u64) -> turn.Client waits {
+    let signing = result.unwrap(signal.term_master(master("kdf"), law_term(term), "mac"))
+    let creds = result
+        .unwrap(signal.mint_session(take signing, rnd, b"test", MINT_UNIX, plan(), None))
+    relay_net_open_with(mut net, socket, rnd, creds)
+}
+
+fn relay_net_open_with(
+    mut net: RelayNet,
+    socket: u64,
+    rnd: Random,
+    creds: signal.SessionCredentials,
+) -> turn.Client waits {
     let accept = relay_net_call(mut net, 4)
     let from = Addr(ip: V4(198, 51, 100, 1), port: int.narrow(50000u64 + socket))
     result.unwrap(provide.reply(mut net.port, take accept, provide.net_reply(Socket(socket, from))))
     relay_net_drain(mut net)
-    let signing = result.unwrap(signal.term_master(master("kdf"), law_term(term), "mac"))
-    let creds = result
-        .unwrap(signal.mint_session(take signing, rnd, b"test", MINT_UNIX, plan(), None))
     let mut client = relay_client(true, creds)
     relay_net_request(mut net, socket, mut client, rnd)
     relay_net_request(mut net, socket, mut client, rnd)
@@ -1169,7 +1178,7 @@ fn law_relay_adapter(
             Some(take s)
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None)
+            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -1416,7 +1425,7 @@ fn law_deadline_adapter(
             Some(take s)
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: Some(deadline_unix_s))
+            signal.PeerRights(publish: true, expires_unix_s: Some(deadline_unix_s), renewal: None)
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -1695,7 +1704,7 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
             Some(take s)
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None)
+            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -1919,8 +1928,16 @@ fn revoke_pump_backpressure_failure_and_restart_barrier() -> Result[(), turn.Tur
 }
 
 fn law_pool(seed: u64, with_relay: bool) -> (units.Unit, signal.Rooms[u32, signal.Signal]) {
-    let rnd = provide.random(seed)
     let (test_clock, _hand) = provide.clock(0, MINT_UNIX * 1000)
+    law_pool_at(seed, with_relay, test_clock)
+}
+
+fn law_pool_at(
+    seed: u64,
+    with_relay: bool,
+    test_clock: Clock,
+) -> (units.Unit, signal.Rooms[u32, signal.Signal]) {
+    let rnd = provide.random(seed)
     let plane = units.Plane(inflight: 4, rooms: 4, media_take: 64)
     let (
         doors,
@@ -1988,7 +2005,7 @@ fn law_embed() -> signal.Embed[signal.Signal] {
             Some(take s)
         },
         admit: fn(_j: signal.PeerJoin) -> signal.PeerRights {
-            signal.PeerRights(publish: true, expires_unix_s: None)
+            signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None

@@ -201,6 +201,7 @@ type Down {
 // A participant every unit knows of (RTC-5, Units): its home unit, which holds its
 // session, and the counts its bounds are checked against.
 type Seat {
+    renewal: Option[turn.DecisionLimit],
     until_unix_s: Option[u64],
     who: peer.Participant,
     home: u16,
@@ -273,6 +274,8 @@ pub type Change: cross =
     | Close(room: peer.RoomId)
     | Admit(who: peer.Participant, home: u16)
     | AdmitUntil(who: peer.Participant, home: u16, unix_s: u64)
+    | AdmitDecision(who: peer.Participant, home: u16, unix_s: u64, limit: turn.DecisionLimit)
+    | RefreshDeadline(who: peer.Participant, decided_unix_s: u64)
     | Publish(
         room: peer.RoomId,
         who: peer.Gen,
@@ -829,7 +832,10 @@ fn admit(
     r.rooms[ri].seats += 1
     r.rooms[ri].seats_by_unit[unit] += 1
     map.insert(mut r.seat_index, key, list.len(r.roster))
-    list.push(mut r.roster, Seat(who: who, home: home, until_unix_s, publications: 0, downs: 0))
+    list.push(
+        mut r.roster,
+        Seat(who: who, home: home, until_unix_s, renewal: None, publications: 0, downs: 0),
+    )
     if local {
         let i = option.unwrap(parked)
         let m = list.remove(mut r.parked, i)

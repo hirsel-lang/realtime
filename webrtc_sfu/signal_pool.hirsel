@@ -94,6 +94,7 @@ pub type PoolOrder[
     | AttachBridge(name: RoomName, max_frame_bytes: u64)
     | DetachBridge(name: RoomName)
     | ReplaceRelay(revokes: Sender[RelayRequest])
+    | RefreshDeadline(term: ServingTerm, admission: Admission, decided_unix_s: u64)
     | TightenDeadline(name: RoomName, peer: u32, deadline_unix_s: u64)
     | Seal(key: ScopeKey, through: u64, token: u64)
     | ExternalRetired(term: ServingTerm, owner: u64)
@@ -642,6 +643,36 @@ fn drain_fenced[S, M](mut p: Rooms[S, M], i: u64) {
     }
 }
 
+/// Accepted locally. A linked relay independently checks the forwarded update.
+pub type RefreshResult: send = Rejected | Advanced(Option[RelayRefresh])
+
+pub fn room_admission[S, M](p: Rooms[S, M], room: peer.RoomId, number: u32) -> Option[Admission] {
+    let i = served_at(p, room)?
+    let j = seat_at(p.served[i].a, number)?
+    Some(p.served[i].a.seats[j].admission)
+}
+
+/// Supply the verified decision time, never its arrival time. Forward any relay
+/// update on the same ordered channel as revocations.
+pub fn refresh_room_deadline[S, M](
+    mut p: Rooms[S, M],
+    term: ServingTerm,
+    admission: Admission,
+    decided_unix_s: u64,
+) -> RefreshResult {
+    if term != p.term || !valid_term(term) {
+        return Rejected
+    }
+    if let Superseded(_) = p.term_fence {
+        return Rejected
+    }
+    let Some(i) = served_at(p, admission.room) else {
+        return Rejected
+    }
+    wall(mut p.served[i].a, p.unix_s)
+    refresh_deadline(mut p.served[i].a, term, admission, decided_unix_s)
+}
+
 /// Tighten `peer`'s absolute grant deadline in the room named `name`. A peer whose
 /// admission is still ending, there or in a closed room of that name awaiting TURN
 /// `Applied`, is `Ending`.
@@ -654,6 +685,7 @@ pub fn tighten_room_deadline[S, M](
     let mut found: Tightened = Absent
     if let Some(i) = named_at(p, name) {
         let mut out = replace(mut p.served[i].out, output(p.l.client))
+        wall(mut p.served[i].a, p.unix_s)
         found = tighten_deadline(mut p.served[i].a, peer, deadline_unix_s, mut out)
         p.served[i].out = take out
         drain_fenced(mut p, i)

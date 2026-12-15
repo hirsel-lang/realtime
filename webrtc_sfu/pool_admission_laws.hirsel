@@ -65,17 +65,21 @@ fn role_embed() -> signal.Embed[signal.Signal] {
         },
         admit: fn(j: signal.PeerJoin) -> signal.PeerRights {
             if j.caller.subject == b"publisher" {
-                return signal.PeerRights(publish: true, expires_unix_s: None)
+                return signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
             }
             if j.caller.subject == b"capped" {
                 for m in j.roster {
                     if m.rights.publish {
-                        return signal.PeerRights(publish: false, expires_unix_s: None)
+                        return signal.PeerRights(
+                            publish: false,
+                            expires_unix_s: None,
+                            renewal: None,
+                        )
                     }
                 }
-                return signal.PeerRights(publish: true, expires_unix_s: None)
+                return signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)
             }
-            signal.PeerRights(publish: false, expires_unix_s: None)
+            signal.PeerRights(publish: false, expires_unix_s: None, renewal: None)
         },
         scope: fn(_c: store.Caller) -> Option[signal.Scope] {
             None
@@ -112,11 +116,11 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     signal.enter(mut t.p, room, Joined(2, law_caller(b"viewer")))
     signal.enter(mut t.p, room, PartEnd)
     if signal.room_rights(t.p, room, 1)
-        != Some(signal.PeerRights(publish: true, expires_unix_s: None)) {
+        != Some(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None)) {
         fail("publisher did not receive publish capability at join")
     }
     if signal.room_rights(t.p, room, 2)
-        != Some(signal.PeerRights(publish: false, expires_unix_s: None)) {
+        != Some(signal.PeerRights(publish: false, expires_unix_s: None, renewal: None)) {
         fail("viewer did not receive read-only capability at join")
     }
     // Publisher offers and is admitted with its publication.
@@ -147,7 +151,7 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     signal.enter(mut t.p, room, Joined(3, law_caller(b"capped")))
     signal.enter(mut t.p, room, PartEnd)
     if signal.room_rights(t.p, room, 3)
-        != Some(signal.PeerRights(publish: false, expires_unix_s: None)) {
+        != Some(signal.PeerRights(publish: false, expires_unix_s: None, renewal: None)) {
         fail("roster-aware admission did not observe existing publisher in PeerJoin.roster")
     }
     pool_say(mut t, room, 3, Offer(1, unit_offer(2, b"96", b"97", b"1", b"3")))
@@ -191,9 +195,9 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
     signal.enter(mut t.p, room, PartEnd)
     pool_idle(mut t)
     if signal.room_rights(t.p, room, 1)
-        != Some(signal.PeerRights(publish: true, expires_unix_s: None))
+        != Some(signal.PeerRights(publish: true, expires_unix_s: None, renewal: None))
         || signal.room_rights(t.p, room, 2)
-            != Some(signal.PeerRights(publish: false, expires_unix_s: None)) {
+            != Some(signal.PeerRights(publish: false, expires_unix_s: None, renewal: None)) {
         fail("signaling recovery did not preserve surviving seats' publish capabilities")
     }
     let PoolSig(h: take h, ..) = take t

@@ -286,7 +286,7 @@ fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.Turn
             s.live = count
             say_number(s.out, "allocations", count)
         }
-        return Ok(due)
+        return Ok(order.min(due, turn.wall_wake(s.relay, now.mono_ns, host.wall_ms(s.clock))))
     }
 }
 
@@ -531,6 +531,10 @@ fn on_request(mut s: Runtime, take req: signal.RelayRequest) -> Result[(), turn.
     match take req {
         Revoke(take r) => on_revoke(mut s, take r),
         Term(take t) => on_term(mut s, take t),
+        Refresh(take update) => {
+            let _ = signal.apply_refresh(mut s.relay, s.term, update, now_of(s.clock))?
+            sync_allocations(mut s)
+        },
     }
 }
 
