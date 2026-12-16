@@ -34,6 +34,26 @@ hirsel test rtp --frozen --exact hirsel.ai/rtp@1/laws/bounded_views
 
 See [third-party notices](NOTICES.md).
 
+### Release notes: `webrtc_sfu@2` 2.0.0 and `turn@1` 1.1.0
+
+Commit `7c4a0ff6` publishes `hirsel.ai/webrtc_sfu@2` 2.0.0 and `hirsel.ai/turn@1` 1.1.0.
+Both packages require `min_hirsel = "0.6.0"`.
+
+- SFU admissions and admission refreshes are bounded by a deadline.
+- TURN decision leases are opt-in. Opaque TURN subjects keep working unchanged.
+- Supervision is scoped. Retiring an owner fences the matching TURN allocations.
+
+**Integration limits.** Do not rely on settlement or retirement until your application or
+runtime supplies both of these:
+
+- **Complete prior owner accounting.** The packages need authenticated ownership continuity
+  from the application or runtime to know every earlier owner.
+- **Same-term revocation confirmation.** The application or runtime must confirm that a
+  revocation took effect in the same term.
+
+Without them the packages fail closed. An owner with unknown ownership or an unconfirmed
+revocation stays pending. The packages never assume it is retired.
+
 ### SFU endpoints
 
 Build the SFU service with a Hirsel toolchain that provides Runner's pre-upgrade HTTP responder,
