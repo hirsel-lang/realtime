@@ -1,7 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/rtp_jitter",
     version: "1.0.4",
-    min_hirsel: "0.5.0",
+    min_hirsel: "0.6.0",
     description: Some("RTP jitter buffer, codec depacketization, and RTCP lip-sync timestamp alignment."),
     topics: Some(["rtp", "jitter", "webrtc", "media", "realtime"]),
     charge: ChargeV1,
@@ -13,13 +13,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/bitpack",
                 major: 1,
-                root: "sha256:7769b6fbfc53a268f4d10aae89e7ba9e9e9b755396f04efecba3a11bf44be662",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/bitpack",
-                    rev: "82bd41f6ba36ab00f6061e5ea61afc8c9b6e8b13",
-                    reference: None,
-                    dir: None,
-                ),
+                root: "sha256:3892b8b313ed76b5baf34c376a9041c0958f5a094ad3b36b5fb267cd47a324a2",
+                locator: Store,
                 authority: [],
             ),
         ),
