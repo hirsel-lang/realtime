@@ -2211,9 +2211,9 @@ fn cache_draw_gen() -> std.prop.Gen[CacheDraw] {
         fn(d: CacheDraw, mut out: String) {
             string.push(mut out, "CacheDraw(objects=")
             for (g, o) in d.objects {
-                string.push_u64(mut out, g)
+                string.push(mut out, "\(g)")
                 string.push(mut out, "/")
-                string.push_u64(mut out, o)
+                string.push(mut out, "\(o)")
                 string.push(mut out, " ")
             }
             string.push(
