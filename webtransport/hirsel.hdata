@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
-    version: "1.0.10",
+    version: "1.0.11",
     min_hirsel: "0.6.0",
     description: Some("WebTransport over HTTP/3 sessions, bidirectional and unidirectional streams, capsules, and datagrams."),
     topics: Some(["webtransport", "http3", "quic", "networking", "realtime"]),
@@ -24,8 +24,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/quic",
                 major: 1,
-                root: "sha256:6454ee02c21678d3db22512de9eb0b5e6ea6774e95e3c9f937b9cf4943f90e96",
-                locator: Git(url: "https://github.com/hirsel-lang/quic", rev: "eacdb82ba1e5bf11e9372708da7c60106e29bd3f", reference: None, dir: None),
+                root: "sha256:535ab6a9322c3d706c66ea8c20e980f2878f7d79f87bba8dcc1bee9025a3f49e",
+                locator: Git(url: "https://github.com/hirsel-lang/quic", rev: "9b8e22c55eda44abae6a879e6efb95ba1cd947ba", reference: None, dir: None),
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
@@ -34,8 +34,8 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 1,
-                root: "sha256:fda934646e5a4ad0f7004542452b71fd2933c5e4ef9e0ddfe4acb1ae31565450",
-                locator: Git(url: "https://github.com/hirsel-lang/h3", rev: "31a8ff3efd83b200c7852060bb0ab0b3017bf8ad", reference: None, dir: None),
+                root: "sha256:4fd2d70562321a207e3bf42eaea3ed1a308db46fcac8d92bcb3c9df7d7570834",
+                locator: Git(url: "https://github.com/hirsel-lang/h3", rev: "1dbda7ebbd63b5e799cd6c5312a62cb36789faa4", reference: None, dir: None),
                 authority: [Net, Clock, Random, Secret],
             ),
         ),
