@@ -36,7 +36,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools/toolchain-dist'))
-import hcfg
+import hdata
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -60,8 +60,8 @@ def library(name, extra=()):
              'signatures': name == 'core'} for f in files]
 
 
-def program(directory, dependencies):
-    manifest = hcfg.package(directory)
+def program(compiler, directory, dependencies):
+    manifest = hdata.package(directory, compiler)
     return {'package': {'name': manifest['name'], 'version': '1'}, 'dependencies': dependencies,
             'sources': [{'file': str(directory / f), 'modules': m.split('.'), 'signatures': False}
                         for f, m in manifest['sources'].items()]}
@@ -73,8 +73,8 @@ def build(args):
     packages = [
         {'package': core, 'dependencies': [], 'sources': library('core')},
         {'package': std, 'dependencies': [core], 'sources': library('std', ['sim'])},
-        program(HERE.parent / 'stun_ice', [core, std]),
-        program(HERE, [core, std, stun]),
+        program(args.compiler, HERE.parent / 'stun_ice', [core, std]),
+        program(args.compiler, HERE, [core, std, stun]),
         {'package': {'name': 'turn_interop', 'version': '1'}, 'dependencies': [core, std, stun, turn],
          'sources': [{'file': str(HERE / 'interop.hirsel'), 'modules': ['main'], 'signatures': False}]},
     ]

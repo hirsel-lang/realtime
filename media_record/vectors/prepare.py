@@ -27,7 +27,7 @@ def main():
         manifest = recorder / "hirsel.hdata"
         shutil.copyfile(vectors / "dump.hirsel", recorder / "dump.hirsel")
         manifest.write_bytes(subprocess.check_output([
-            compiler, "config", "vector-package", manifest, vectors / "test.hcfg", out,
+            compiler, "config", "vector-package", manifest, vectors / "test.hdata", out,
         ]))
         subprocess.run([compiler, "fetch", recorder, "--locked"], check=True)
         subprocess.run([
