@@ -18,23 +18,8 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@eeeda9776ad1305c35e17d9a0a47b491930e57c1
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@11b0538f2a0a177f1e6dff9fa81c74cca3e28200
     with:
-      allow: '{"media_container":"Dir","dtls":"Random,Secret","replay_receive_laws":"Random,Secret","stun_ice":"Secret","turn":"Random,Secret","webtransport":"Random,Secret","webrtc_sfu":"Net,Clock,Random,Stdout,Tasks,Secret","media_record":"Clock"}'
-      add-paths: |-
-        media_bits
-        media_container
-        rtp
-        srtp
-        sframe
-        dtls
-        stun_ice
-        turn
-        webtransport
-        moq
-        rtp_jitter
-        webrtc_sfu
-        media_record
       paths: |-
         media_bits
         media_container
@@ -54,43 +39,6 @@ jobs:
       checks: |
         hirsel fetch webtransport/browser --locked
         ci/build-programs.sh x86_64-unknown-linux-gnu
-
-  fixtures:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda
-        with:
-          fixtures: 'true'
-      - name: Select the installed Hirsel executable
-        env:
-          HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
-        run: printf 'HIRSEL=%s/hirsel\n' "$HIRSEL_ROOT" >> "$GITHUB_ENV"
-      - name: Run fixture suites
-        run: ci/fixture-laws.sh
-
-  darwin:
-    runs-on: macos-26
-    # Darwin keeps its own release pin until a qualified release ships a Darwin asset (G-49).
-    env:
-      HIRSEL_VERSION: v0.4.2-pre
-      HIRSEL_DARWIN_SHA256: 8ef8badb87fcbd9a9ce2cd600b29cd62647de96be5b6a88982ff2080cb35c188
-      HIRSEL_FIXTURES_DARWIN_SHA256: bb613b9497b8429d1b114d793f0ea17f4689f3dfeb25b2c0cb63d3e577dc806e
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Verify the Darwin release
-        run: ci/install-prefix.sh aarch64-apple-darwin "$HIRSEL_DARWIN_SHA256" "$HIRSEL_FIXTURES_DARWIN_SHA256"
-      - name: Run member laws
-        run: ci/member-laws.sh aarch64-apple-darwin
-      - name: Build the program members
-        run: ci/build-programs.sh aarch64-apple-darwin
-      - name: Run fixture suites
-        run: ci/fixture-laws.sh
 
   # Nightly wire interop against independent peers. The harnesses build their Hirsel endpoint
   # from Hirsel's source layout (core/programs/<member>), so this job checks out Hirsel at the
