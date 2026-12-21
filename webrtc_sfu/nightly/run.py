@@ -50,7 +50,7 @@ def build(args):
         workspace = Path(directory)
         copy_workspace(args.compiler, CHECKOUT, workspace)
         member = workspace / "webrtc_sfu"
-        manifest = member / "hirsel.hcfg"
+        manifest = member / "hirsel.hdata"
         package = export(args.compiler, manifest)
         sources = package["tests"]["fields"][0]["sources"] + [["pool.hirsel", "laws"], ["frames.hirsel", "laws"]]
         shutil.copyfile(HERE / "pool.hirsel", member / "pool.hirsel")

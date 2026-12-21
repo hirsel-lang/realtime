@@ -8,7 +8,7 @@ suites="$(dirname "$HIRSEL_FIXTURES")/suites.json"
 work="${RUNNER_TEMP:-$(mktemp -d)}/fixtures"
 status=0
 while read -r suite member; do
-    if [[ ! -f "$member/hirsel.hcfg" ]]; then
+    if [[ ! -f "$member/hirsel.hdata" ]]; then
         echo "fixture-laws: $suite names $member, which this checkout does not contain" >&2
         status=1
         continue

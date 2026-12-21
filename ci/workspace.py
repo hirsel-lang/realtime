@@ -13,7 +13,7 @@ def export(compiler, manifest):
 
 
 def copy_workspace(compiler, checkout, destination):
-    manifest = checkout / "hirsel.hcfg"
+    manifest = checkout / "hirsel.hdata"
     members = {Path(member).parts[0] for member in export(compiler, manifest)["members"]}
     shutil.copyfile(manifest, destination / manifest.name)
     shutil.copyfile(checkout / "hirsel.lock", destination / "hirsel.lock")

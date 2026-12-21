@@ -145,7 +145,7 @@ jobs:
           )
           test -f "$runtime"
           printf 'HIRSEL_RUNTIME=%s\nHIRSEL_CC=%s\n' "$runtime" "$(command -v clang)" >> "$GITHUB_ENV"
-          for hcfg in realtime/*/hirsel.hcfg; do
+          for hcfg in realtime/*/hirsel.hdata; do
               member=$(basename "$(dirname "$hcfg")")
               rm -rf "hirsel/core/programs/$member"
               cp -R "realtime/$member" "hirsel/core/programs/$member"
