@@ -19,7 +19,7 @@ fn allow4(ip: Ip, lo: u16, hi: u16) -> turn.Allow {
 }
 
 /// The username and SHA-256 key of the credential minted for subject, expiring at expiry.
-fn credential(expiry: u64, subject: Bytes) -> (Bytes, Secret) {
+fn credential(expiry: u64, subject: Bytes) -> (Bytes, Secret[Bytes]) {
     let mut name: Bytes = list.new()
     let mut password: Bytes = list.new()
     result.unwrap(turn.mint(sealed(20, 0x0b, "mac"), expiry, subject, mut name, mut password))

@@ -176,7 +176,7 @@ pub fn admission_subject(incarnation: Inline[u8, 16], peer: u64) -> Bytes {
 /// (8 bytes) and password (24 bytes) are base64 of fresh random bytes, which is ice-char
 /// (RFC 8839 section 5.4) with no padding.
 pub fn mint_session(
-    master: Secret,
+    master: Secret[Bytes],
     r: Random,
     subject: Bytes,
     now_unix_s: u64,

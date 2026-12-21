@@ -319,7 +319,7 @@ fn red_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "red_wire(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b))")
                 string.push(mut out, ")")
             },
         ),

@@ -178,7 +178,7 @@ fn allocation_password_algorithm() -> Result[(), turn.TurnError] {
 }
 
 /// The SHA-256 key of the credential minted for subject, expiring at 1700000000.
-fn minted_key(subject: Bytes) -> Secret {
+fn minted_key(subject: Bytes) -> Secret[Bytes] {
     let mut name: Bytes = list.new()
     let mut password: Bytes = list.new()
     result.unwrap(turn.mint(sealed(20, 0x0b, "mac"), 1700000000, subject, mut name, mut password))
@@ -189,7 +189,7 @@ fn minted_key(subject: Bytes) -> Secret {
 /// A request from name signed with MESSAGE-INTEGRITY-SHA256, extras first.
 fn signed_by(
     name: Bytes,
-    take key: Secret,
+    take key: Secret[Bytes],
     method: u16,
     low: u64,
     nonce: Bytes,

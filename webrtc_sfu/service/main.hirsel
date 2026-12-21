@@ -253,7 +253,7 @@ fn plan_of(media_ip: Ip, lo: u16, hi: u16, turn_at: Addr) -> webrtc_sfu.signal.R
 }
 
 // ---- The process ----
-fn sealed(b: Bytes, uses: String) -> Option[Secret] {
+fn sealed(b: Bytes, uses: String) -> Option[Secret[Bytes]] {
     match secret.seal(clone(b), uses) {
         Ok(take s) => Some(take s),
         Error(_) => None,

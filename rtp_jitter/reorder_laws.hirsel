@@ -384,7 +384,7 @@ fn plan_gen() -> std.prop.Gen[Plan] {
                 mut out, "Plan(codec: \(p.codec), window: \(p.window), seq0: \(p.seq0), ts0: \(p.ts0), packets: \(list.len(p.packets)), arrivals: [",
             )
             for a in p.arrivals {
-                string.push_u64(mut out, a)
+                string.push(mut out, "\(a)")
                 string.push(mut out, " ")
             }
             string.push(mut out, "])")

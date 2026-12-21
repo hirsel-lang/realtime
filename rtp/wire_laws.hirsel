@@ -66,7 +66,7 @@ fn rtcp_wire_gen() -> std.prop.Gen[Bytes] {
             },
             fn(b: Bytes, mut out: String) {
                 string.push(mut out, "rtcp_wire(len=")
-                string.push_u64(mut out, list.len(b))
+                string.push(mut out, "\(list.len(b))")
                 string.push(mut out, ")")
             },
         ),
@@ -269,12 +269,12 @@ fn twcc_draw_gen() -> std.prop.Gen[TwccDraw] {
         },
         fn(d: TwccDraw, mut out: String) {
             string.push(mut out, "TwccDraw(fci=")
-            string.push_u64(mut out, list.len(d.fci))
+            string.push(mut out, "\(list.len(d.fci))")
             string.push(mut out, ", pkts=")
             for (num, at_ns) in d.times {
-                string.push_u64(mut out, int.widen(num))
+                string.push(mut out, "\(num)")
                 string.push(mut out, "@")
-                string.push_u64(mut out, at_ns)
+                string.push(mut out, "\(at_ns)")
                 string.push(mut out, " ")
             }
             string.push(mut out, ")")

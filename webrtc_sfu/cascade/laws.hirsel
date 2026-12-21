@@ -41,7 +41,7 @@ type K9HomePlan: send {
     clock: Clock,
     socket: UdpSocket,
     home_id: cascade.NodeId,
-    home_key: Secret,
+    home_key: Secret[Bytes],
     home_cert: Bytes,
     allowed_pins: List[cascade.PeerPins]
 }
@@ -50,7 +50,7 @@ type K9EdgePlan: send {
     clock: Clock,
     socket: UdpSocket,
     edge_id: cascade.NodeId,
-    edge_key: Secret,
+    edge_key: Secret[Bytes],
     edge_cert: Bytes,
     home_id: cascade.NodeId,
     home_addr: Addr,
@@ -65,7 +65,7 @@ type K9RoguePlan: send {
     clock: Clock,
     socket: UdpSocket,
     rogue_id: cascade.NodeId,
-    rogue_key: Secret,
+    rogue_key: Secret[Bytes],
     rogue_cert: Bytes,
     home_id: cascade.NodeId,
     home_addr: Addr,
@@ -98,7 +98,7 @@ fn join_msg(who: String, e: JoinError) -> String {
     take s
 }
 
-fn rebuild_id(take key: Secret, take cert: Bytes) -> quic.handshake.Identity {
+fn rebuild_id(take key: Secret[Bytes], take cert: Bytes) -> quic.handshake.Identity {
     let mut chain: List[Bytes] = list.with_capacity(1)
     list.push(mut chain, take cert)
     Identity(chain: take chain, key: take key, alg: P256)
@@ -573,7 +573,7 @@ const K9B_END: u64 = 3000 * MS
 type K9RawPlan: send {
     clock: Clock,
     socket: UdpSocket,
-    key: Secret,
+    key: Secret[Bytes],
     cert: Bytes,
     home_addr: Addr,
     home_pin: quic.handshake.Pin,

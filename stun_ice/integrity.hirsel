@@ -20,7 +20,7 @@ fn sha256_prefix(key: Bytes, packet: Bytes, at: u64) -> Inline[u8, 32] {
     std.hmac.finish(mac)
 }
 
-scoped type KeyView = ShortView(View[Bytes]) | LongView(View[Secret])
+scoped type KeyView = ShortView(View[Bytes]) | LongView(View[Secret[Bytes]])
 
 // For the Secret sinks only. The STUN length covers the tag, while the input
 // ends before its attribute header.

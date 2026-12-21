@@ -186,14 +186,14 @@ pub opaque type Client {
     c: ClientConfig,
     server: Addr,
     username: Bytes,
-    password: Secret,
+    password: Secret[Bytes],
     realm: Bytes,
     nonce: Bytes,
     algorithms: Bytes,
     seen_algorithms: bool,
     anonymity: bool,
     algorithm: Algorithm,
-    key: Option[Secret],
+    key: Option[Secret[Bytes]],
     key_realm: Bytes,
     derivations: u64,
     state: ClientState,
@@ -271,7 +271,7 @@ pub fn client(
     c: ClientConfig,
     server: Addr,
     take username: Bytes,
-    take password: Secret,
+    take password: Secret[Bytes],
 ) -> Result[Client, TurnError] {
     let n = list.len(username)
     if n == 0 || n > 763 {

@@ -113,7 +113,7 @@ pub type Message {
     integrity: Integrity
 }
 
-pub type Key = Short(Bytes) | Long(Secret)
+pub type Key = Short(Bytes) | Long(Secret[Bytes])
 
 pub type Attr {
     kind: u16,

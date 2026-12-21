@@ -23,7 +23,7 @@ pub type DtlsError =
     | Capacity(Capacity)
 
 pub opaque type Identity {
-    key: Secret,
+    key: Secret[Bytes],
     certificate_message: Bytes,
     leaf_len: u64
 }
@@ -31,7 +31,7 @@ pub opaque type Identity {
 /// The DER certificate chain is leaf first. The pinned leaf must hold the P-256 key.
 /// DTLS 1.2 uses that key for ServerKeyExchange or client CertificateVerify.
 pub fn identity(
-    take key: Secret,
+    take key: Secret[Bytes],
     take chain: List[Bytes],
     r: Random,
 ) -> Result[Identity, DtlsError] {

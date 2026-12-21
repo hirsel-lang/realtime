@@ -28,7 +28,7 @@ fn say(out: Stdout, tag: String, b: Bytes) waits {
     let mut line = string.from(tag)
     if list.len(b) != 0 {
         string.push(mut line, " ")
-        std.hex.encode(mut line, b)
+        std.hex.encode_to(mut line, b)
     }
     string.push(mut line, "\n")
     result.unwrap(stdout.write(out, line))

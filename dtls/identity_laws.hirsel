@@ -11,7 +11,7 @@ fn identity_chain() -> List[Bytes] {
     chain
 }
 
-fn identity_key(r: Random) -> Secret {
+fn identity_key(r: Random) -> Secret[Bytes] {
     let mut point: Bytes = list.with_capacity(65)
     result.unwrap(secret.sign_key(P256, r, "sign(p256)", mut point))
 }

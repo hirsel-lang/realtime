@@ -161,7 +161,7 @@ type Job {
 /// mints each admission's credentials (it needs `mac`), the plan the relay place shares,
 /// and the randomness of the ICE credentials minted beside them.
 pub type Relaying {
-    master: Secret,
+    master: Secret[Bytes],
     plan: RelayPlan,
     random: Random
 }

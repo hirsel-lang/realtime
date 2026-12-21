@@ -312,7 +312,7 @@ fn serve_request(
         mut r.scratch,
     )
     let v = match admitted {
-        Ok(Authentic(v)) => v,
+        Ok(Authentic(take v)) => take v,
         Ok(Reply(n)) => return Ok(Reply(o, n)),
         Ok(Dropped) => return Ok(Nothing),
         Error(Capacity(c)) => return Error(Capacity(c)),

@@ -156,16 +156,16 @@ fn appendix_a_estimate(highest: u64, seq: u16) -> Option[u64] {
 
 fn push_option_u64(mut out: String, value: Option[u64]) {
     match value {
-        Some(n) => string.push_u64(mut out, n),
+        Some(n) => string.push(mut out, "\(n)"),
         None => string.push(mut out, "None"),
     }
 }
 
 fn estimate_miss(d: EstimateDraw, actual: Option[u64], wanted: Option[u64]) -> String {
     let mut out = string.from("T1: estimate differs at highest ")
-    string.push_u64(mut out, d.highest)
+    string.push(mut out, "\(d.highest)")
     string.push(mut out, ", seq ")
-    string.push_u64(mut out, int.widen(d.seq))
+    string.push(mut out, "\(d.seq)")
     string.push(mut out, ": got ")
     push_option_u64(mut out, actual)
     string.push(mut out, ", RFC 3711 Appendix A gives ")

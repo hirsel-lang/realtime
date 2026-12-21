@@ -300,8 +300,8 @@ fn family_of(a: Addr) -> Family {
 pub fn relay(
     take c: RelayConfig,
     rnd: Random,
-    take master: Secret,
-    take nonce_key: Secret,
+    take master: Secret[Bytes],
+    take nonce_key: Secret[Bytes],
     take pool: List[Addr],
 ) -> Result[Relay, TurnError] {
     check_relay(c)?

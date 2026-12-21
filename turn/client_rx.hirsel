@@ -80,7 +80,7 @@ fn pick_algorithm(packet: Bytes, v: stun_ice.Range) -> Option[Algorithm] {
 }
 
 /// Whether packet's integrity attribute verifies under key.
-fn tag_holds(mut c: Client, packet: Bytes, take key: Secret) -> Result[bool, TurnError] {
+fn tag_holds(mut c: Client, packet: Bytes, take key: Secret[Bytes]) -> Result[bool, TurnError] {
     let have = list.len(c.scratch)
     if have < list.len(packet) {
         list.try_reserve(mut c.scratch, list.len(packet) - have) ?=> Capacity
@@ -142,13 +142,13 @@ fn take_challenge(
     }
     // Derive before changing anything, so a refusal leaves the client as it was and the
     // same 401 can be received again (TURN-3: Capacity is not fatal).
-    let key: Option[Secret] = if same_key {
+    let key: Option[Secret[Bytes]] = if same_key {
         None
     } else {
         Some(client_key(c.password, c.username, realm_bytes, algorithm)?)
     }
     if integrity != NoIntegrity {
-        let mut checking: Option[Secret] = None
+        let mut checking: Option[Secret[Bytes]] = None
         if let Some(k) = key {
             checking = Some(secret.share(k))
         } else if let Some(k) = c.key {
@@ -322,7 +322,7 @@ fn response(
     // integrity is checked in take_challenge, under the key its own realm selects.
     let first_challenge = !tx.authed && (code == 401 || code == 438)
     if integrity != NoIntegrity && !first_challenge {
-        let mut held: Option[Secret] = None
+        let mut held: Option[Secret[Bytes]] = None
         if let Some(k) = c.key {
             held = Some(secret.share(k))
         }

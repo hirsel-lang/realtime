@@ -30,13 +30,13 @@ pub type GateCounts {
 pub type Held {
     username: Bytes,
     algorithm: Algorithm,
-    key: Secret
+    key: Secret[Bytes]
 }
 
 /// An authenticated request. respond is the integrity every response to it carries:
 /// Sha1 when it was processed as MD5 without PASSWORD-ALGORITHM(S), else Sha256.
 pub type Verified {
-    key: Secret,
+    key: Secret[Bytes],
     algorithm: Algorithm,
     legacy: bool,
     respond: stun_ice.Integrity,
@@ -64,8 +64,8 @@ type Revoked {
 
 pub opaque type Gate {
     c: GateConfig,
-    master: Secret,
-    nonce_key: Secret,
+    master: Secret[Bytes],
+    nonce_key: Secret[Bytes],
     k0: u64,
     k1: u64,
     slots: List[Slot],
@@ -110,8 +110,8 @@ fn check_gate_settings(
 pub fn gate(
     take c: GateConfig,
     rnd: Random,
-    take master: Secret,
-    take nonce_key: Secret,
+    take master: Secret[Bytes],
+    take nonce_key: Secret[Bytes],
 ) -> Result[Gate, TurnError] {
     let n = list.len(c.realm)
     check_gate_settings(c.nonce_s, c.credential_max_s, c.sources) ?=> RelaySetting
@@ -534,7 +534,7 @@ pub fn admit(
     // derivation within the source's budget for the ingress transport.
     let username = list.slice(packet, name.lo, name.hi)
     let mut same = false
-    let mut held_key: Option[Secret] = None
+    let mut held_key: Option[Secret[Bytes]] = None
     if let Some(h) = existing {
         if list.compare_bytes(h.username, username) == Equal {
             if h.algorithm != algorithm {

@@ -233,7 +233,7 @@ fn signs_probe(r: Random, identity: quic.handshake.Identity) -> Result[(), std.r
 fn signs_probe_with(
     r: Random,
     chain: List[Bytes],
-    key: Secret,
+    key: Secret[Bytes],
 ) -> Result[(), std.rotate.ProofError] {
     if list.len(chain) == 0 {
         return Error(Refused(string.from("no leaf certificate")))

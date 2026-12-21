@@ -287,9 +287,9 @@ type SweepEnd: key {
 
 fn show_sweep_end(e: SweepEnd, mut out: String) {
     string.push(mut out, "client ")
-    string.push_u64(mut out, int.widen(e.client))
+    string.push(mut out, "\(e.client)")
     string.push(mut out, " server ")
-    string.push_u64(mut out, int.widen(e.server))
+    string.push(mut out, "\(e.server)")
     string.push(
         mut out,
         if e.keys {

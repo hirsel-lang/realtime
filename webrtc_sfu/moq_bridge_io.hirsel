@@ -15,7 +15,7 @@ pub type BridgeLink: cross {
     config: BridgeConfig,
     endpoint: quic.EndpointConfig,
     certificate_chain: Bytes,
-    key: Secret,
+    key: Secret[Bytes],
     algorithm: SignAlg,
     web_origin: Option[String],
     moq: moq.Limits,

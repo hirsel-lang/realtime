@@ -55,7 +55,7 @@ fn relay_media_route() -> turn_runtime.MediaRoute {
     )
 }
 
-fn master(uses: String) -> Secret {
+fn master(uses: String) -> Secret[Bytes] {
     let mut b: Bytes = list.with_capacity(32)
     list.fill(mut b, 32, 0x3c)
     result.unwrap(secret.seal(take b, uses))

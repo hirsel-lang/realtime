@@ -32,7 +32,7 @@ fn copy_of(b: Bytes) -> Bytes {
     out
 }
 
-fn sealed(n: u64, x: u8, uses: String) -> Secret {
+fn sealed(n: u64, x: u8, uses: String) -> Secret[Bytes] {
     let raw = buffer(n)
     let mut b = take raw
     list.fill_slice(mut b, 0, n, x)
@@ -65,7 +65,7 @@ fn username() -> Bytes {
 }
 
 /// The minted password for 1700000000:alice, held as the turn.client holds it.
-fn user_password() -> Secret {
+fn user_password() -> Secret[Bytes] {
     let mut name: Bytes = list.new()
     let mut password: Bytes = list.new()
     result.unwrap(turn.mint(sealed(20, 0x0b, "mac"), 1700000000, b"alice", mut name, mut password))
@@ -76,7 +76,7 @@ fn user_password() -> Secret {
     result.unwrap(secret.seal(take password, "digest"))
 }
 
-fn user_key(alg: turn.Algorithm) -> Secret {
+fn user_key(alg: turn.Algorithm) -> Secret[Bytes] {
     result.unwrap(turn.client_key(user_password(), username(), b"example.org", alg))
 }
 
@@ -145,7 +145,7 @@ fn request(
     name: Bytes,
     nonce: Bytes,
     algs: u8,
-    take key: Secret,
+    take key: Secret[Bytes],
     integrity: stun_ice.Integrity,
 ) -> Bytes {
     let mut out = buffer(512)
@@ -377,7 +377,7 @@ fn challenge_for(
     code: u16,
     nonce: Bytes,
     algorithms: Bytes,
-    take key: Option[Secret],
+    take key: Option[Secret[Bytes]],
 ) -> Bytes {
     let h = result.unwrap(stun_ice.header(first_msg))
     let mut out = buffer(512)
@@ -671,7 +671,7 @@ fn bid_down_refused() -> Result[(), turn.TurnError] {
     Ok(())
 }
 
-fn forged_key() -> Secret {
+fn forged_key() -> Secret[Bytes] {
     sealed(32, 0x77, "mac")
 }
 
@@ -1222,9 +1222,9 @@ fn terminal_peer_refusals() -> Result[(), turn.TurnError] {
             if !terminal_peer_refusal(rnd, code, method)? {
                 passed = false
                 string.push(mut failures, " ")
-                string.push_u64(mut failures, int.widen(method))
+                string.push(mut failures, "\(method)")
                 string.push(mut failures, "/")
-                string.push_u64(mut failures, int.widen(code))
+                string.push(mut failures, "\(code)")
             }
         }
     }

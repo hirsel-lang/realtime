@@ -34,7 +34,7 @@ fn say(out: Stdout, line: String) waits {
 fn say_hex(out: Stdout, tag: String, b: Bytes) waits {
     let mut line = string.from(tag)
     string.push(mut line, " ")
-    std.hex.encode(mut line, b)
+    std.hex.encode_to(mut line, b)
     say(out, line)
 }
 
