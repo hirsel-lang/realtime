@@ -21,7 +21,6 @@ pub fn object_metadata(o: Object) -> Bytes {
     list.push(mut out, o.publisher_priority)
     let st_b: u8 = match o.status {
         Normal => 0,
-        DoesNotExist => 1,
         EndOfGroup => 3,
         EndOfTrack => 4,
     }

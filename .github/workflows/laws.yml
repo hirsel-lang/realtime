@@ -39,14 +39,14 @@ jobs:
       tests: |-
         media_bits
         media_container
-        rtp
+        rtp --grant Tasks
         srtp
         sframe
         dtls --grant Tasks
         stun_ice --grant Tasks
         turn --grant Tasks
-        webtransport
-        moq
+        webtransport --grant Tasks --grant Net --grant Clock --grant Random
+        moq --grant Tasks
         rtp_jitter
         webrtc_sfu
         media_record

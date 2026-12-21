@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/media_record",
-    version: "1.0.6",
+    version: "1.0.8",
     min_hirsel: "0.6.0",
     description: Some("WebRTC SFU media recorder writing per-track Ogg Opus, WebM, and fragmented MP4 files."),
     topics: Some(["media", "recording", "webrtc", "mp4", "webm"]),
