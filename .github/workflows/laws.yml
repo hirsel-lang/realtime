@@ -36,9 +36,18 @@ jobs:
         media_record
         replay_receive_laws
         webrtc_sfu/service
+      # Each program member is built with the grants its launcher bakes
+      # (webtransport/browser/run.py, webrtc_sfu/service/run.py).
       checks: |
         hirsel fetch webtransport/browser --locked
-        ci/build-programs.sh x86_64-unknown-linux-gnu
+        udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'
+        mkdir -p "$RUNNER_TEMP/web"
+        hirsel build webtransport/browser --frozen -o "$RUNNER_TEMP/webtransport-browser" \
+          --grant Random --grant Clock --grant Stdout --grant "Net=$udp"
+        hirsel build webrtc_sfu/service --frozen -o "$RUNNER_TEMP/webrtc_sfu-service" \
+          --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random \
+          --grant Telemetry --grant Stdout \
+          --grant "Net=Listen 127.0.0.1/32 0-65535;$udp;Connect 127.0.0.1/32 1-65535"
 
   # Nightly wire interop against independent peers. The harnesses build their Hirsel endpoint
   # from Hirsel's source layout (core/programs/<member>), so this job checks out Hirsel at the
