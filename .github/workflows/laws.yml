@@ -36,6 +36,22 @@ jobs:
         media_record
         replay_receive_laws
         webrtc_sfu/service
+      tests: |-
+        media_bits
+        media_container
+        rtp
+        srtp
+        sframe
+        dtls --grant Tasks
+        stun_ice --grant Tasks
+        turn --grant Tasks
+        webtransport
+        moq
+        rtp_jitter
+        webrtc_sfu
+        media_record
+        replay_receive_laws
+        webrtc_sfu/service
       # Each program member is built with the grants its launcher bakes
       # (webtransport/browser/run.py, webrtc_sfu/service/run.py).
       checks: |
