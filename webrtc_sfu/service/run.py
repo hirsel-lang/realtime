@@ -2,7 +2,8 @@
 """Build and run the SFU deployment (webrtc.md N1): the room place, signal.serve and the
 TURN relay in one Hirsel process on 127.0.0.1, serving the call page at http://<listen>/.
 
-    python3 webrtc_sfu/service/run.py --hirsel <hirsel> --work /tmp/sfu -- \\
+    python3 webrtc_sfu/service/run.py --hirsel <hirsel> --package-store <store> \\
+        --work /tmp/sfu -- \\
         --rooms 1 --participants 17 --unit-bytes 268435456 --down-tracks 12
 """
 import argparse
@@ -18,16 +19,23 @@ PROGRAM = Path(__file__).resolve().parent
 N_PLACE = "1048576"
 
 
-def build(compiler, work, web, net_grant):
+def run_hirsel(compiler, words, *paths):
+    """Run `words`, naming each `{n}` path from the nearest directory that holds them all."""
+    root = os.path.commonpath(paths)
+    names = [os.path.relpath(path, root) for path in paths]
+    subprocess.run([compiler, *(word.format(*names) for word in words)], check=True, cwd=root)
+
+
+def build(compiler, store, work, web, net_grant):
     work.mkdir(parents=True, exist_ok=True)
     executable = work / "sfu"
-    subprocess.run([
-        compiler, "build", PROGRAM, "--store", work / "compiler-store", "--grant", f"ReadOnlyDir={web}",
+    run_hirsel(compiler, [
+        "build", "{0}", "--frozen", "--package-store", "{1}", "--grant", f"ReadOnlyDir={web}",
         "--grant", "Tasks", "--grant", "Clock", "--grant", "Random", "--grant", "Telemetry", "--grant", "Stdout",
         "--grant", "Stderr",
         "--grant", f"Net={net_grant}",
-        "--set", f"build.root_limit={4 << 30}", "-o", executable,
-    ], check=True, cwd=PROGRAM)
+        "--set", f"build.root_limit={4 << 30}", "-o", "{2}",
+    ], PROGRAM, store, executable)
     return executable
 
 
@@ -62,10 +70,9 @@ def prepare_web(compiler, executable, web):
     """The SDK bindings `hirsel sdk ts` writes for this place, the page, and its bundle."""
     generated = web / "generated"
     generated.mkdir(parents=True, exist_ok=True)
-    subprocess.run([
-        compiler, "sdk", "ts", executable, "--output", generated / "place",
-        "--set", f"place.n_place={N_PLACE}",
-    ], check=True, cwd=PROGRAM)
+    run_hirsel(compiler, [
+        "sdk", "ts", "{0}", "--output", "{1}", "--set", f"place.n_place={N_PLACE}",
+    ], executable, generated / "place")
     shutil.copyfile(PROGRAM / "index.html", web / "index.html")
     npm = host_executable("npm")
     subprocess.run([
@@ -97,6 +104,7 @@ def wait_for_listener(server, listen, seconds=60):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--hirsel", type=Path, required=True)
+    parser.add_argument("--package-store", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--listen", default="127.0.0.1:7800")
     parser.add_argument("--net-grant", default=(
@@ -110,7 +118,7 @@ def main():
     compiler, work = args.hirsel.resolve(), args.work.resolve()
     web = work / "web"
     web.mkdir(parents=True, exist_ok=True)
-    executable = build(compiler, work, web, args.net_grant)
+    executable = build(compiler, args.package_store.resolve(), work, web, args.net_grant)
     prepare_web(compiler, executable, web / "dist")
     if args.build_only:
         print(executable)

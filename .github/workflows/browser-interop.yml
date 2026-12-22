@@ -35,15 +35,18 @@ jobs:
         with:
           node-version: '22'
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda # v0.5.1-pre
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@342140b1f261c301d08844c69221f35faa3af0b7
+      - id: store
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@342140b1f261c301d08844c69221f35faa3af0b7
       - name: Install the browsers' system libraries
         run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
       - name: Build the SFU deployment and its page
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
+          STORE: ${{ steps.store.outputs.path }}
         run: |
-          "$HIRSEL_ROOT/hirsel" fetch webrtc_sfu/service --locked
-          python3 webrtc_sfu/service/run.py --hirsel "$HIRSEL_ROOT/hirsel" --work "$RUNNER_TEMP/sfu" --build-only
+          python3 webrtc_sfu/service/run.py --hirsel "$HIRSEL_ROOT/hirsel" --package-store "$STORE" \
+            --work "$RUNNER_TEMP/sfu" --build-only
       - name: N1 browser_room (Chromium and Firefox)
         run: node webrtc_sfu/service/n1.mjs --sfu "$RUNNER_TEMP/sfu/sfu"
 
@@ -58,12 +61,15 @@ jobs:
         with:
           node-version: '22'
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda # v0.5.1-pre
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@342140b1f261c301d08844c69221f35faa3af0b7
+      - id: store
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@342140b1f261c301d08844c69221f35faa3af0b7
       - name: Install the browsers' system libraries
         run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
       - name: T10 certificate rotation and T5 browser echo (Chromium and Firefox)
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
+          STORE: ${{ steps.store.outputs.path }}
         run: >-
           python3 webtransport/browser/run.py --compiler "$HIRSEL_ROOT/hirsel"
-          --work "$RUNNER_TEMP/webtransport" --local
+          --package-store "$STORE" --work "$RUNNER_TEMP/webtransport" --local

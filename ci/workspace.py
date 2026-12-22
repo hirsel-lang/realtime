@@ -6,7 +6,8 @@ import subprocess
 
 
 def export(compiler, manifest):
-    data = json.loads(subprocess.check_output([compiler, "config", "export", manifest, "--json"]))
+    data = json.loads(subprocess.check_output([compiler, "config", "export", manifest.name, "--json"],
+                                              cwd=manifest.parent))
     if data.get("v") == 2:
         data = data["result"]
     return data["value"]
