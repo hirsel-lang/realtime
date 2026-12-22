@@ -166,10 +166,14 @@ fn suite_code(s: schedule.Suite12) -> u16 {
     }
 }
 
+/// A reserved codepoint. `validate_config` refuses a configuration that maps to it.
+const UNSUPPORTED_GROUP: u16 = 0
+
 fn group_code(g: secret.Group) -> u16 {
     match g {
         X25519 => 0x001d,
         P256 => 0x0017,
+        _ => UNSUPPORTED_GROUP,
     }
 }
 

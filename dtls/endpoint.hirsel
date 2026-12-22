@@ -305,6 +305,7 @@ fn validate_config(c: Config) -> Result[(), DtlsError] {
         || list.len(c.groups) == 0
         || !distinct(suite_codes(c))
         || !distinct(group_codes(c))
+        || has_code(group_codes(c), UNSUPPORTED_GROUP)
         || !distinct(profile_codes(c)) {
         return Error(Config)
     }
