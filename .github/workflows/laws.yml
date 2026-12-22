@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@d79357e1803a2e467b1b305fddef380dac0c26b2
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       paths: |-
         media_bits
@@ -440,7 +440,7 @@ jobs:
           sudo apt-get install -y ffmpeg cmake pkg-config libssl-dev openssl clang
           python3 -m pip install cryptography==44.0.0
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@d79357e1803a2e467b1b305fddef380dac0c26b2
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - name: Select the installed Hirsel executable
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
