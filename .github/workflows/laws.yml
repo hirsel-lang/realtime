@@ -62,7 +62,7 @@ jobs:
           --grant Random --grant Clock --grant Stdout --grant "Net=$udp"
         hirsel build webrtc_sfu/service --frozen -o "$RUNNER_TEMP/webrtc_sfu-service" \
           --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random \
-          --grant Telemetry --grant Stdout \
+          --grant Telemetry --grant Stdout --grant Stderr \
           --grant "Net=Listen 127.0.0.1/32 0-65535;$udp;Connect 127.0.0.1/32 1-65535"
 
   # Nightly wire interop against independent peers. The harnesses build their Hirsel endpoint

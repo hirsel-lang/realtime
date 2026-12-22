@@ -46,7 +46,10 @@ fn bind_caller(
     if list.len(credential) != 0 {
         return Error(Rejected)
     }
+    // A client presents no credential, so nothing here vouches for its Origin. Runner checks
+    // the Origin it observes against `--origin` before the upgrade.
     Ok(Named(runner.BoundCaller(
+        origin: None,
         caller: store.Caller(issuer: CLIENT_ISSUER, subject: clone(k.subject)),
         expires_at_ms: None,
     )))
@@ -69,7 +72,7 @@ fn admit(
 }
 
 fn room(mut reg: runner.Registry[Knock, ()]) -> Result[(), runner.RegisterError] {
-    runner.site_http(mut reg, respond_site)
+    runner.http_fallback(mut reg, respond_site)
     let state: std.codec.Codec[List[Bytes]] = std.codec.of()
     let message: std.codec.Codec[webrtc_sfu.signal.Signal] = std.codec.of()
     runner.room(
@@ -99,17 +102,16 @@ pub fn replay() -> runner.ReplayEntry[Knock, ()] {
 }
 
 fn respond_site(
-    method: Bytes,
-    target: Bytes,
+    req: std.http.Request,
     dir: Dir,
     path: String,
-    report: Option[Stderr],
+    report: Stderr,
 ) -> Result[std.http.Response, std.http.HandlerError] waits {
     assets.respond_site(
-        method,
-        target,
+        std.http.method(req),
+        std.http.target(req),
         assets.Site(dir, path: string.from(path), find: asset, sdk: false),
-        report,
+        Some(report),
     )
 }
 
@@ -167,12 +169,12 @@ fn place_config(
     take origin: std.http_origin.OriginPolicy,
     rooms: u64,
     take seats: Sender[runner.RoomHandles],
+    errors: Stderr,
     trace_sink: Telemetry,
 ) -> runner.PlaceConfig[Knock, (), Door, ()] {
     let mut session = runner.wire_defaults(262144u64, take origin)
     session.n_pool = 33554432u64
     session.local_members = rooms
-    session.site = Some(runner.SiteMount(dir: web, path: "dist", handler: RegisteredResponder))
     let minting = runner.Mint(
         seed: Door(random: random),
         mint: knock,
@@ -190,7 +192,6 @@ fn place_config(
         Door,
         (),
     ] = runner.PlaceConfig(
-        startup: None,
         backing: runner.memory_backing(),
         sizes: store.default_settings(),
         selection: Current(0u64),
@@ -212,7 +213,7 @@ fn place_config(
         grants: Some(take grants),
         triggers: None,
         idle: None,
-        http: None,
+        http: Some(runner.fallback_http(web, "dist", None, errors)),
         members: Some(runner.local_members(
             store.Caller(issuer: SERVICE_ISSUER, subject: list.new()),
             take seats,
@@ -270,6 +271,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     out: Stdout,
+    errors: Stderr,
     trace_sink: Telemetry,
 ) -> Result[(), Exit] waits {
     runner.launch_server(
@@ -278,7 +280,7 @@ pub fn main(
         code.describe(room),
         code.describe(schema),
         scoped fn() -> Result[(), Exit] waits {
-            run(a, n, web, clock, random, tasks, out, trace_sink)
+            run(a, n, web, clock, random, tasks, out, errors, trace_sink)
         },
     )
 }
@@ -291,6 +293,7 @@ fn run(
     random: Random,
     tasks: Tasks,
     out: Stdout,
+    errors: Stderr,
     trace_sink: Telemetry,
 ) -> Result[(), Exit] waits {
     let c = match config.parse(a) {
@@ -330,6 +333,7 @@ fn run(
         clone(c.origin),
         int.widen(c.pool.rooms),
         take seats_to,
+        errors,
         trace_sink,
     )
     let Ok(need) = runner.operate_task_bytes(room_config) else {
