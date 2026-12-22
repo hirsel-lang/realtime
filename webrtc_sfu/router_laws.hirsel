@@ -630,11 +630,13 @@ fn paced_out(
 
 /// bug: let `pacer_packets` bound nothing, send a burst at once instead of at the pacing
 /// rate, drop a queued packet instead of the one a full pacer refuses, or leave the
-/// pacer's next send out of `router.poll`'s deadline.
+/// pacer's next send out of `router.poll`'s deadline; or let a subscriber whose pacer is full
+/// refuse, delay or drop another subscriber's packets, or retain more memory.
 /// oracle: RTP-10 by hand: the pacing rate is 2.5 times the 300 kbps start estimate, so
 /// 750 kbps, and a 750-byte packet (12 header bytes and 738 payload bytes) holds the
 /// pacer 8 ms. With 4 slots, a burst of 6 at 10 ms sends one at once, queues 4, refuses
-/// the 6th, and lets one out at each of 18, 26, 34 and 42 ms.
+/// the 6th, and lets one out at each of 18, 26, 34 and 42 ms. A second subscriber with 16
+/// slots gets all 6, the last at 50 ms.
 @test
 fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
     let mut r = router.router(provide.random(140), test_lease_clock())
@@ -644,10 +646,12 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
     let mut offer = minimal_head(b" d")
     recv_section(mut offer, b"d", b"96", b"97", b"1", b"3")
     let mut s = admit_with(mut r, 143, offer, 2, 4)
+    let mut roomy = admit_with(mut r, 145, offer, 3, 16)
     let room = room_id()
     let pa = result.unwrap(router.publish(mut r, room, pub_.who, 0))
     let base: router.Target = Layer(encoding: 0, spatial: 0, temporal: 0)
     result.unwrap(router.subscribe(mut r, room, s.who, pa, 0, base, 0, mut out))
+    result.unwrap(router.subscribe(mut r, room, roomy.who, pa, 0, base, 0, mut out))
     let mut body = vp8_key()
     while list.len(body) < 738 {
         list.push(mut body, 0x55)
@@ -658,10 +662,17 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
     for k in 0u16 .. 6u16 {
         let ts: u32 = int.widen(k)
         let packet = media_carrying(mut pub_.cs, MEDIA_SSRC, 200 + k, 3000 * ts, b"a", 96, body)
+        let before = ingress_room()
         feed(mut r, 10 * MS, pub_.who, pub_.at, packet, mut out)
+        if k == 5 && ingress_room() != before {
+            fail("a packet for a full pacer retained bytes")
+        }
     }
     let first = one(received(mut s, out), "a burst sends exactly one packet at once")
     let o = first.h.seq
+    let ahead = one(received(mut roomy, out), "a burst sends the second subscriber one packet")
+        .h
+        .seq
     if list.len(payload_of(first)) != 738 {
         fail("the paced packet's payload is not the publisher's 738 bytes")
     }
@@ -670,6 +681,12 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
     }
     if d.paced != 1 {
         fail("the full pacer did not refuse and count exactly the 6th packet")
+    }
+    let Some(untouched) = router.session_drops(r, room, roomy.who) else {
+        fail("the second subscriber's session is gone")
+    }
+    if untouched.paced != 0 {
+        fail("a full pacer cost another subscriber a packet")
     }
     peer.clear_outbox(mut out)
     if router.poll(mut r, 10 * MS, mut out) != Some(18 * MS) {
@@ -689,6 +706,15 @@ fn pacer_holds_back_a_burst() -> Result[(), router.RouterError] {
             mut out,
             "the pacer did not let out the next queued packet on time",
         )
+        let other = one(received(mut roomy, out), "a full pacer delayed another subscriber")
+        if other.h.seq != plus(ahead, k) {
+            fail("the second subscriber's packets are out of order")
+        }
+    }
+    paced_out(mut r, 50 * MS, mut s, none, mut out, "the refused packet went out")
+    let sixth = one(received(mut roomy, out), "the second subscriber lost the 6th packet")
+    if sixth.h.seq != plus(ahead, 5) {
+        fail("the second subscriber's last packet is not the 6th")
     }
     paced_out(mut r, 60 * MS, mut s, none, mut out, "the refused packet went out")
     Ok(())
