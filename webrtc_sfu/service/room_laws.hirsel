@@ -1,0 +1,118 @@
+// One HTTP/1.1 exchange on its own connection, read to the end of the response head and
+// then to `want` or the peer's close.
+fn exchange(net: Net, clock: Clock, at: Addr, request: Bytes, want: Bytes) -> Bytes waits {
+    let until = At(clock, std.clock.deadline_after_ms(host.mono_ns(clock), 5000u64))
+    let (take input, take output) = std.net.split(result.unwrap(host.connect(net, at, until)))
+    let mut reader = take input
+    let mut writer = take output
+    result.unwrap(std.net.send_all(mut writer, request, b"\r\n", until))
+    let mut received: Bytes = list.with_capacity(8192u64)
+    loop {
+        if list.find_slice(received, want) != None {
+            return take received
+        }
+        let room = 8192u64 - list.len(received)
+        match host.recv_bounded(mut reader, mut received, room, until) {
+            Ok(0u64) => return take received,
+            Ok(_) => (),
+            Error(_) => fail("the room listener did not answer"),
+        }
+    }
+}
+
+fn page(net: Net, clock: Clock, at: Addr, target: Bytes) -> Bytes waits {
+    let mut request: Bytes = clone(b"GET ")
+    list.append(mut request, target)
+    list.append(mut request, b" HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n")
+    // No answer holds this, so the exchange reads to the close.
+    exchange(net, clock, at, request, b"\0end")
+}
+
+fn upgrade(net: Net, clock: Clock, at: Addr, origin: Bytes) -> Bytes waits {
+    let mut request: Bytes = clone(
+        b"GET /hirsel HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: hirsel.17\r\n",
+    )
+    list.append(mut request, origin)
+    let answer = exchange(net, clock, at, request, b"\r\n\r\n")
+    clone(list.slice(answer, 0u64, order.min(12u64, list.len(answer))))
+}
+
+fn put(dir: Dir, name: String, content: Bytes) waits {
+    let mut file = result.unwrap(host.open(dir, name, CreateNew))
+    result.unwrap(host.write(mut file, content))
+    result.unwrap(host.close(take file))
+}
+
+// The deployment's own room place: it serves the call page beside the Wire, upgrades only
+// the configured Origin, and seats a client that offers no credential under a fresh subject.
+@test
+fn room_place_serves_its_page_and_binds_only_its_own_clients(
+    web: Dir,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    errors: Stderr,
+    trace_sink: Telemetry,
+) -> Result[(), ()] waits {
+    result.unwrap(host.mkdir(web, "dist"))
+    put(web, "dist/index.html", b"<!doctype html><h1>call</h1>")
+    put(web, "dist/client.js", b"export const call = 1;")
+    put(web, "dist/private.txt", b"not a site asset")
+    let (
+        seats_to,
+        _seats,
+    ): (Sender[runner.RoomHandles], Receiver[runner.RoomHandles]) = channel.new(1u64)
+    let settings = place_config(
+        net,
+        web,
+        clock,
+        random,
+        tasks,
+        Addr(ip: V4(127, 0, 0, 1), port: 0u16),
+        4u64,
+        result.unwrap(std.http_origin.origin_policy([string.from("http://127.0.0.1")], false)),
+        1u64,
+        take seats_to,
+        errors,
+        trace_sink,
+    )
+    let place = result.unwrap(runner.fixture.start(take settings, 5000u64))
+    let at = option.unwrap(runner.fixture.status(place).addr)
+    let index = page(net, clock, at, b"/")
+    if !list.starts_with(index, b"HTTP/1.1 200 ")
+        || list.find_slice(index, b"text/html; charset=utf-8") == None
+        || list.find_slice(index, b"\r\n\r\n<!doctype html><h1>call</h1>") == None {
+        fail("the room listener did not serve the call page")
+    }
+    let script = page(net, clock, at, b"/client.js")
+    if !list.starts_with(script, b"HTTP/1.1 200 ")
+        || list.find_slice(script, b"text/javascript; charset=utf-8") == None
+        || list.find_slice(script, b"\r\n\r\nexport const call = 1;") == None {
+        fail("the room listener did not serve the page's script")
+    }
+    if !list.starts_with(page(net, clock, at, b"/private.txt"), b"HTTP/1.1 404 ") {
+        fail("the room listener served a file the site does not name")
+    }
+    if upgrade(net, clock, at, b"Origin: http://127.0.0.1\r\n") != b"HTTP/1.1 101" {
+        fail("the room listener refused its configured Origin")
+    }
+    if upgrade(net, clock, at, b"Origin: http://other.example\r\n") != b"HTTP/1.1 403" {
+        fail("the room listener upgraded another Origin")
+    }
+    let budget = runner.client.worker_cost(SocketWorkers)
+    let first = result.unwrap(runner.fixture.client(place, budget, None, 5000u64))
+    let second = result.unwrap(runner.fixture.client(place, budget, None, 5000u64))
+    let one = runner.fixture.bound_caller(first)
+    let two = runner.fixture.bound_caller(second)
+    if one.issuer != CLIENT_ISSUER || two.issuer != CLIENT_ISSUER || one.subject == two.subject {
+        fail("two clients did not get their own client Callers")
+    }
+    runner.fixture.close(take first)
+    runner.fixture.close(take second)
+    if let Ok(_) = runner.fixture.client(place, budget, Some(b"service"), 5000u64) {
+        fail("the room place bound a client that offered a credential")
+    }
+    let _ = result.unwrap(runner.fixture.end(take place, 5000u64))
+    Ok(())
+}

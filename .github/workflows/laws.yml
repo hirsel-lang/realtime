@@ -51,7 +51,7 @@ jobs:
         webrtc_sfu
         media_record
         replay_receive_laws
-        webrtc_sfu/service
+        webrtc_sfu/service --grant Fs --grant Net --grant Clock --grant Random --grant Tasks --grant Telemetry --grant Stderr
       # Each program member is built with the grants its launcher bakes
       # (webtransport/browser/run.py, webrtc_sfu/service/run.py).
       checks: |
