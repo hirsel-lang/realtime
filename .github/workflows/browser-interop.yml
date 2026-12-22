@@ -36,9 +36,9 @@ jobs:
         with:
           node-version: '22'
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@cb2721d8d03a49262cef300103c831ff777bc34f
       - id: store
-        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@cb2721d8d03a49262cef300103c831ff777bc34f
       - name: Install the browsers' system libraries
         run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
       - name: Build the SFU deployment and its page
@@ -62,9 +62,9 @@ jobs:
         with:
           node-version: '22'
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@cb2721d8d03a49262cef300103c831ff777bc34f
       - id: store
-        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@cb2721d8d03a49262cef300103c831ff777bc34f
       - name: Install the browsers' system libraries
         run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
       - name: T10 certificate rotation and T5 browser echo (Chromium and Firefox)
