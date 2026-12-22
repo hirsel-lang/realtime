@@ -26,13 +26,14 @@ def main():
         recorder = staged / "media_record"
         manifest = recorder / "hirsel.hdata"
         shutil.copyfile(vectors / "dump.hirsel", recorder / "dump.hirsel")
+        shutil.copyfile(vectors / "test.hdata", recorder / "vectors.hdata")
         manifest.write_bytes(subprocess.check_output([
-            compiler, "config", "vector-package", manifest, vectors / "test.hdata", out,
-        ]))
-        subprocess.run([compiler, "fetch", recorder, "--locked"], check=True)
+            compiler, "config", "vector-package", manifest.name, "vectors.hdata", out,
+        ], cwd=recorder))
+        subprocess.run([compiler, "fetch", recorder.name, "--locked"], check=True, cwd=staged)
         subprocess.run([
-            compiler, "test", recorder, "--frozen", "--exact", "hirsel.ai/media_record@1/vectors/dump",
-            *sys.argv[2:],
+            compiler, "test", recorder.name, "--all", "--frozen", "--grant", "Fs",
+            "--exact", "hirsel.ai/media_record@1/vectors/dump", *sys.argv[2:],
         ], check=True, cwd=staged)
 
 
