@@ -20,8 +20,9 @@ WebTransport, MoQ and a WebRTC selective forwarding unit.
 | [hirsel.ai/media_record](media_record/) | Recording SFU rooms to media files |
 
 The workspace also holds the WebTransport browser echo
-([`webtransport/browser`](webtransport/browser/)) and the SFU service
-([`webrtc_sfu/service`](webrtc_sfu/service/)).
+([`webtransport/browser`](webtransport/browser/)), the SFU service
+([`webrtc_sfu/service`](webrtc_sfu/service/)) and the DTLS and TURN interop endpoints
+([`dtls/interop`](dtls/interop/), [`turn/interop`](turn/interop/)).
 
 Each package binds `std`, and the SFU binds `store`, `runner` and `lease_directory`, from the
 installed Hirsel toolchain. WebTransport, MoQ and the SFU use the pinned

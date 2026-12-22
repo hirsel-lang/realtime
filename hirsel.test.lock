@@ -29,19 +29,19 @@ pkg_v1.Lock(
             ),
             edges: ["std@1"],
         )),
-        ("hirsel.ai/cascade_k10@1", LockRow(
-            kind: Member(
-                version: "1.0.8",
-                dir: "webrtc_sfu/cascade/k10",
-            ),
-            edges: ["hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/webrtc_sfu@1", "std@1"],
-        )),
         ("hirsel.ai/dtls@1", LockRow(
             kind: Member(
                 version: "1.0.5",
                 dir: "dtls",
             ),
             edges: ["replay@1", "std@1"],
+        )),
+        ("hirsel.ai/dtls_interop@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "dtls/interop",
+            ),
+            edges: ["hirsel.ai/dtls@1", "hirsel.ai/srtp@1", "std@1"],
         )),
         ("hirsel.ai/h2@4", LockRow(
             kind: Published(
@@ -183,6 +183,13 @@ pkg_v1.Lock(
                 dir: "turn",
             ),
             edges: ["hirsel.ai/stun_ice@1", "std@1"],
+        )),
+        ("hirsel.ai/turn_interop@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "turn/interop",
+            ),
+            edges: ["hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "std@1"],
         )),
         ("hirsel.ai/webrtc_sfu@1", LockRow(
             kind: Member(

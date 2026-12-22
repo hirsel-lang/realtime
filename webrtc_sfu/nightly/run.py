@@ -60,11 +60,11 @@ def build(args):
         tests = original.index("    tests: Some(Tests(")
         included = "".join(f"\n        ({json.dumps(file)}, {json.dumps(module)})," for file, module in sources)
         manifest.write_text(original[:start] + included + original[start:tests] + ")\n")
-        subprocess.run([args.compiler, "fetch", member, "--locked"], check=True)
+        subprocess.run([args.compiler, "fetch", "webrtc_sfu", "--locked"], check=True, cwd=workspace)
         subprocess.run([
-            args.compiler, "build", member, "--frozen", "--store", args.scratch / "store",
+            args.compiler, "build", "webrtc_sfu", "--frozen",
             "--entry", "hirsel.ai/webrtc_sfu@1/laws/main",
-            "--backend", "llvm", "--release", "--runtime", args.runtime, "--set", f"build.root_limit={1 << 30}",
+            "--release", "--set", f"build.root_limit={1 << 30}",
             "--grant", "Clock", "--grant", "Tasks", "--grant", "Stdout", "-o", bundle / "n3",
         ], check=True, cwd=workspace)
     (bundle / "n3.dwarf").unlink(missing_ok=True)
@@ -93,14 +93,12 @@ def main():
         sub.add_argument("--scratch", type=Path, required=True)
         if name == "build":
             sub.add_argument("--compiler", type=Path, required=True)
-            sub.add_argument("--runtime", type=Path, required=True)
         else:
             sub.add_argument("--dispatch", type=Path, default=DISPATCH)
     args = parser.parse_args()
     args.scratch = args.scratch.resolve()
     if args.command is build:
         args.compiler = args.compiler.resolve()
-        args.runtime = args.runtime.resolve()
     args.command(args)
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TURN U7 interop laws: interop_coturn and interop_pion (docs/spec/turn.md, Build laws).
 
-Builds interop.hirsel with the given compiler and runtime, then on loopback:
+Builds interop/ with the given compiler, then on loopback:
 
 - interop_coturn: the Hirsel client against coturn's `turnserver` with a long-term user,
   over UDP and over TCP. It allocates, permits and binds a Python UDP peer, and sends
@@ -18,14 +18,12 @@ coturn (with libevent) and Pion are built from clones in /tmp at the commits pin
 A peer that cannot be built here (no clone, no cmake or no go) is reported SKIP, and the
 script then exits 2: a skip is not a pass.
 
-Usage: interop.py --compiler HIRSEL --runtime LIBHIRSEL_CORE_RT.a --scratch DIR
+Usage: interop.py --compiler HIRSEL --scratch DIR
                   [--coturn /tmp/ref-coturn] [--libevent /tmp/ref-libevent]
                   [--pion /tmp/ref-pion-turn] [--only coturn|pion]
 """
 import argparse
-import json
 import os
-import sys
 from pathlib import Path
 import queue
 import re
@@ -35,16 +33,12 @@ import subprocess
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools/toolchain-dist'))
-import hdata
-
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+CHECKOUT = HERE.parent
 COTURN_COMMIT = '04fad0c85e0c03acc16dbd56ee0134c6a57b45a3'
 LIBEVENT_COMMIT = '5df3037d10556bfcb675bc73e516978b75fc7bc7'  # release-2.1.12-stable
 PION_COMMIT = '7bffbda6e8137fbfe15e239f8c3655ec4024d562'
 DEADLINE = 40
-CPUS = ['taskset', '-c', '8-11']
 REALM = 'hirsel.test'
 PINGS = 10  # examples/turn-client's doPingTest sends ten
 
@@ -53,44 +47,14 @@ class Skip(Exception):
     pass
 
 
-def library(name, extra=()):
-    base = ROOT / 'core' / name
-    files = sorted(base.glob('*.hirsel')) + [f for d in extra for f in sorted((base / d).glob('*.hirsel'))]
-    return [{'file': str(f), 'modules': list(f.relative_to(base).with_suffix('').parts),
-             'signatures': name == 'core'} for f in files]
-
-
-def program(compiler, directory, dependencies):
-    manifest = hdata.package(directory, compiler)
-    return {'package': {'name': manifest['name'], 'version': '1'}, 'dependencies': dependencies,
-            'sources': [{'file': str(directory / f), 'modules': m.split('.'), 'signatures': False}
-                        for f, m in manifest['sources'].items()]}
-
-
 def build(args):
-    core, std = {'name': 'core', 'version': '1'}, {'name': 'std', 'version': '1'}
-    stun, turn = {'name': 'stun_ice', 'version': '1'}, {'name': 'turn', 'version': '1'}
-    packages = [
-        {'package': core, 'dependencies': [], 'sources': library('core')},
-        {'package': std, 'dependencies': [core], 'sources': library('std', ['sim'])},
-        program(args.compiler, HERE.parent / 'stun_ice', [core, std]),
-        program(args.compiler, HERE, [core, std, stun]),
-        {'package': {'name': 'turn_interop', 'version': '1'}, 'dependencies': [core, std, stun, turn],
-         'sources': [{'file': str(HERE / 'interop.hirsel'), 'modules': ['main'], 'signatures': False}]},
-    ]
-    inputs = args.scratch / 'inputs.json'
-    inputs.write_text(json.dumps({'core': core, 'packages': packages}))
     binary = args.scratch / 'turn-interop'
-    command = [*CPUS, str(args.compiler), 'build', '--source-core', '--inputs', str(inputs),
-               '--store', str(args.scratch / 'store'), '--entry', 'turn_interop@1/main/main',
-               '--backend', 'cranelift', '--runtime', str(args.runtime), '--set', 'build.root_limit=268435456',
-               '--grant', 'Clock', '--grant', 'Random', '--grant', 'Stdout',
-               '--grant', 'Net=UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535;'
-                          'Connect 127.0.0.1/32 1-65535;Listen 127.0.0.1/32 0-65535',
-               '--cc', str(args.cc), '--json', '-o', str(binary)]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-    if result.returncode:
-        raise SystemExit(result.stdout[-20000:] + result.stderr[-20000:])
+    subprocess.run([args.compiler, 'fetch', 'turn/interop', '--locked'], cwd=CHECKOUT, check=True)
+    subprocess.run([args.compiler, 'build', 'turn/interop', '--frozen', '--set', 'build.root_limit=268435456',
+                    '--grant', 'Clock', '--grant', 'Random', '--grant', 'Stdout',
+                    '--grant', 'Net=UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535;'
+                               'Connect 127.0.0.1/32 1-65535;Listen 127.0.0.1/32 0-65535',
+                    '-o', binary], cwd=CHECKOUT, check=True)
     return binary
 
 
@@ -115,17 +79,17 @@ def build_coturn(args):
     if not (prefix / 'lib/libevent_core.a').exists():
         build = args.libevent / 'build'
         build.mkdir(exist_ok=True)
-        subprocess.run([*CPUS, 'cmake', '..', f'-DCMAKE_INSTALL_PREFIX={prefix}', '-DEVENT__LIBRARY_TYPE=STATIC',
+        subprocess.run(['cmake', '..', f'-DCMAKE_INSTALL_PREFIX={prefix}', '-DEVENT__LIBRARY_TYPE=STATIC',
                         '-DEVENT__DISABLE_TESTS=ON', '-DEVENT__DISABLE_BENCHMARK=ON', '-DEVENT__DISABLE_SAMPLES=ON',
                         '-DEVENT__DISABLE_REGRESS=ON', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON'],
                        cwd=build, check=True, capture_output=True)
-        subprocess.run([*CPUS, 'make', '-j4', 'install'], cwd=build, check=True, capture_output=True)
+        subprocess.run(['make', '-j4', 'install'], cwd=build, check=True, capture_output=True)
     # coturn's autotools configure leaves out what this host lacks (its cmake build requires
     # libmicrohttpd); the run needs none of the databases, Prometheus or systemd.
     without = {f'TURN_NO_{x}': '1' for x in ('PROMETHEUS', 'SYSTEMD', 'MYSQL', 'PQ', 'MONGO', 'HIREDIS', 'SQLITE')}
     env = os.environ | without | {'PKG_CONFIG_PATH': str(prefix / 'lib/pkgconfig')}
     subprocess.run(['./configure'], cwd=args.coturn, env=env, check=True, capture_output=True)
-    subprocess.run([*CPUS, 'make', '-j4', 'bin/turnserver'], cwd=args.coturn, env=env, check=True, capture_output=True)
+    subprocess.run(['make', '-j4', 'bin/turnserver'], cwd=args.coturn, env=env, check=True, capture_output=True)
     return binary
 
 
@@ -139,7 +103,7 @@ def build_pion(args):
         raise Skip('go is not installed')
     pinned(args.pion, PION_COMMIT, 'pion/turn')
     for t, b in binaries.items():
-        subprocess.run([*CPUS, str(go), 'build', '-o', str(b), f'./examples/turn-client/{t}'],
+        subprocess.run([str(go), 'build', '-o', str(b), f'./examples/turn-client/{t}'],
                        cwd=args.pion, check=True, capture_output=True)
     return binaries
 
@@ -319,14 +283,13 @@ def pion_case(hirsel, client, transport):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--compiler', type=Path, required=True)
-    parser.add_argument('--runtime', type=Path, required=True)
     parser.add_argument('--scratch', type=Path, required=True)
-    parser.add_argument('--cc', type=Path, default=ROOT / 'tools/buck2/toolchains/llvm-files/bin/hirsel-clang')
     parser.add_argument('--coturn', type=Path, default=Path('/tmp/ref-coturn'))
     parser.add_argument('--libevent', type=Path, default=Path('/tmp/ref-libevent'))
     parser.add_argument('--pion', type=Path, default=Path('/tmp/ref-pion-turn'))
     parser.add_argument('--only', choices=['coturn', 'pion'])
     args = parser.parse_args()
+    args.compiler = args.compiler.resolve()
     args.scratch = args.scratch.resolve()
     args.scratch.mkdir(parents=True, exist_ok=True)
     hirsel = build(args)

@@ -2,21 +2,19 @@
 """DTLS S6 interop laws: interop_openssl, interop_dimpl and the live part of
 fragments_reassemble (docs/spec/dtls.md, Build laws).
 
-Builds interop.hirsel with the given compiler and runtime, then runs the Hirsel endpoint on
-loopback UDP against `openssl s_server`/`s_client` (DTLS 1.2, use_srtp) and against dimpl
-at e341a90 through interop_dimpl.rs, in both roles. The oracle is the peer: its printed
-cipher, SRTP profile, keying material and certificate. Python `cryptography` (through
-../srtp/oracle.py) seals and opens one SRTP packet under the peer's exported keys, cut as
-RFC 5764 section 4.2 cuts them.
+Builds interop/ with the given compiler, then runs the Hirsel endpoint on loopback UDP
+against `openssl s_server`/`s_client` (DTLS 1.2, use_srtp) and against dimpl at e341a90
+through interop_dimpl.rs, in both roles. The oracle is the peer: its printed cipher, SRTP
+profile, keying material and certificate. Python `cryptography` (through ../srtp/oracle.py)
+seals and opens one SRTP packet under the peer's exported keys, cut as RFC 5764 section 4.2
+cuts them.
 
-Usage: interop.py --compiler HIRSEL --runtime LIBHIRSEL_CORE_RT.a --scratch DIR
+Usage: interop.py --compiler HIRSEL --scratch DIR
                   [--dimpl /tmp/ref-dimpl] [--only openssl|dimpl]
 """
 import argparse
 import importlib.util
-import json
 import os
-import sys
 from pathlib import Path
 import queue
 import re
@@ -25,11 +23,8 @@ import subprocess
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools/toolchain-dist'))
-import hdata
-
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+CHECKOUT = HERE.parent
 DIMPL_COMMIT = 'e341a90'
 DEADLINE = 30
 
@@ -48,44 +43,13 @@ SENT = (0x11223344, 7, b'hirsel-rtp')
 ANSWER = (0x55667788, 9, b'peer-rtp')
 
 
-def library(name, extra=()):
-    base = ROOT / 'core' / name
-    files = sorted(base.glob('*.hirsel')) + [f for d in extra for f in sorted((base / d).glob('*.hirsel'))]
-    return [{'file': str(f), 'modules': list(f.relative_to(base).with_suffix('').parts),
-             'signatures': name == 'core'} for f in files]
-
-
-def program(compiler, directory, *dependencies):
-    manifest = hdata.package(directory, compiler)
-    return {'package': {'name': manifest['name'], 'version': '1'}, 'dependencies': list(dependencies),
-            'sources': [{'file': str(directory / f), 'modules': m.split('.'), 'signatures': False}
-                        for f, m in manifest['sources'].items()]}
-
-
 def build(args):
-    core, std = {'name': 'core', 'version': '1'}, {'name': 'std', 'version': '1'}
-    dtls, srtp = {'name': 'dtls', 'version': '1'}, {'name': 'srtp', 'version': '1'}
-    rtp, replay = {'name': 'rtp', 'version': '1'}, {'name': 'replay', 'version': '1'}
-    packages = [
-        {'package': core, 'dependencies': [], 'sources': library('core')},
-        {'package': std, 'dependencies': [core], 'sources': library('std', ['sim'])},
-        program(args.compiler, HERE.parent / 'replay', core, std), program(args.compiler, HERE.parent / 'rtp', core, std),
-        program(args.compiler, HERE, core, std, replay), program(args.compiler, HERE.parent / 'srtp', core, std, rtp, replay),
-        {'package': {'name': 'dtls_interop', 'version': '1'}, 'dependencies': [core, std, dtls, srtp],
-         'sources': [{'file': str(HERE / 'interop.hirsel'), 'modules': ['main'], 'signatures': False}]},
-    ]
-    inputs = args.scratch / 'inputs.json'
-    inputs.write_text(json.dumps({'core': core, 'packages': packages}))
-    binary = args.scratch / 'interop-cranelift'
-    command = [str(args.compiler), 'build', '--source-core', '--inputs', str(inputs),
-               '--store', str(args.scratch / 'store'), '--entry', 'dtls_interop@1/main/main',
-               '--backend', 'cranelift', '--runtime', str(args.runtime), '--set', 'build.root_limit=268435456',
-               '--grant', 'Clock', '--grant', 'Random', '--grant', 'Stdout',
-               '--grant', 'Net=UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535',
-               '--cc', str(args.cc), '--json', '-o', str(binary)]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-    if result.returncode:
-        raise SystemExit(result.stdout[-20000:] + result.stderr[-20000:])
+    binary = args.scratch / 'dtls-interop'
+    subprocess.run([args.compiler, 'fetch', 'dtls/interop', '--locked'], cwd=CHECKOUT, check=True)
+    subprocess.run([args.compiler, 'build', 'dtls/interop', '--frozen', '--set', 'build.root_limit=268435456',
+                    '--grant', 'Clock', '--grant', 'Random', '--grant', 'Stdout',
+                    '--grant', 'Net=UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535',
+                    '-o', binary], cwd=CHECKOUT, check=True)
     return binary
 
 
@@ -293,13 +257,12 @@ DIMPL = [
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--compiler', type=Path, required=True)
-    parser.add_argument('--runtime', type=Path, required=True)
     parser.add_argument('--scratch', type=Path, required=True)
-    parser.add_argument('--cc', type=Path, default=ROOT / 'tools/buck2/toolchains/llvm-files/bin/hirsel-clang')
     parser.add_argument('--dimpl', type=Path, default=Path('/tmp/ref-dimpl'))
     parser.add_argument('--only', choices=['openssl', 'dimpl'])
     parser.add_argument('--build-only', action='store_true')
     args = parser.parse_args()
+    args.compiler = args.compiler.resolve()
     args.scratch = args.scratch.resolve()
     args.scratch.mkdir(parents=True, exist_ok=True)
     hirsel = build(args)

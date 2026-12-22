@@ -65,9 +65,7 @@ jobs:
           --grant Telemetry --grant Stdout --grant Stderr \
           --grant "Net=Listen 127.0.0.1/32 0-65535;$udp;Connect 127.0.0.1/32 1-65535"
 
-  # Nightly wire interop against independent peers. The harnesses build their Hirsel endpoint
-  # from Hirsel's source layout (core/programs/<member>), so this job checks out Hirsel at the
-  # pinned release and lays this checkout's members over it before building.
+  # Nightly wire interop against independent peers.
   interop:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -75,13 +73,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: realtime
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: hirsel-lang/hirsel
-          ref: e2aff5d2f1eb15f2abdea7015b2db15b5192bc1a # v0.5.1-pre
-          path: hirsel
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -96,35 +87,13 @@ jobs:
           sudo apt-get install -y ffmpeg cmake pkg-config libssl-dev openssl clang
           python3 -m pip install cryptography==44.0.0
       - id: hirsel
-        uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda
-        with:
-          fixtures: 'true'
+        uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@bf44d0a19ff846c0a2dfbd813923d78e57371560
       - name: Select the installed Hirsel executable
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
-        run: printf 'HIRSEL=%s/hirsel\n' "$HIRSEL_ROOT" >> "$GITHUB_ENV"
-      - name: Select the runtime and lay this checkout's members over Hirsel's
         run: |
-          prefix=$(dirname "$HIRSEL")
-          runtime=$(python3 - "$prefix" <<'PY'
-          import json, sys
-          prefix = sys.argv[1]
-          manifest = json.load(open(f'{prefix}/hirsel-core-toolchain.json'))
-          [path] = [r['path'] for r in manifest['runtimes']
-                    if r['target'] == 'x86_64-unknown-linux-gnu' and r['observation'] == 'none'
-                    and not r['record'] and not r['embedded']]
-          print(f'{prefix}/{path}')
-          PY
-          )
-          test -f "$runtime"
-          printf 'HIRSEL_RUNTIME=%s\nHIRSEL_CC=%s\n' "$runtime" "$(command -v clang)" >> "$GITHUB_ENV"
-          for manifest in realtime/*/hirsel.hdata; do
-              member=$(basename "$(dirname "$manifest")")
-              rm -rf "hirsel/core/programs/$member"
-              cp -R "realtime/$member" "hirsel/core/programs/$member"
-          done
           mkdir -p "$RUNNER_TEMP/interop"
-          printf 'SCRATCH=%s\n' "$RUNNER_TEMP/interop" >> "$GITHUB_ENV"
+          printf 'HIRSEL=%s/hirsel\nSCRATCH=%s/interop\n' "$HIRSEL_ROOT" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Clone the pinned peers
         run: |
           pin() {
@@ -137,19 +106,13 @@ jobs:
           pin https://github.com/pion/turn /tmp/ref-pion-turn 7bffbda6e8137fbfe15e239f8c3655ec4024d562
       - name: DTLS against OpenSSL and dimpl
         if: success() || failure()
-        run: >-
-          python3 hirsel/core/programs/dtls/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
-          --cc "$HIRSEL_CC" --scratch "$SCRATCH/dtls"
+        run: python3 dtls/interop.py --compiler "$HIRSEL" --scratch "$SCRATCH/dtls"
       - name: TURN against coturn and Pion
         if: success() || failure()
-        run: >-
-          python3 hirsel/core/programs/turn/interop.py --compiler "$HIRSEL" --runtime "$HIRSEL_RUNTIME"
-          --cc "$HIRSEL_CC" --scratch "$SCRATCH/turn"
-      - name: RTC-10 N3 builds against the release sources
+        run: python3 turn/interop.py --compiler "$HIRSEL" --scratch "$SCRATCH/turn"
+      - name: RTC-10 N3 builds
         if: success() || failure()
-        run: >-
-          python3 realtime/webrtc_sfu/nightly/run.py build --compiler "$HIRSEL"
-          --runtime "$HIRSEL_RUNTIME" --scratch "$SCRATCH/n3"
+        run: python3 webrtc_sfu/nightly/run.py build --compiler "$HIRSEL" --scratch "$SCRATCH/n3"
       - name: Recorded media against ffprobe and ffmpeg
         if: success() || failure()
-        run: realtime/media_record/test-vectors.sh "$SCRATCH/media_record"
+        run: media_record/test-vectors.sh "$SCRATCH/media_record"

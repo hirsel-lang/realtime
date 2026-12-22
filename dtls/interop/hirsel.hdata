@@ -1,0 +1,14 @@
+pkg_v1.Package(
+    name: "hirsel.ai/dtls_interop",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    description: Some("Loopback DTLS-SRTP endpoint for interoperability testing."),
+    topics: Some(["dtls", "srtp", "interop", "networking"]),
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("dtls", Path(package: "hirsel.ai/dtls", major: 1, path: "..", authority: [Random, Secret])),
+        ("srtp", Path(package: "hirsel.ai/srtp", major: 1, path: "../../srtp", authority: [])),
+    ],
+)
