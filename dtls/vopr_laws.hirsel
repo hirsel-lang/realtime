@@ -1116,9 +1116,12 @@ fn vopr_attacker_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
         case_bytes: 46137344,
     )
     let result = std.sim.world.campaign(tasks, cfg, vopr_script, vopr_case)
-    let std.sim.world.CampaignResult(failure: take failure, ..) = take result
-    let Some(take hit) = take failure else {
-        return Ok(())
+    let std.sim.world.CampaignResult(outcome: take outcome, ..) = take result
+    let hit = match take outcome {
+        Falsified(take hit) => take hit,
+        Vacuous => fail("the campaign observed nothing"),
+        Saturated => fail("the campaign drew more than it could record"),
+        Sampled => return Ok(()),
     }
     let (why, _) = vopr_attack_verdict(tasks, hit.script)
     let mut message: String = clone(why)
