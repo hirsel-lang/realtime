@@ -48,7 +48,7 @@ jobs:
         webtransport --grant Tasks --grant Net --grant Clock --grant Random
         moq --grant Tasks
         rtp_jitter
-        webrtc_sfu --grant Tasks --grant Clock --grant Random --grant Telemetry --grant Net
+        webrtc_sfu --grant Tasks --grant Clock --grant Random --grant Telemetry --grant Net --grant Stdout
         media_record
         replay_receive_laws
         webrtc_sfu/service --grant Fs --grant Net --grant Clock --grant Random --grant Tasks --grant Telemetry --grant Stderr
