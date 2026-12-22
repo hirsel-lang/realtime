@@ -116,6 +116,7 @@ jobs:
         hirsel.ai/moq@1/laws/dedup_and_switchover
         hirsel.ai/moq@1/laws/delivery_timeouts_start_and_stop_apart
         hirsel.ai/moq@1/laws/duplicate_evidence_settings
+        hirsel.ai/moq@1/laws/ended_streams_return_their_credit
         hirsel.ai/moq@1/laws/fetch_respects_peer_session_limit
         hirsel.ai/moq@1/laws/funded_session
         hirsel.ai/moq@1/laws/mixed_relay_routes_pooled_sessions_and_fences_track

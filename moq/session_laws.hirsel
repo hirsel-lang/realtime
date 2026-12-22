@@ -1560,6 +1560,72 @@ fn session_object_limits_and_fetch_extremes() -> Result[(), ()] {
     Ok(())
 }
 
+/// Many packets long, so no read of a fixed size per packet keeps up with it.
+const PADDING_BYTES: u64 = 20000
+
+/// bug: a session forgets a stream before its end has been read, a request it ended while the
+/// peer's side was still open or a padding stream longer than one read, so the peer never gets
+/// the stream's credit back and the link runs out of streams.
+/// oracle: RFC 9000 §4.6: a peer may open further streams as earlier ones end, so a link
+/// carries any number of them in sequence; moqt-23 §12.4 ends a subscription with
+/// PUBLISH_DONE and §11.5 has a receiver discard padding. Each row passes the limit it holds.
+@test
+fn ended_streams_return_their_credit() -> Result[(), ()] {
+    let lim = moq_limits()
+    let mut client = native_client(2801)
+    let mut server = native_server(2802, lim)
+    establish_native(mut client, mut server, lim, b"moq.test", b"/credit", None)
+    let mut now = 10 * MS_NS
+    let requests: u64 = int.widen(lim.requests)
+    for k in 0u64 .. requests * 2 {
+        let mut name: Bytes = list.new()
+        result.unwrap(codec.write_vi64(k, mut name))
+        let tr = track(ns1(b"live"), take name)
+        list.clear(mut server.events)
+        list.clear(mut client.events)
+        let mut wanted: Option[moq.RequestId] = None
+        if let Some(mut cs) = client.sess {
+            match moq.subscribe(mut cs, mut client.io, now, clone(tr), NoFilter, 10, None) {
+                Ok(id) => {
+                    wanted = Some(id)
+                },
+                Error(_) => fail("subscription \(k) found no stream after the earlier ones ended"),
+            }
+        }
+        settle_pair(mut client, mut server, now)
+        let id = first_subscribe_id(server.events)
+        if let Some(mut ss) = server.sess {
+            moq.accept(mut ss, mut server.io, id, Ok(()))
+            moq.end_track(mut ss, mut server.io, tr, moq.DONE_TRACK_ENDED)
+        }
+        for _ in 0u64 .. 3 {
+            now += 30 * MS_NS
+            settle_pair(mut client, mut server, now)
+        }
+        if done_code(client.events, option.unwrap(wanted)) != Some(moq.DONE_TRACK_ENDED) {
+            fail("subscription \(k) did not end with TRACK_ENDED")
+        }
+    }
+    let mut padding: Bytes = list.new()
+    result.unwrap(codec.write_vi64(0x132b3e28, mut padding))
+    list.fill(mut padding, PADDING_BYTES - list.len(padding), 0)
+    let c = first_quic_conn(client.raw)
+    for k in 0u64 .. moq.transport_config(lim).max_streams_uni + 1 {
+        let Ok(st) = quic.open(mut client.io.driver.q, c, false) else {
+            fail("padding stream \(k) found no stream after the earlier ones ended")
+        }
+        if result.unwrap(quic.write(mut client.io.driver.q, c, st, padding, true))
+            != PADDING_BYTES {
+            fail("padding stream \(k) found no flow-control credit")
+        }
+        for _ in 0u64 .. 3 {
+            now += 30 * MS_NS
+            settle_pair(mut client, mut server, now)
+        }
+    }
+    Ok(())
+}
+
 fn done_code(events: List[moq.Event], id: moq.RequestId) -> Option[u64] {
     for ev in events {
         if let Done(id: got, code: code) = ev {

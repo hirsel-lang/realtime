@@ -1229,6 +1229,17 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
         fail("M12: a live bridge accepted FETCH")
     }
     list.clear(mut r.sub_events)
+    // The seed alone does not promise a loss this early: stream until the network takes one.
+    // The last tick of a round sends nothing, so a packet still missing after it was lost.
+    for _ in 0u64 .. 64 {
+        if r.bridge_sent_pre > r.sub_recv_pre {
+            break
+        }
+        m12_speak_x(mut r, true, 500)
+        for k in 0u64 .. 4 {
+            m12_tick(mut r, k == 3)
+        }
+    }
     // An isolated handshake makes another connection ready in the same
     // socket batch without depending on one media connection's pacer.
     let handshake_at = host.mono_ns(r.clock)

@@ -456,12 +456,10 @@ fn on_stream_readable[D](
             return
         }
     }
-    if list.contains(s.padding_streams, stream) {
-        let mut sink: Bytes = list.with_capacity(1024)
-        let (fin, _) = tx_read_more(s.link, mut io, stream, mut sink, 1024)
-        if fin {
-            remove_padding(mut s, stream)
-        }
+    // Padding, or a request that ended here before the peer closed its side. QUIC returns the
+    // stream's credit to the peer only once the stream has been read to its end.
+    if discard_stream(s.link, mut io, stream) {
+        remove_padding(mut s, stream)
     }
 }
 

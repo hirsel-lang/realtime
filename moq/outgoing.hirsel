@@ -39,6 +39,18 @@ fn tx_read_more[D](
     }
 }
 
+/// Read and drop everything available on `stream`. Returns whether the stream has ended.
+fn discard_stream[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream) -> bool {
+    let mut sink: Bytes = list.with_capacity(1024)
+    loop {
+        list.clear(mut sink)
+        let (fin, _) = tx_read_more(link, mut io, stream, mut sink, 1024)
+        if fin || list.len(sink) == 0 {
+            return fin
+        }
+    }
+}
+
 // ---- Outgoing stream queue (flushed on Writable) ----
 fn out_index(s: Session, stream: LinkStream) -> Option[u64] noalloc {
     for i in 0u64 .. list.len(s.outgoing) {
