@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
-DISPATCH = Path("/workspace/code/hirsel-briefs/tools/boat-dispatch")
+PERF_UNIT = "hirsel-perf-tick.service"
 
 sys.path.insert(0, str(CHECKOUT / "ci"))
 from workspace import copy_workspace, export
@@ -72,16 +73,41 @@ def build(args):
     print(bundle)
 
 
+def installed_perf():
+    """The installed hirsel-perf's data root, and the Exec approval its own unit starts it with.
+
+    It refuses to start unless the approval names exactly the profiles it was built with."""
+    start = subprocess.check_output(
+        ["systemctl", "--user", "show", PERF_UNIT, "--property=ExecStart", "--value"], text=True)
+    found = re.search(r"argv\[\]=(\S+)/bin/hirsel-perf (--hirsel-exec=\S+ \S+) ", start)
+    if not found:
+        raise SystemExit(f"{PERF_UNIT} does not start an installed hirsel-perf")
+    return Path(found[1]), found[2]
+
+
 def run(args):
     results = args.scratch / "results"
     results.mkdir(parents=True, exist_ok=True)
-    subprocess.run([
-        args.dispatch, "rtc10-n3", args.scratch / "bundle",
-        "systemd-run --user --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 "
-        "/usr/bin/time -v -o n3.time ./n3 >n3.out 2>n3.err",
-        "--ttl", "3600", "--fetch", f"n3.out:{results}", "--fetch", f"n3.err:{results}",
-        "--fetch", f"n3.time:{results}",
-    ], check=True, cwd=args.scratch)
+    data, approval = installed_perf()
+    # hirsel-perf fetches nothing from a failed job, so the job records its status instead.
+    job = {
+        "lane": "rtc10-n3", "bundle": "bundle", "seconds": 900,
+        "command": "systemd-run --user --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 "
+                   "/usr/bin/time -v -o n3.time ./n3 >n3.out 2>n3.err; echo $? >n3.status",
+        "fetch": [f"{name}:{results}" for name in ("n3.status", "n3.out", "n3.err", "n3.time")],
+    }
+    # It reads the manifest and bundle only below its data root.
+    with tempfile.TemporaryDirectory(prefix="rtc10-n3-", dir=data) as directory:
+        stage = Path(directory)
+        shutil.copytree(args.scratch / "bundle", stage / "bundle")
+        manifest = stage / "manifest.json"
+        manifest.write_text(json.dumps([job]))
+        subprocess.run([data / "bin/hirsel-perf", approval, "boat", "dispatch",
+                        manifest.relative_to(data), "--ttl", "3600"], check=True, cwd=data)
+    print((results / "n3.out").read_text(), end="", flush=True)
+    status = (results / "n3.status").read_text().strip()
+    if status != "0":
+        raise SystemExit(f"n3 exited {status}: {(results / 'n3.err').read_text()}")
 
 
 def main():
@@ -93,8 +119,6 @@ def main():
         sub.add_argument("--scratch", type=Path, required=True)
         if name == "build":
             sub.add_argument("--compiler", type=Path, required=True)
-        else:
-            sub.add_argument("--dispatch", type=Path, default=DISPATCH)
     args = parser.parse_args()
     args.scratch = args.scratch.resolve()
     if args.command is build:
