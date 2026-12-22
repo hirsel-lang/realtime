@@ -451,8 +451,42 @@ fn same_layout(a: ranges.Layout, b: ranges.Layout) -> bool {
 // ---------------------------------------------------------------- V1
 /// bug: a wrong length field, KID and CTR in the wrong order, or a non-minimal header accepted.
 /// oracle: RFC 9605 Appendix C.1 (289 cases) and hand-made non-minimal and short headers.
+/// Appendix C.2 is left out: its AES-CTR-HMAC suites are not implemented.
 @test
 fn header_vectors() -> Result[(), ()] {
+    // C.1 lists every pair of these 17 values, KID first, and all of them run.
+    let edges: List[
+        u64,
+    ] = [
+        0,
+        1,
+        0xff,
+        0x100,
+        0xffff,
+        0x10000,
+        0xffffff,
+        0x1000000,
+        0xffffffff,
+        0x100000000,
+        0xffffffffff,
+        0x10000000000,
+        0xffffffffffff,
+        0x1000000000000,
+        0xffffffffffffff,
+        0x100000000000000,
+        0xffffffffffffffff,
+    ]
+    let mut listed: List[(u64, u64)] = list.new()
+    for kid in edges {
+        for ctr in edges {
+            list.push(mut listed, (kid, ctr))
+        }
+    }
+    let mut ran: List[(u64, u64)] = list.new()
+    for c in header_cases() {
+        list.push(mut ran, (c.kid, c.ctr))
+    }
+    check(ran == listed, "the C.1 cases are not the ones the RFC lists")
     for c in header_cases() {
         let want = unhex(c.header)
         let h = sframe.Header(kid: c.kid, ctr: c.ctr)

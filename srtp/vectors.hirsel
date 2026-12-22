@@ -349,6 +349,20 @@ fn replay_rtcp_far() -> Bytes {
     unhex("80c900020000000274ff9acab3e5b23fe7dac0d6d13207e1b142f03c80002710")
 }
 
+fn lib_rtp_plain() -> Bytes {
+    unhex("800f1234decafbadcafebabeabababababababababababababababab")
+}
+
+fn lib_rtp_cm() -> Bytes {
+    unhex("800f1234decafbadcafebabe4e55dc4ce79978d88ca4d215949d2402b78d6acc99ea179b8dbb")
+}
+
+fn lib_rtp_gcm() -> Bytes {
+    unhex(
+        "800f1234decafbadcafebabec5002ede04cfdd2eb91159e0880aa06ed2976826f796b201df3131a127e8a392",
+    )
+}
+
 fn rtcp_plain() -> Bytes {
     unhex("81c8000bcafebabeabababababababababababababababab")
 }

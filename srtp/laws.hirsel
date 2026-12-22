@@ -92,7 +92,9 @@ fn boundary_case(p: schedule.SrtpProfile, plain: Bytes, wire: Bytes) -> Result[(
     }
     assert_bytes(out, wire, "RTP header or payload differs")
     let opened = srtp.unprotect_rtp(mut receive, mut out)?
-    if opened.index != 10 || opened.ssrc != 1 || opened.length != list.len(plain) {
+    let seq: u16 = list.word_be(plain, 2)
+    let ssrc: u32 = list.word_be(plain, 8)
+    if opened.index != int.widen(seq) || opened.ssrc != ssrc || opened.length != list.len(plain) {
         fail("RTP authenticated metadata")
     }
     assert_bytes(out, plain, "RTP plaintext differs")
@@ -100,9 +102,14 @@ fn boundary_case(p: schedule.SrtpProfile, plain: Bytes, wire: Bytes) -> Result[(
 }
 
 /// bug: leave an extension encrypted, exclude it from AAD, or read its length from the tag.
-/// oracle: RFC 3711 and RFC 7714 with libSRTP validation keys and Python cryptography.
+/// oracle: RFC 3711 and RFC 7714 with libSRTP validation keys and Python cryptography, and
+/// the RTP packets of libSRTP fd08747f's srtp_validate and srtp_validate_gcm. Its other
+/// packets need the null cipher, AES-CM with a 256-bit key or RFC 6904 encrypted
+/// extensions, which the package does not implement.
 @test
 fn rtp_header_boundary() -> Result[(), srtp.SrtpError] {
+    boundary_case(Aes128CmHmacSha1_80, lib_rtp_plain(), lib_rtp_cm())?
+    boundary_case(AeadAes128Gcm, lib_rtp_plain(), lib_rtp_gcm())?
     boundary_case(Aes128CmHmacSha1_80, header_plain_0(), header_wire_0())?
     boundary_case(AeadAes128Gcm, header_plain_1(), header_wire_1())?
     boundary_case(AeadAes256Gcm, header_plain_2(), header_wire_2())?
