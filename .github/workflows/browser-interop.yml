@@ -8,6 +8,7 @@ on:
     paths:
       - 'webrtc_sfu/**'
       - 'webtransport/browser/**'
+      - 'ci/workspace.py'
       - '.github/workflows/browser-interop.yml'
   schedule:
     - cron: '17 4 * * *'
