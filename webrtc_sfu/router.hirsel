@@ -179,23 +179,30 @@ type Down {
     // RTC-6's effective target, the target lowered to the subscriber's estimate, and
     // whether `audio_forward` holds this audio down-track at `Off`.
     effective: Target,
-    allocation: AllocationRound,
     held: bool,
+    // A rebind waiting for the new publication's keyframe: the publication that
+    // still forwards until then.
+    previous: Option[PublicationId],
+    // Its row in `legs`, on the subscriber's home unit.
+    leg: Option[u64],
+    route: RouteLinks,
+    old_route: RouteLinks,
+    member_next: Option[u64]
+}
+
+// What only the home unit keeps for a down-track: `down` is its row in `downs`.
+type HomeLeg {
+    down: u64,
+    allocation: AllocationRound,
     // The H.264 parameter sets this leg has sent (media_bits `ParameterSets`) and the
     // source they came from. Only that source's packets are judged against them; any
     // other source has sent nothing since the last switch away from it (RTP-11).
     sets: media_bits.unit.ParameterSets,
     sets_source: Option[u32],
-    // A rebind waiting for the new publication's keyframe: the publication that
-    // still forwards until then.
-    previous: Option[PublicationId],
     // AV1: the frame numbers this leg last forwarded per chain (AV1 RTP section A.5),
     // of its current source and of a rebind's new source.
     chains: media_bits.unit.Av1Chains,
-    next_chains: media_bits.unit.Av1Chains,
-    route: RouteLinks,
-    old_route: RouteLinks,
-    member_next: Option[u64]
+    next_chains: media_bits.unit.Av1Chains
 }
 
 // A participant every unit knows of (RTC-5, Units): its home unit, which holds its
@@ -435,6 +442,7 @@ pub opaque type Router {
     members: List[Member],
     publications: List[Publication],
     downs: List[Down],
+    legs: List[HomeLeg],
     addresses: Map[Addr, AddressRoute],
     next_address_order: u64,
     room_index: Map[peer.RoomId, u64],
@@ -496,6 +504,7 @@ pub fn on_unit(r: Random, clock: Clock, unit: u16) -> Router {
         members: list.new(),
         publications: list.new(),
         downs: list.new(),
+        legs: list.new(),
         addresses: map.new(),
         next_address_order: 0,
         room_index: map.new(),
@@ -1120,7 +1129,10 @@ fn add_down(
     list.try_reserve(mut r.downs, 1) ?=> |c| Capacity(c)
     map.try_reserve(mut r.down_index, 1) ?=> |c| Capacity(c)
     let home = r.roster[si].home
+    let d = list.len(r.downs)
+    let mut leg: Option[u64] = None
     let track = if home == r.unit {
+        list.try_reserve(mut r.legs, 1) ?=> |c| Capacity(c)
         let Some(mi) = member_at(r, room, who) else {
             return Error(NoParticipant)
         }
@@ -1137,11 +1149,22 @@ fn add_down(
             || peer.ssrc_stale(r.members[mi].session, track) {
             reoffer(mut r, room, who)
         }
+        leg = Some(list.len(r.legs))
+        list.push(
+            mut r.legs,
+            HomeLeg(
+                down: d,
+                allocation: empty_round(),
+                sets: media_bits.unit.parameter_sets(),
+                sets_source: None,
+                chains: media_bits.unit.av1_chains(),
+                next_chains: media_bits.unit.av1_chains(),
+            ),
+        )
         track
     } else {
         0u16
     }
-    let d = list.len(r.downs)
     list.push(
         mut r.downs,
         Down(
@@ -1153,13 +1176,9 @@ fn add_down(
             track: track,
             target: Off,
             effective: Off,
-            allocation: empty_round(),
             held: false,
-            sets: media_bits.unit.parameter_sets(),
-            sets_source: None,
             previous: None,
-            chains: media_bits.unit.av1_chains(),
-            next_chains: media_bits.unit.av1_chains(),
+            leg: leg,
             route: empty_route_links(),
             old_route: empty_route_links(),
             member_next: None,
@@ -1312,7 +1331,9 @@ fn move_down(
     r.downs[di].publication = to
     map.insert(mut r.down_index, (room, who, to), di)
     link_routes(mut r, di)
-    r.downs[di].next_chains = media_bits.unit.av1_chains()
+    if let Some(l) = r.downs[di].leg {
+        r.legs[l].next_chains = media_bits.unit.av1_chains()
+    }
     let changed = retarget(mut r, room, who, to, target, now, mut out)
     if let Error(e) = changed {
         if let Some(mi) = member_at(r, room, who) {
@@ -1343,8 +1364,10 @@ fn settle(mut r: Router, d: u64) {
     let pi = option.unwrap(publication_at(r, r.downs[d].room, id))
     unlink_route(mut r, pi, RouteRef(down: d, previous: true))
     r.downs[d].previous = None
-    r.downs[d].chains = r.downs[d].next_chains
-    r.downs[d].next_chains = media_bits.unit.av1_chains()
+    if let Some(l) = r.downs[d].leg {
+        r.legs[l].chains = r.legs[l].next_chains
+        r.legs[l].next_chains = media_bits.unit.av1_chains()
+    }
 }
 
 // Take down-track `d` out: its track ends on its home unit (`end_track`), and its

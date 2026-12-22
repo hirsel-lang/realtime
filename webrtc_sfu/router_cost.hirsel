@@ -54,7 +54,8 @@ pub fn pool_bytes(b: PoolBounds) -> Option[u64] {
         index_charge(bytes[(peer.RoomId, peer.Gen, PublicationId)], bytes[u64], downs)?,
     )?
     sum = int.checked_add(sum, charge.seq(bytes[Publication], pubs)?)?
-    int.checked_add(sum, charge.seq(bytes[Down], downs)?)
+    sum = int.checked_add(sum, charge.seq(bytes[Down], downs)?)?
+    int.checked_add(sum, charge.seq(bytes[HomeLeg], int.checked_mul(b.sessions, b.downs)?)?)
 }
 
 /// Reserve every pool-wide row list at `b`, before the unit serves any room (RTC-10
@@ -85,6 +86,8 @@ pub fn reserve_pool(mut r: Router, b: PoolBounds) {
     r.publications = take publications
     let tracks = sized(replace(mut r.downs, list.new()), downs)
     r.downs = take tracks
+    let legs = sized(replace(mut r.legs, list.new()), int.saturating_mul(b.sessions, b.downs))
+    r.legs = take legs
     r.pool = Some(b)
 }
 

@@ -319,12 +319,21 @@ fn redirect_member_track(mut r: Router, d: u64, replacement: Option[u64]) {
     }
 }
 
+fn erase_leg(mut r: Router, l: u64) {
+    let tail = r.legs[list.len(r.legs) - 1].down
+    r.downs[tail].leg = Some(l)
+    let _ = list.swap_remove(mut r.legs, l)
+}
+
 fn erase_down(mut r: Router, d: u64) {
     let key = (r.downs[d].room, r.downs[d].sub, r.downs[d].publication)
     let next = r.downs[d].member_next
     unlink_routes(mut r, d)
     redirect_member_track(mut r, d, next)
     let _ = map.remove(mut r.down_index, key)
+    if let Some(l) = r.downs[d].leg {
+        erase_leg(mut r, l)
+    }
     let tail = list.len(r.downs) - 1
     if tail != d {
         let current = RouteRef(down: tail, previous: false)
@@ -340,6 +349,9 @@ fn erase_down(mut r: Router, d: u64) {
         redirect_member_track(mut r, tail, Some(d))
         let moved = (r.downs[tail].room, r.downs[tail].sub, r.downs[tail].publication)
         map.insert(mut r.down_index, moved, d)
+        if let Some(l) = r.downs[tail].leg {
+            r.legs[l].down = d
+        }
     }
     let _ = list.swap_remove(mut r.downs, d)
 }

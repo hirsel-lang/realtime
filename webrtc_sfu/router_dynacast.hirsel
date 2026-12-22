@@ -594,7 +594,7 @@ fn id_of(p: PublicationId) -> u64 {
     n
 }
 
-// Scratch for one allocation, reserved with the down-track. The linked order
+// Scratch for one allocation, reserved with the home leg. The linked order
 // covers the room's declared track count without allocating on a media packet.
 type AllocationRound {
     next: Option[u64],
@@ -618,22 +618,22 @@ fn empty_round() -> AllocationRound {
     )
 }
 
-fn order_video(mut r: Router, d: u64, mut head: Option[u64]) {
-    let key = id_of(r.downs[d].publication)
+fn order_video(mut r: Router, l: u64, mut head: Option[u64]) {
+    let key = id_of(r.downs[r.legs[l].down].publication)
     let mut pos = head
     let mut prev: Option[u64] = None
     while let Some(at) = pos {
-        if key < id_of(r.downs[at].publication) {
+        if key < id_of(r.downs[r.legs[at].down].publication) {
             break
         }
         prev = pos
-        pos = r.downs[at].allocation.next
+        pos = r.legs[at].allocation.next
     }
-    r.downs[d].allocation.next = pos
+    r.legs[l].allocation.next = pos
     if let Some(at) = prev {
-        r.downs[at].allocation.next = Some(d)
+        r.legs[at].allocation.next = Some(l)
     } else {
-        head = Some(d)
+        head = Some(l)
     }
 }
 
@@ -659,8 +659,9 @@ fn allocate(
     let mut remaining = r.members[mi].tracks
     while let Some(d) = remaining {
         remaining = r.downs[d].member_next
-        r.downs[d].allocation = empty_round()
-        r.downs[d].allocation.selected = r.downs[d].target
+        let l = option.unwrap(r.downs[d].leg)
+        r.legs[l].allocation = empty_round()
+        r.legs[l].allocation.selected = r.downs[d].target
         let Some(pi) = publication_at(r, room, r.downs[d].publication) else {
             continue
         }
@@ -670,9 +671,9 @@ fn allocate(
             needed += audio
             continue
         }
-        r.downs[d].allocation.selected = Off
-        r.downs[d].allocation.publication = pi
-        order_video(mut r, d, mut head)
+        r.legs[l].allocation.selected = Off
+        r.legs[l].allocation.publication = pi
+        order_video(mut r, l, mut head)
         if let Some(
             step,
         ) = allocation_step(
@@ -685,15 +686,15 @@ fn allocate(
             now,
         ) {
             needed += step.rate
-            r.downs[d].allocation.desired = step.target
+            r.legs[l].allocation.desired = step.target
         }
     }
     let mut raised = true
     while raised {
         raised = false
         let mut pos = head
-        while let Some(d) = pos {
-            let round = r.downs[d].allocation
+        while let Some(l) = pos {
+            let round = r.legs[l].allocation
             pos = round.next
             if round.done {
                 continue
@@ -708,14 +709,14 @@ fn allocate(
                 step,
             ) = allocation_step(
                 r.publications[pi],
-                r.downs[d].target,
+                r.downs[r.legs[l].down].target,
                 round.selected,
                 available,
                 whole,
                 false,
                 now,
             ) else {
-                r.downs[d].allocation.done = true
+                r.legs[l].allocation.done = true
                 continue
             }
             let Layer(encoding: e, ..) = step.target else {
@@ -728,17 +729,17 @@ fn allocate(
                 order.max(0i64, step.rate - round.rate)
             }
             let debit = order.min(delta, order.max(0i64, budget))
-            r.downs[d].allocation.reserved += debit
+            r.legs[l].allocation.reserved += debit
             budget = order.max(0i64, budget - debit)
-            r.downs[d].allocation.rate = step.rate
-            r.downs[d].allocation.selected = step.target
+            r.legs[l].allocation.rate = step.rate
+            r.legs[l].allocation.selected = step.target
             raised = true
         }
     }
     let mut short = false
     let mut pos = head
-    while let Some(d) = pos {
-        let round = r.downs[d].allocation
+    while let Some(l) = pos {
+        let round = r.legs[l].allocation
         short = short || round.selected != round.desired
         pos = round.next
     }
@@ -751,7 +752,7 @@ fn allocate(
     let mut next = r.members[mi].tracks
     while let Some(d) = next {
         next = r.downs[d].member_next
-        let effective = r.downs[d].allocation.selected
+        let effective = r.legs[option.unwrap(r.downs[d].leg)].allocation.selected
         if effective != r.downs[d].effective || force == Some(d) {
             r.moved = r.moved || effective != r.downs[d].effective
             r.downs[d].effective = effective

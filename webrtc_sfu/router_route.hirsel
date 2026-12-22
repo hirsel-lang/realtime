@@ -149,10 +149,12 @@ fn restart(
     }
     let old = r.downs[d].previous
     settle(mut r, d)
-    media_bits.unit.clear_parameter_sets(mut r.downs[d].sets)
-    r.downs[d].sets_source = None
-    r.downs[d].chains = media_bits.unit.av1_chains()
-    r.downs[d].next_chains = media_bits.unit.av1_chains()
+    if let Some(l) = r.downs[d].leg {
+        media_bits.unit.clear_parameter_sets(mut r.legs[l].sets)
+        r.legs[l].sets_source = None
+        r.legs[l].chains = media_bits.unit.av1_chains()
+        r.legs[l].next_chains = media_bits.unit.av1_chains()
+    }
     let p = r.downs[d].publication
     let target = r.downs[d].target
     let changed = retarget(mut r, room, who, p, target, now, mut out)
@@ -576,7 +578,7 @@ fn spread(
         routes = route_links(r, link).after
         let d = link.down
         r.route_work += 1
-        if r.downs[d].home != r.unit {
+        let Some(l) = r.downs[d].leg else {
             remote = remote | (1u64 << int.widen(r.downs[d].home))
             continue
         }
@@ -612,9 +614,9 @@ fn spread(
                 None => match av1 {
                     Some(f) => {
                         let chains = if fresh {
-                            r.downs[d].next_chains
+                            r.legs[l].next_chains
                         } else {
-                            r.downs[d].chains
+                            r.legs[l].chains
                         }
                         match media_bits.unit.av1(
                             payload,
@@ -641,8 +643,8 @@ fn spread(
                         }
                         // RTP-11: a source other than the one the leg last sent has
                         // no parameter sets on this leg.
-                        let judged = if r.downs[d].sets_source == Some(src) {
-                            media_bits.unit.h264(payload, m.marker, after_end, r.downs[d].sets)
+                        let judged = if r.legs[l].sets_source == Some(src) {
+                            media_bits.unit.h264(payload, m.marker, after_end, r.legs[l].sets)
                         } else {
                             media_bits.unit.h264(
                                 payload,
@@ -696,17 +698,17 @@ fn spread(
             ?=> |take x| Peer(x)
         if sent == OnMedia && codec == H264 {
             // A switch: the old source's sets no longer describe what the receiver holds.
-            if r.downs[d].sets_source != Some(src) {
-                media_bits.unit.clear_parameter_sets(mut r.downs[d].sets)
-                r.downs[d].sets_source = Some(src)
+            if r.legs[l].sets_source != Some(src) {
+                media_bits.unit.clear_parameter_sets(mut r.legs[l].sets)
+                r.legs[l].sets_source = Some(src)
             }
-            let _ = media_bits.unit.h264_sent(mut r.downs[d].sets, payload)
+            let _ = media_bits.unit.h264_sent(mut r.legs[l].sets, payload)
         }
         if sent == OnMedia {
             if let Some(f) = av1 {
                 if fresh {
                     media_bits.unit.av1_forwarded(
-                        mut r.downs[d].next_chains,
+                        mut r.legs[l].next_chains,
                         f,
                         view r.publications[pi].encodings[e].structure,
                         m.index,
@@ -714,7 +716,7 @@ fn spread(
                     )
                 } else {
                     media_bits.unit.av1_forwarded(
-                        mut r.downs[d].chains,
+                        mut r.legs[l].chains,
                         f,
                         view r.publications[pi].encodings[e].structure,
                         m.index,
