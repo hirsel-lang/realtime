@@ -1,7 +1,7 @@
 name: Realtime browser interop
 # Real Chromium and Firefox (Playwright 1.63.0) against Hirsel endpoints on the runner:
 # N1 browser_room drives the SFU deployment (webrtc_sfu/service/n1.mjs), and T5/T10 drive
-# the WebTransport echo and certificate rotation (webtransport/browser/run.py --local).
+# the WebTransport echo and certificate rotation (webtransport/browser/run.py).
 on:
   push:
     branches: [main]
@@ -73,4 +73,4 @@ jobs:
           STORE: ${{ steps.store.outputs.path }}
         run: >-
           python3 webtransport/browser/run.py --compiler "$HIRSEL_ROOT/hirsel"
-          --package-store "$STORE" --work "$RUNNER_TEMP/webtransport" --local
+          --package-store "$STORE" --work "$RUNNER_TEMP/webtransport"
