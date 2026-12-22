@@ -20,7 +20,10 @@ fn head_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, h: u64, mut out:
             Got(v) => v,
             More => return,
             Ended => {
-                let _ = list.remove(mut w.conns[i].heads, h)
+                let Head(bidi: bidi, ..) = list.remove(mut w.conns[i].heads, h)
+                if bidi {
+                    h3.stream.refuse(mut e, c, id, h3.wire.H3_REQUEST_INCOMPLETE)
+                }
                 return
             },
         }

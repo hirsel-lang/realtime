@@ -262,6 +262,31 @@ fn buffered_streams_bounded() -> Result[(), ()] {
     Ok(())
 }
 
+/// bug: a stream that ends before it names its session is forgotten with its other half
+/// open, so a peer that abandons enough of them can open no more on the connection.
+/// oracle: RFC 9000 §2.1, §3 and §4.6: a peer opens another stream once an earlier one has
+/// ended both ways, and RFC 9114 §4.1 has a server abort a request that ends incomplete.
+@test
+fn abandoned_streams_return_their_credit() -> Result[(), ()] {
+    let l = limits(1024, 4, false)
+    // No bytes, half the two-byte WT_STREAM signal, and the signal without a session id.
+    for head in [b"", b"\x40", b"\x40\x41"] {
+        let mut server = server_side(clone(l), true)
+        let mut client = client_side(clone(l), false)
+        let most = webtransport.transport(server.wt).max_streams_bidi
+        let c = raw_client(mut client, mut server)
+        let _ = raw_streams(mut client, c, hex_text(CLIENT_CONTROL), false)
+        for n in 0u64 .. 2 * most {
+            match quic.open(mut client.q, c, true) {
+                Ok(id) => write_all(mut client, c, id, head, true),
+                Error(_) => fail("abandoned streams used up the stream credit"),
+            }
+            settle(mut client, mut server, 2 + n)
+        }
+    }
+    Ok(())
+}
+
 /// bug: closing one session resets streams or drops datagrams of another on the same
 /// connection, or leaves the closed session's streams open, or its datagrams delivered.
 /// oracle: draft-17 §6: on WT_CLOSE_SESSION every stream of that session is reset and

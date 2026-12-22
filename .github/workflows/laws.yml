@@ -383,6 +383,7 @@ jobs:
         hirsel.ai/webrtc_sfu@1/signal/funded_signal_pool
         hirsel.ai/webrtc_sfu_service@1/config/service_uses_only_configured_endpoints
         hirsel.ai/webrtc_sfu_service@1/main/room_place_serves_its_page_and_binds_only_its_own_clients
+        hirsel.ai/webtransport@1/laws/abandoned_streams_return_their_credit
         hirsel.ai/webtransport@1/laws/buffered_streams_bounded
         hirsel.ai/webtransport@1/laws/capsule_totality_property
         hirsel.ai/webtransport@1/laws/certificate_rotation_accepts_either
