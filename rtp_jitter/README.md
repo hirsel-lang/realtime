@@ -62,6 +62,10 @@ packet gets `rtp.seq.estimate(highest, seq)`, where `highest` is the highest ind
 A packet whose index is `Before` or `Beyond` is dropped. So is a duplicate of a buffered
 packet. A packet below the floor (the lowest index not yet decided) is late and is dropped.
 
+A sender that restarts its sequence, or a loss of more than 32768 packets, looks like late
+packets here. `rtp.stats.on_packet` answers `Restarted` for both (RFC 3550 Appendix A.1). The
+caller then calls `finish` and starts a new `Jitter`.
+
 The buffer decides indices in order from the floor. Each index ends up either delivered in
 a frame or reported in a `Gap`.
 
@@ -89,7 +93,8 @@ is fixed, a packet below the floor is late.
 
 ### 2.4 Polling and end of stream
 
-`push` and `poll` give up holes that are due and emit what follows them. `poll(now_us)` with
+`poll`, and a `push` whose packet is kept, give up holes that are due and emit what follows
+them. `poll(now_us)` with
 no packets is how a quiet stream releases a hole by time. `finish` gives up every hole and
 treats every buffered run without its end as incomplete. The extended index space is
 48-bit, as in `rtp.seq`.
@@ -213,10 +218,11 @@ Every law goes red on the seeded bug named with it. The lane report lists each r
 2. **Reorder and loss** (`reorder_and_loss_deliver_exactly_the_whole_frames`, property).
    - Input: a sender that packetizes VP8, VP9, H.264, AV1 or Opus frames with each codec's
      RTP payload format. The streams start near sequence 65535 and near timestamp 2^32.
-   - The network drops and duplicates packets. It delays each by fewer than `window` slots,
-     breaking ties in reverse send order.
+   - The network drops, duplicates and reorders packets, some by more than `window` slots.
+     Half the streams have a finite `max_wait_us`, random arrival times and stalls longer than
+     the wait.
    - The events must hold exactly:
-     - the frames whose packets all arrived and whose start §3.1 proves, with their bytes
+     - the frames whose packets all arrived before §§2.2 and 2.3 gave them up and whose start §3.1 proves, with their bytes
        and timestamp steps;
      - the gaps over every other index from the lowest to the highest received;
      - keyframe requests by §4.

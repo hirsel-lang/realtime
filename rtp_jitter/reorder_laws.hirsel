@@ -1,7 +1,7 @@
 // The reorder/loss law (README §7.2). A sender packetizes frames with each
-// codec's RTP payload format; the network drops and duplicates packets and
-// delays each by fewer than `window` packet slots. The model works from the
-// sender's frame boundaries, never from rtp_jitter's code.
+// codec's RTP payload format; the network drops, duplicates, reorders and holds
+// up packets. The model works from the sender's frame boundaries and each hole's
+// clock, never from rtp_jitter's code.
 type SentPacket {
     payload: Bytes,
     marker: bool,
@@ -22,7 +22,11 @@ type Plan {
     ts0: u32,
     packets: List[SentPacket],
     frames: List[SentFrame],
-    arrivals: List[u64]
+    arrivals: List[u64],
+    // max_wait_us, when each arrival comes, and whether a poll comes just before it.
+    wait: u64,
+    at: List[u64],
+    polled: List[bool]
 }
 
 fn codec_of(n: u64) -> depack.Codec {
@@ -306,6 +310,9 @@ fn plan_gen() -> std.prop.Gen[Plan] {
                 packets: list.new(),
                 frames: list.new(),
                 arrivals: list.new(),
+                wait: 18446744073709551615,
+                at: list.new(),
+                polled: list.new(),
             )
             let count = 1 + std.prop.below(mut src, 10)
             for f in 0u64 .. count {
@@ -337,9 +344,15 @@ fn plan_gen() -> std.prop.Gen[Plan] {
                     SentFrame(first: first, count: sent, key: key || codec == 4, data: take data),
                 )
             }
-            // Each copy of a packet arrives fewer than `window` slots after it was
-            // sent, or never. Ties go in reverse send order, so packet k can come
-            // after k + window - 1: the latest the window allows.
+            // Each copy of a packet arrives fewer than `spread` slots after it was
+            // sent, or never. Ties go in reverse send order, so with a spread of
+            // `window` packet k can come after k + window - 1: the latest the window
+            // allows. A wider spread also brings packets the window has given up.
+            let spread = if std.prop.weighted(mut src, 1, 4) {
+                2 * window
+            } else {
+                window
+            }
             let loss = std.prop.below(mut src, 3)
             let n = list.len(plan.packets)
             let mut due: List[u64] = list.new()
@@ -361,14 +374,14 @@ fn plan_gen() -> std.prop.Gen[Plan] {
                                 3
                             },
                         )
-                    let delay = std.prop.below(mut src, window)
+                    let delay = std.prop.below(mut src, spread)
                     if !lost {
                         list.push(mut due, k + delay)
                         list.push(mut which, k)
                     }
                 }
             }
-            for t in 0u64 .. n + window {
+            for t in 0u64 .. n + spread {
                 let mut i = list.len(due)
                 while i > 0 {
                     i -= 1
@@ -377,15 +390,37 @@ fn plan_gen() -> std.prop.Gen[Plan] {
                     }
                 }
             }
+            // Half the streams give holes up by time, with a stall past the wait now
+            // and then.
+            let timed = std.prop.weighted(mut src, 1, 2)
+            if timed {
+                plan.wait = 1 + std.prop.below(mut src, 60)
+            }
+            let mut now: u64 = 0
+            for _ in 0u64 .. list.len(plan.arrivals) {
+                if timed {
+                    now += if std.prop.weighted(mut src, 1, 12) {
+                        plan.wait + std.prop.below(mut src, 100)
+                    } else {
+                        std.prop.below(mut src, 12)
+                    }
+                }
+                list.push(mut plan.at, now)
+                list.push(mut plan.polled, std.prop.weighted(mut src, 1, 3))
+            }
             plan
         },
         fn(p: Plan, mut out: String) {
             string.push(
-                mut out, "Plan(codec: \(p.codec), window: \(p.window), seq0: \(p.seq0), ts0: \(p.ts0), packets: \(list.len(p.packets)), arrivals: [",
+                mut out, "Plan(codec: \(p.codec), window: \(p.window), seq0: \(p.seq0), ts0: \(p.ts0), packets: \(list.len(p.packets)), wait: \(p.wait), arrivals: [",
             )
-            for a in p.arrivals {
-                string.push(mut out, "\(a)")
-                string.push(mut out, " ")
+            for i in 0u64 .. list.len(p.arrivals) {
+                let poll = if p.polled[i] {
+                    "poll+"
+                } else {
+                    ""
+                }
+                string.push(mut out, "\(poll)\(p.arrivals[i])@\(p.at[i]) ")
             }
             string.push(mut out, "])")
         },
@@ -396,6 +431,60 @@ fn sent_ts(p: Plan, frame: u64) -> u32 {
     int.wrapping_add(p.ts0, (int.narrow(3000 * frame) : u32))
 }
 
+// Which packets README §§2.2 and 2.3 let in: `arrived` holds those, `given` the holes
+// given up, `since` the arrival of the first packet past each index.
+type Door {
+    window: u64,
+    wait: u64,
+    arrived: List[bool],
+    given: List[bool],
+    since: List[u64],
+    started: bool,
+    fixed: bool,
+    first_at: u64,
+    lowest: u64,
+    highest: u64
+}
+
+fn give_up(mut d: Door, now: u64) {
+    if !d.started {
+        return
+    }
+    d.fixed = d.fixed || d.highest + 1 - d.lowest >= d.window || now - d.first_at >= d.wait
+    if !d.fixed {
+        return
+    }
+    for k in d.lowest .. d.highest {
+        if !d.arrived[k] && (d.highest - k >= d.window || now - d.since[k] >= d.wait) {
+            d.given[k] = true
+        }
+    }
+}
+
+fn enter(mut d: Door, k: u64, now: u64) {
+    if !d.started {
+        d.started = true
+        d.first_at = now
+        d.lowest = k
+        d.highest = k
+        for below in 0u64 .. k {
+            d.since[below] = now
+        }
+    }
+    if d.arrived[k] || d.given[k] || (k < d.lowest && (d.fixed || d.highest - k >= d.window)) {
+        return
+    }
+    d.arrived[k] = true
+    d.lowest = order.min(k, d.lowest)
+    if k > d.highest {
+        for hole in d.highest .. k {
+            d.since[hole] = now
+        }
+        d.highest = k
+    }
+    give_up(mut d, now)
+}
+
 fn reorder_law(p: Plan) -> Result[(), String] {
     let codec = codec_of(p.codec)
     let video = p.codec != 4
@@ -403,14 +492,31 @@ fn reorder_law(p: Plan) -> Result[(), String] {
     if list.len(p.arrivals) == 0 {
         return Ok(())
     }
+    let mut door = Door(
+        window: p.window,
+        wait: p.wait,
+        arrived: list.new(),
+        given: list.new(),
+        since: list.new(),
+        started: false,
+        fixed: false,
+        first_at: 0,
+        lowest: 0,
+        highest: 0,
+    )
+    list.fill(mut door.arrived, n, false)
+    list.fill(mut door.given, n, false)
+    list.fill(mut door.since, n, 0)
+    for i in 0u64 .. list.len(p.arrivals) {
+        if p.polled[i] {
+            give_up(mut door, p.at[i])
+        }
+        enter(mut door, p.arrivals[i], p.at[i])
+    }
+    let Door(arrived: take arrived, lowest: lowest, highest: highest, ..) = take door
     // Model: a frame is delivered when all its packets arrived and its start
     // is provable: the packet before it arrived, or its first packet says so
     // (README §3.1; for AV1 only N does).
-    let mut arrived: List[bool] = list.new()
-    list.fill(mut arrived, n, false)
-    for a in p.arrivals {
-        arrived[a] = true
-    }
     let mut delivered: List[bool] = list.new()
     list.fill(mut delivered, n, false)
     let mut expected: List[u64] = list.new()
@@ -432,16 +538,6 @@ fn reorder_law(p: Plan) -> Result[(), String] {
     let a0 = p.arrivals[0]
     let first_seq: u16 = int.wrapping_add(p.seq0, (int.truncate(a0) : u16))
     let base: u64 = 65536 + (int.widen(first_seq) : u64)
-    let mut lowest = n
-    let mut highest: u64 = 0
-    for a in p.arrivals {
-        if a < lowest {
-            lowest = a
-        }
-        if a > highest {
-            highest = a
-        }
-    }
     let mut gaps: List[(u64, u64)] = list.new()
     for k in lowest .. highest + 1 {
         if !delivered[k] {
@@ -454,15 +550,20 @@ fn reorder_law(p: Plan) -> Result[(), String] {
             }
         }
     }
-    let mut j = jitter
-        .new(jitter.Config(codec: codec, window: p.window, max_wait_us: 18446744073709551615))
+    let mut j = jitter.new(jitter.Config(codec: codec, window: p.window, max_wait_us: p.wait))
     let mut out: List[jitter.Event] = list.new()
-    for a in p.arrivals {
+    let mut late = false
+    for i in 0u64 .. list.len(p.arrivals) {
+        let a = p.arrivals[i]
+        late = late || !arrived[a]
+        if p.polled[i] {
+            jitter.poll(mut j, p.at[i], mut out)
+        }
         let pk = view p.packets[a]
         let seq: u16 = int.wrapping_add(p.seq0, (int.truncate(a) : u16))
         let mut payload: Bytes = list.new()
         list.append(mut payload, pk.payload)
-        jitter.push(mut j, seq, sent_ts(p, pk.frame), pk.marker, take payload, 0, mut out)
+        jitter.push(mut j, seq, sent_ts(p, pk.frame), pk.marker, take payload, p.at[i], mut out)
     }
     jitter.finish(mut j, mut out)
     // NeedKeyframe (README §4): once after a gap, or before a non-key frame
@@ -540,6 +641,7 @@ fn reorder_law(p: Plan) -> Result[(), String] {
     }
     let _ = std.prop.sometimes("a frame lost", list.len(expected) < list.len(p.frames))
     let _ = std.prop.sometimes("reordered", window_used(p))
+    let _ = std.prop.sometimes("a packet too late", late)
     Ok(())
 }
 
@@ -552,11 +654,11 @@ fn window_used(p: Plan) -> bool {
     false
 }
 
-/// bug: Release a hole while a packet within the window can still fill it, deliver a frame with a missing packet or an unprovable start, drop a complete frame after a gap, misreport a gap's range, or send keyframe requests out of turn.
-/// oracle: the sender's own frame boundaries and payload data (RFC 7741, RFC 9628, RFC 6184, AV1 RTP §4.4, RFC 7587) and README §§2-4's delivery rule, applied to which packets arrived.
+/// bug: Release a hole while a packet within the window and the wait can still fill it, keep one past either, give a hole another hole's clock when the start moves down or the buffer compacts, deliver a frame with a missing packet or an unprovable start, drop a complete frame after a gap, misreport a gap's range, or send keyframe requests out of turn.
+/// oracle: the sender's own frame boundaries and payload data (RFC 7741, RFC 9628, RFC 6184, AV1 RTP §4.4, RFC 7587) and README §§2-4's delivery rule, applied to when each packet arrived.
 @test
 fn reorder_and_loss_deliver_exactly_the_whole_frames() -> Result[(), ()] {
     let mut config = std.prop.config()
-    config.cases = 400
+    config.cases = 1000
     std.prop.check(config, plan_gen(), reorder_law)
 }
