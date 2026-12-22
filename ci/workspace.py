@@ -17,7 +17,8 @@ def copy_workspace(compiler, checkout, destination):
     manifest = checkout / "hirsel.hdata"
     members = {Path(member).parts[0] for member in export(compiler, manifest)["members"]}
     shutil.copyfile(manifest, destination / manifest.name)
-    shutil.copyfile(checkout / "hirsel.lock", destination / "hirsel.lock")
+    for lock in ("hirsel.lock", "hirsel.test.lock"):
+        shutil.copyfile(checkout / lock, destination / lock)
     for member in sorted(members):
         shutil.copytree(checkout / member, destination / member,
                         ignore=shutil.ignore_patterns(".hirsel-core", "__pycache__"))
