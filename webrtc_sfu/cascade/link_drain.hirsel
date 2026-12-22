@@ -1,22 +1,28 @@
 // CAS-2 & CAS-6: Stream framing, bounded event drains, datagram ingress, and link close.
 /// Read stream `s` into `dst` until QUIC has nothing more or `dst` holds
 /// `MAX_RX_BUFFERED` unread bytes past `at`. Returns true when it stopped at that bound,
-/// so QUIC may still hold bytes and flow control holds the sender back.
+/// so QUIC may still hold bytes and flow control holds the sender back. Sets `ended` once
+/// the stream's final byte has been read.
 fn fill_rx(
     mut ep: quic.Endpoint,
     h: quic.ConnectionHandle,
     s: quic.StreamId,
     mut dst: Bytes,
     at: u64,
+    mut ended: bool,
 ) -> bool {
     let mut tmp: Bytes = list.with_capacity(4096)
     loop {
+        if ended {
+            return false
+        }
         if list.len(dst) - at >= MAX_RX_BUFFERED {
             return true
         }
         list.clear(mut tmp)
         match quic.read(mut ep, h, s, mut tmp) {
-            Ok(_) => {
+            Ok(fin) => {
+                ended = fin
                 if list.len(tmp) == 0 {
                     return false
                 }
@@ -46,6 +52,23 @@ fn on_readable(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {
     }
 }
 
+/// The peer abandoned stream `s`, so no more bytes come: its room or unnamed stream ends in
+/// the call's drain pass, after the frames already read.
+fn on_reset(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {
+    let Some(i) = link_at(hub, h) else {
+        return
+    }
+    if let Some(ri) = room_by_stream(hub.links[i], s) {
+        hub.links[i].rooms[ri].rx_more = true
+        hub.links[i].rooms[ri].rx_ended = true
+        return
+    }
+    if let Some(ui) = unbound_by_stream(hub.links[i], s) {
+        hub.links[i].unbound_streams[ui].rx_more = true
+        hub.links[i].unbound_streams[ui].rx_ended = true
+    }
+}
+
 fn serve_ctrl(mut hub: LinkHub, i: u64, mut budget: u64, mut out: List[LinkEvent]) {
     let Some(s) = hub.links[i].ctrl_stream else {
         return
@@ -54,12 +77,13 @@ fn serve_ctrl(mut hub: LinkHub, i: u64, mut budget: u64, mut out: List[LinkEvent
         return
     }
     let h = hub.links[i].handle
+    let mut ended = false
     loop {
         if hub.links[i].closing {
             return
         }
         let at = hub.links[i].ctrl_rx_at
-        let more = fill_rx(mut hub.ep, h, s, mut hub.links[i].ctrl_rx, at)
+        let more = fill_rx(mut hub.ep, h, s, mut hub.links[i].ctrl_rx, at, mut ended)
         drain_ctrl(mut hub, i, mut budget, mut out)
         let (new_at, moved) = compact_frame_buf(mut hub.links[i].ctrl_rx, hub.links[i].ctrl_rx_at)
         hub.links[i].ctrl_rx_at = new_at
@@ -140,6 +164,17 @@ fn drain_ctrl(mut hub: LinkHub, i: u64, mut budget: u64, mut out: List[LinkEvent
                     ),
                 )
             },
+            Ok(Detach(room_num: rn, ..)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                if let Some(ri) = link_room_at(hub.links[i], rn) {
+                    detach_room_internal(mut hub, i, ri)
+                }
+                // Reported even if unknown here: this batch may hold the room's `Attach`.
+                list.push(mut out, RoomDetached(handle: h, room_num: rn, malformed: false))
+            },
             Ok(take msg) => {
                 // CAS-2: nothing on the control stream counts before a verified `Hello`.
                 if hub.links[i].peer == None {
@@ -219,7 +254,9 @@ fn serve_room(mut hub: LinkHub, i: u64, ri: u64, mut budget: u64, mut out: List[
     let h = hub.links[i].handle
     loop {
         let at = hub.links[i].rooms[ri].rx_at
-        let more = fill_rx(mut hub.ep, h, s, mut hub.links[i].rooms[ri].rx, at)
+        let mut ended = hub.links[i].rooms[ri].rx_ended
+        let more = fill_rx(mut hub.ep, h, s, mut hub.links[i].rooms[ri].rx, at, mut ended)
+        hub.links[i].rooms[ri].rx_ended = ended
         match drain_room(mut hub, i, ri, mut budget, mut out) {
             RoomEnded => return,
             _ => (),
@@ -236,6 +273,12 @@ fn serve_room(mut hub: LinkHub, i: u64, ri: u64, mut budget: u64, mut out: List[
         }
         if !more {
             hub.links[i].rooms[ri].rx_more = false
+            if ended {
+                let rn = hub.links[i].rooms[ri].room_num
+                detach_room_internal(mut hub, i, ri)
+                list.push(mut out, RoomDetached(handle: h, room_num: rn, malformed: false))
+                budget -= 1
+            }
             return
         }
     }
@@ -282,6 +325,12 @@ fn drain_room(
     RoomCapped
 }
 
+/// End both directions of a peer-opened stream that serves no room, which returns its credit.
+fn refuse_stream(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {
+    let _ = quic.reset(mut hub.ep, h, s, ERR_MALFORMED_ROOM, 0)
+    let _ = quic.stop(mut hub.ep, h, s, ERR_MALFORMED_ROOM)
+}
+
 /// Bind a peer-opened stream to its room once its first frame, `RoomOpen`, is whole.
 fn serve_unbound(mut hub: LinkHub, i: u64, ui: u64, mut budget: u64, mut out: List[LinkEvent]) {
     if budget == 0 {
@@ -290,7 +339,16 @@ fn serve_unbound(mut hub: LinkHub, i: u64, ui: u64, mut budget: u64, mut out: Li
     let h = hub.links[i].handle
     let s = hub.links[i].unbound_streams[ui].stream
     let start_at = hub.links[i].unbound_streams[ui].rx_at
-    let more = fill_rx(mut hub.ep, h, s, mut hub.links[i].unbound_streams[ui].rx, start_at)
+    let mut ended = hub.links[i].unbound_streams[ui].rx_ended
+    let more = fill_rx(
+        mut hub.ep,
+        h,
+        s,
+        mut hub.links[i].unbound_streams[ui].rx,
+        start_at,
+        mut ended,
+    )
+    hub.links[i].unbound_streams[ui].rx_ended = ended
     hub.links[i].unbound_streams[ui].rx_more = more
     let mut at = hub.links[i].unbound_streams[ui].rx_at
     let opened = match take_raw_frame(hub.links[i].unbound_streams[ui].rx, mut at) {
@@ -300,31 +358,35 @@ fn serve_unbound(mut hub: LinkHub, i: u64, ui: u64, mut budget: u64, mut out: Li
             Ok(RoomOpen(room_num: rn, term: term, seq: _)) => Some((rn, term)),
             _ => None,
         },
-        Ok(None) => return,
-        Error(_) => None,
+        Ok(None) if !ended => return,
+        _ => None,
     }
     let UnboundStream(rx: take buf, ..) = list.remove(mut hub.links[i].unbound_streams, ui)
     let Some((rn, term)) = opened else {
-        let _ = quic.reset(mut hub.ep, h, s, ERR_MALFORMED_ROOM, 0)
-        let _ = quic.stop(mut hub.ep, h, s, ERR_MALFORMED_ROOM)
+        refuse_stream(mut hub, h, s)
         return
     }
     let ri = match link_room_at(hub.links[i], rn) {
         Some(existing) => {
+            // CAS-2: an attachment has one room stream, and its number is never reused.
+            if hub.links[i].rooms[existing].stream != None {
+                refuse_stream(mut hub, h, s)
+                return
+            }
             hub.links[i].rooms[existing].stream = Some(s)
             list.append(mut hub.links[i].rooms[existing].rx, list.slice(buf, at, list.len(buf)))
             existing
         },
         None => {
             if list.len(hub.links[i].rooms) >= int.widen(hub.limits.rooms) {
-                let _ = quic.reset(mut hub.ep, h, s, ERR_MALFORMED_ROOM, 0)
-                let _ = quic.stop(mut hub.ep, h, s, ERR_MALFORMED_ROOM)
+                refuse_stream(mut hub, h, s)
                 return
             }
             list.push(mut hub.links[i].rooms, new_room(rn, term, Some(s), take buf, at, list.new()))
             list.len(hub.links[i].rooms) - 1
         },
     }
+    hub.links[i].rooms[ri].rx_ended = ended
     let _ = quic.priority(
         mut hub.ep,
         h,

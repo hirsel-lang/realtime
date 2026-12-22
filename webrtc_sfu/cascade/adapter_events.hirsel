@@ -435,10 +435,12 @@ pub fn handle_events(
                 let _ = find_congestion(mut a, h)
             },
             LinkDown(handle: h, ..) => on_link_lost(mut a, h),
-            RoomDetached(room_num: rn, malformed: m, ..) => {
+            RoomDetached(handle: h, room_num: rn, malformed: m) => {
                 if m {
                     list.push(mut a.fence.detached_malformed, rn)
                 }
+                detach_room(mut hub, h, rn)
+                on_room_detached(mut a, h, rn)
             },
             ControlIn(handle: h, msg: take msg) => on_ctrl_msg(mut a, mut hub, h, take msg, now),
             RoomIn(
@@ -503,7 +505,7 @@ fn on_ctrl_msg(
                 )
                 return
             }
-            if link_room_count(hub, h) >= int.widen(a.limits.rooms) {
+            if !link_has_room(hub, h, rn) && link_room_count(hub, h) >= int.widen(a.limits.rooms) {
                 a.attach_refusals += 1
                 let _ = send_control(
                     mut hub,
@@ -527,6 +529,11 @@ fn on_ctrl_msg(
             let mut old_i = 0u64
             while old_i < list.len(a.rooms[ri].edges) {
                 if a.rooms[ri].edges[old_i].peer == peer {
+                    let old_h = a.rooms[ri].edges[old_i].handle
+                    let old_rn = a.rooms[ri].edges[old_i].room_num
+                    if old_h != h || old_rn != rn {
+                        detach_room(mut hub, old_h, old_rn)
+                    }
                     let _ = list.remove(mut a.rooms[ri].edges, old_i)
                     removed_old = true
                 } else {

@@ -9,6 +9,10 @@ pub const MAX_LAYER_NUM: u32 = 0xffffffff
 /// one maximal frame and its header, so a full frame always fits.
 const MAX_RX_BUFFERED: u64 = MAX_FRAME_LEN + 16
 
+/// First room number the accepting end of a link allocates. The dialer counts from 1, so
+/// the two ends never give one number to different rooms.
+const ACCEPTOR_ROOM_NUM: u32 = 0x80000001
+
 pub const ERR_MALFORMED_CTRL: u64 = 0xca01
 
 pub const ERR_MALFORMED_ROOM: u64 = 0xca02
@@ -98,6 +102,7 @@ type RoomStream {
     rx: Bytes,
     rx_at: u64,
     rx_more: bool,
+    rx_ended: bool,
     tx_queue: Bytes,
     next_layer: u32,
     last_rx_layer: Option[u32],
@@ -109,7 +114,8 @@ type UnboundStream {
     stream: quic.StreamId,
     rx: Bytes,
     rx_at: u64,
-    rx_more: bool
+    rx_more: bool,
+    rx_ended: bool
 }
 
 type PeerLink {
@@ -460,7 +466,11 @@ fn new_link(h: quic.ConnectionHandle, dialed: bool, expected_peer: Option[NodeId
         ctrl_tx: list.new(),
         unbound_streams: list.new(),
         rooms: list.new(),
-        next_room_num: 1,
+        next_room_num: if dialed {
+            1
+        } else {
+            ACCEPTOR_ROOM_NUM
+        },
     )
 }
 
@@ -479,6 +489,7 @@ fn new_room(
         rx: take rx,
         rx_at: rx_at,
         rx_more: false,
+        rx_ended: false,
         tx_queue: take tx,
         next_layer: 1,
         last_rx_layer: None,
@@ -505,7 +516,8 @@ fn link_room_at(l: PeerLink, room_num: u32) -> Option[u64] {
     None
 }
 
-/// Allocate the next link-local room number on link `h` (never reused on a link).
+/// Allocate the next link-local room number on link `h` (never reused on a link, nor
+/// allocated by its other end).
 pub fn alloc_room_num(mut hub: LinkHub, h: quic.ConnectionHandle) -> Result[u32, LinkError] {
     let Some(i) = link_at(hub, h) else {
         return Error(UnknownLink)
@@ -745,7 +757,16 @@ pub fn drop_room_datagrams(mut hub: LinkHub, h: quic.ConnectionHandle, room_num:
     quic.drop_datagrams(mut hub.ep, h, quic.DatagramTag(owner: 0, tag: int.widen(room_num)))
 }
 
-/// Detach a room locally from link `h`, resetting its room stream and dropping queued datagrams.
+/// Whether room `room_num` is attached on link `h`.
+pub fn link_has_room(hub: LinkHub, h: quic.ConnectionHandle, room_num: u32) -> bool {
+    match link_at(hub, h) {
+        Some(i) => link_room_at(hub.links[i], room_num) != None,
+        None => false,
+    }
+}
+
+/// Detach a room from link `h`: end its room stream, drop its queued datagrams and send
+/// `Detach`, on which the peer detaches it too. Does nothing if it is not attached.
 pub fn detach_room(mut hub: LinkHub, h: quic.ConnectionHandle, room_num: u32) {
     let Some(i) = link_at(hub, h) else {
         return
@@ -758,12 +779,14 @@ pub fn detach_room(mut hub: LinkHub, h: quic.ConnectionHandle, room_num: u32) {
 fn detach_room_internal(mut hub: LinkHub, i: u64, ri: u64) {
     let h = hub.links[i].handle
     let room_num = hub.links[i].rooms[ri].room_num
+    let term = hub.links[i].rooms[ri].term
     let _ = quic.drop_datagrams(mut hub.ep, h, quic.DatagramTag(owner: 0, tag: int.widen(room_num)))
     if let Some(s) = hub.links[i].rooms[ri].stream {
         let _ = quic.reset(mut hub.ep, h, s, ERR_MALFORMED_ROOM, 0)
         let _ = quic.stop(mut hub.ep, h, s, ERR_MALFORMED_ROOM)
     }
     let _ = list.remove(mut hub.links[i].rooms, ri)
+    let _ = send_control(mut hub, h, Detach(room_num: room_num, term: term, seq: 0, reason: 0))
 }
 
 /// Close link `h` cleanly.
@@ -900,6 +923,7 @@ pub fn process_events(mut hub: LinkHub, take raw: List[quic.Event], mut out: Lis
             Connected(c: h, alpn: alpn) => on_connected(mut hub, h, alpn),
             Opened(c: h, s: s, early_data: false) => on_opened(mut hub, h, s),
             Readable(c: h, s: s, early_data: false) => on_readable(mut hub, h, s),
+            Reset(c: h, s: s, early_data: false, ..) => on_reset(mut hub, h, s),
             Writable(h, s) => on_writable(mut hub, h, s),
             Datagram(
                 c: h,
@@ -1048,7 +1072,7 @@ fn on_opened(mut hub: LinkHub, h: quic.ConnectionHandle, s: quic.StreamId) {
     }
     list.push(
         mut hub.links[i].unbound_streams,
-        UnboundStream(stream: s, rx: list.new(), rx_at: 0, rx_more: false),
+        UnboundStream(stream: s, rx: list.new(), rx_at: 0, rx_more: false, rx_ended: false),
     )
 }
 

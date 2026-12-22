@@ -494,6 +494,45 @@ pub fn on_home_edge_attached(
     )
 }
 
+/// End edge room `ri`'s attachment to its home, keeping what `reattach_edge_room` resumes.
+fn lose_home(mut a: CascadeAdapter, ri: u64) {
+    a.rooms[ri].home_handle = None
+    a.rooms[ri].edge_attached = false
+    list.clear(mut a.rooms[ri].local_layers)
+    clear_local_demand(mut a, ri)
+    for pi in 0u64 .. list.len(a.rooms[ri].remote_links) {
+        list.clear(mut a.rooms[ri].remote_links[pi].layers)
+        a.rooms[ri].remote_links[pi].last_sent_mask = 0
+    }
+    let rname: Bytes = clone(a.rooms[ri].room_name)
+    let li = ensure_lease(mut a.fence, rname)
+    a.fence.leases[li].fence_table_applied = false
+}
+
+/// CAS-3, CAS-5: end one attachment, as `on_link_lost` ends every attachment of a link. The
+/// home withdraws the edge's demand and keeps its grants in the ledger.
+fn on_room_detached(mut a: CascadeAdapter, h: quic.ConnectionHandle, room_num: u32) {
+    let Some(ri) = find_room_by_link(a, h, room_num) else {
+        return
+    }
+    if a.rooms[ri].role == Edge {
+        lose_home(mut a, ri)
+        return
+    }
+    list.retain(
+        mut a.rooms[ri].edges,
+        scoped fn(e: EdgeAttachment) -> bool {
+            e.handle != h || e.room_num != room_num
+        },
+    )
+    recompute_room_demand(mut a, ri)
+    for i in 0u64 .. list.len(a.fence.ledger) {
+        if a.fence.ledger[i].handle == Some(h) && a.fence.ledger[i].room_num == room_num {
+            a.fence.ledger[i].handle = None
+        }
+    }
+}
+
 /// CAS-7: On link loss (`LinkDown`), end room attachments on both sides, recompute demand
 /// so dead edges stop pulling layers, and KEEP Home's grant ledger entries intact so pending
 /// and future revokes still wait for their leases!
@@ -501,17 +540,7 @@ pub fn on_link_lost(mut a: CascadeAdapter, h: quic.ConnectionHandle) {
     for ri in 0u64 .. list.len(a.rooms) {
         if a.rooms[ri].role == Edge {
             if a.rooms[ri].home_handle == Some(h) {
-                a.rooms[ri].home_handle = None
-                a.rooms[ri].edge_attached = false
-                list.clear(mut a.rooms[ri].local_layers)
-                clear_local_demand(mut a, ri)
-                for pi in 0u64 .. list.len(a.rooms[ri].remote_links) {
-                    list.clear(mut a.rooms[ri].remote_links[pi].layers)
-                    a.rooms[ri].remote_links[pi].last_sent_mask = 0
-                }
-                let rname: Bytes = clone(a.rooms[ri].room_name)
-                let li = ensure_lease(mut a.fence, rname)
-                a.fence.leases[li].fence_table_applied = false
+                lose_home(mut a, ri)
             }
         } else {
             let mut removed = false
@@ -563,6 +592,9 @@ pub fn reattach_edge_room(
         new_home_handle,
         Attach(room_num: rn, term: term, seq: seq, room_name: clone(room_name)),
     )?
+    if let Some(old) = a.rooms[ri].home_handle {
+        detach_room(mut hub, old, a.rooms[ri].edge_room_num)
+    }
     a.rooms[ri].home_handle = Some(new_home_handle)
     a.rooms[ri].edge_room_num = rn
     a.rooms[ri].edge_attached = false

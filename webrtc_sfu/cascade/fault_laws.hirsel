@@ -1438,6 +1438,406 @@ fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
     Ok(())
 }
 
+// ---- Room streams end on both sides ----
+const KR_HOME_ADDR: Addr = Addr(ip: V4(10, 12, 0, 1), port: 4610)
+
+const KR_EDGE_ADDR: Addr = Addr(ip: V4(10, 12, 0, 2), port: 4611)
+
+const KR_CYCLES: u64 = 6
+
+const KR_END: u64 = 1500 * MS
+
+const KR_EXTRA: u64 = 100
+
+type KRNodePlan: send {
+    clock: Clock,
+    socket: UdpSocket,
+    node_id: cascade.NodeId,
+    key: Secret[Bytes],
+    cert: Bytes,
+    peer_id: cascade.NodeId,
+    peer_pin: quic.handshake.Pin,
+    dial: Option[Addr],
+    own_room: Bytes,
+    peer_room: Bytes,
+    seed: u64
+}
+
+type KRNodeOut: send {
+    attached: u64,
+    refused: u64,
+    served: u64,
+    rooms_left: u64
+}
+
+/// Home of `own_room`, and an edge that attaches `peer_room` and detaches it again once
+/// acknowledged, `KR_CYCLES` times.
+fn kr_node_task(take cfg: KRNodePlan) -> KRNodeOut waits {
+    let KRNodePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        peer_id: pid,
+        peer_pin: ppin,
+        dial: dial,
+        own_room: own_room,
+        peer_room: peer_room,
+        seed: seed,
+    ) = take cfg
+    let mut sock = take given
+    let mut lim = cascade.default_link_limits()
+    lim.rooms = 2
+    let id1 = rebuild_id(secret.share(k), clone(c))
+    let id2 = rebuild_id(take k, take c)
+    let mut hub = result
+        .unwrap(cascade.link_hub(
+        nid,
+        provide.random(seed),
+        lim,
+        take id1,
+        node_pins(pid, clone(ppin)),
+        4,
+        cascade.hub_bytes(lim, 4),
+    ))
+    let mut n = new_knode(clock, seed + 1, nid, lim)
+    let own: peer.RoomId = RoomId(1)
+    let other: peer.RoomId = RoomId(2)
+    knode_open_room(mut n, mut hub, own, k_room_limits(), 0)
+    knode_open_room(mut n, mut hub, other, k_room_limits(), 0)
+    result.unwrap(cascade.open_home_room(mut n.a, own, own_room, 1, k_room_limits()))
+    if let Some(addr) = dial {
+        let _ = result.unwrap(cascade.dial_addr(mut hub, pid, addr, single_pin(ppin), 0, take id2))
+    }
+    let mut out = KRNodeOut(attached: 0, refused: 0, served: 0, rooms_left: 0)
+    let mut link: Option[quic.ConnectionHandle] = None
+    let mut waiting: Option[u32] = None
+    let mut events: List[cascade.LinkEvent] = list.new()
+    while host.mono_ns(clock) < KR_END {
+        let now = host.mono_ns(clock)
+        result
+            .unwrap(cascade.drive_links(
+            mut hub,
+            clock,
+            mut sock,
+            order.min(now + 5 * MS, KR_END),
+            mut events,
+        ))
+        let mut answered = false
+        for ev in events {
+            match ev {
+                LinkUp(handle: h, ..) => {
+                    link = Some(h)
+                },
+                ControlIn(msg: Attach(..), ..) => {
+                    out.served += 1
+                },
+                ControlIn(msg: AttachAck(room_num: rn, ok: ok, ..), ..) => {
+                    if waiting == Some(rn) {
+                        answered = true
+                        if ok {
+                            out.attached += 1
+                        } else {
+                            out.refused += 1
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+        let cur = host.mono_ns(clock)
+        knode_step(mut n, mut hub, take events, cur)
+        events = list.new()
+        if answered {
+            result
+                .unwrap(cascade.detach_cascade_room(
+                mut n.a,
+                mut hub,
+                other,
+                router.MonotonicNs(ns: cur),
+            ))
+            waiting = None
+        }
+        if let Some(h) = link {
+            if waiting == None && out.attached + out.refused < KR_CYCLES {
+                let rn = result
+                    .unwrap(cascade.attach_edge_room(
+                    mut n.a,
+                    mut hub,
+                    other,
+                    peer_room,
+                    h,
+                    1,
+                    k_room_limits(),
+                ))
+                waiting = Some(rn)
+            }
+        }
+        knode_pump(mut n, mut hub, cur)
+    }
+    if let Some(h) = link {
+        out.rooms_left = cascade.link_room_count(hub, h)
+    }
+    out
+}
+
+/// bug: a detach frees the room only at the node that asked for it, so a link refuses
+/// every attach once `rooms` have come and gone; or both ends of a link pick the same
+/// number for different rooms and each takes the other's room stream for its own.
+/// oracle: docs/spec/sfu_cascade.md CAS-1/CAS-2: node pairs share one connection for all
+/// their rooms, a room number names one attachment and is never reused, and `rooms`
+/// bounds the rooms attached at once. One room each way never exceeds a limit of 2, so
+/// every attach succeeds and none is left after the last detach.
+@test
+fn rooms_come_and_go_both_ways(tasks: Tasks) -> Result[(), ()] waits {
+    let script = std.sim.world.Script(tail: Some(631), streams: list.new())
+    let mut config = std.sim.udp.defaults()
+    config.delay_ns = 5 * MS
+    let (take sim_world, clock) = std.sim.world.new(631, 0, 0)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        2097152,
+    )
+    let (take ak, take ac) = result.unwrap(signal.unit_certificate(provide.random(632), clock))
+    let a_pin: quic.handshake.Pin = Cert(std.sha256.hash(ac))
+    let (take bk, take bc) = result.unwrap(signal.unit_certificate(provide.random(633), clock))
+    let b_pin: quic.handshake.Pin = Cert(std.sha256.hash(bc))
+    let a_id = cascade.node_id(b"node-a-kr")
+    let b_id = cascade.node_id(b"node-b-kr")
+    let (take s_a, _) = result.unwrap(host.udp_bind(vnet, KR_HOME_ADDR, k_socket_options()))
+    let (take s_b, _) = result.unwrap(host.udp_bind(vnet, KR_EDGE_ADDR, k_socket_options()))
+    let t_a = task.spawn(
+        tasks,
+        bytes 14680064,
+        KRNodePlan(
+            clock: clock,
+            socket: take s_a,
+            node_id: a_id,
+            key: take ak,
+            cert: take ac,
+            peer_id: b_id,
+            peer_pin: take b_pin,
+            dial: None,
+            own_room: b"room-a-kr",
+            peer_room: b"room-b-kr",
+            seed: 6310,
+        ),
+        kr_node_task,
+    )
+    let t_b = task.spawn(
+        tasks,
+        bytes 14680064,
+        KRNodePlan(
+            clock: clock,
+            socket: take s_b,
+            node_id: b_id,
+            key: take bk,
+            cert: take bc,
+            peer_id: a_id,
+            peer_pin: take a_pin,
+            dial: Some(KR_HOME_ADDR),
+            own_room: b"room-b-kr",
+            peer_room: b"room-a-kr",
+            seed: 6320,
+        ),
+        kr_node_task,
+    )
+    let a = result.unwrap(task.join(take t_a))
+    let b = result.unwrap(task.join(take t_b))
+    result.unwrap(task.join(take net_task))
+    for o in [a, b] {
+        if o.attached != KR_CYCLES || o.refused != 0 || o.served != KR_CYCLES {
+            fail("attached \(o.attached), refused \(o.refused), served \(o.served) of \(KR_CYCLES)")
+        }
+        if o.rooms_left != 0 {
+            fail("\(o.rooms_left) rooms outlived their detach")
+        }
+    }
+    Ok(())
+}
+
+type KRRawOut: send {
+    refused: u64,
+    spoke: bool
+}
+
+/// Open room 1, then `KR_EXTRA` more streams that either name room 1 again or are reset
+/// after part of a frame, then send one message on the first stream.
+fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut waits {
+    let KDEdgePlan(
+        clock: clock,
+        socket: take given,
+        node_id: nid,
+        key: take k,
+        cert: take c,
+        home_pin: hpin,
+        ..,
+    ) = take cfg
+    let mut sock = take given
+    let mut ep = result
+        .unwrap(quic.endpoint(
+        provide.random(641),
+        cascade.cascade_endpoint_config(provide.random(642), 2),
+        list.new(),
+    ))
+    let h = result
+        .unwrap(quic.connect(
+        mut ep,
+        host.mono_ns(clock),
+        KD_HOME_ADDR,
+        "cascade",
+        single_pin(hpin),
+        Some(rebuild_id(take k, take c)),
+        cascade.cascade_transport(cascade.default_link_limits(), None),
+    ))
+    let mut hello: Bytes = list.new()
+    hello_bytes(nid, mut hello)
+    let mut open: Bytes = list.new()
+    result.unwrap(cascade.encode_room_msg(RoomOpen(room_num: 1, term: 1, seq: 0), mut open))
+    let mut first: Option[quic.StreamId] = None
+    let mut opened = 0u64
+    let mut out = KRRawOut(refused: 0, spoke: false)
+    let mut events: List[quic.Event] = list.new()
+    while host.mono_ns(clock) < KD_END {
+        let now = host.mono_ns(clock)
+        result
+            .unwrap(quic.drive(
+            mut ep,
+            clock,
+            mut sock,
+            mut events,
+            order.min(now + 5 * MS, KD_END),
+        ))
+        for ev in events {
+            match ev {
+                Connected(..) => {
+                    let ctrl = result.unwrap(quic.open(mut ep, h, true))
+                    let _ = result.unwrap(quic.write(mut ep, h, ctrl, hello, false))
+                    let s = result.unwrap(quic.open(mut ep, h, true))
+                    let _ = result.unwrap(quic.write(mut ep, h, s, open, false))
+                    first = Some(s)
+                },
+                Reset(s: s, ..) => {
+                    if Some(s) != first {
+                        out.refused += 1
+                    }
+                },
+                _ => (),
+            }
+        }
+        events = list.new()
+        let Some(room) = first else {
+            continue
+        }
+        if now < 200 * MS {
+            continue
+        }
+        while opened < KR_EXTRA {
+            let Ok(s) = quic.open(mut ep, h, true) else {
+                break
+            }
+            opened += 1
+            if opened % 2 == 0 {
+                let _ = result.unwrap(quic.write(mut ep, h, s, open, false))
+            } else {
+                let _ = result.unwrap(quic.write(mut ep, h, s, list.slice(open, 0, 2), false))
+                result.unwrap(quic.reset(mut ep, h, s, cascade.ERR_MALFORMED_ROOM, 0))
+            }
+        }
+        if out.refused == KR_EXTRA && !out.spoke {
+            let _ = result.unwrap(quic.write(mut ep, h, room, open, false))
+            out.spoke = true
+        }
+    }
+    out
+}
+
+/// bug: the home keeps a room stream open after replacing it with a second one for the
+/// same room, or after the peer reset it before naming a room, so a link runs out of
+/// streams; or the second stream takes the room from the first.
+/// oracle: docs/spec/sfu_cascade.md CAS-2: an attachment has one room stream and a number
+/// is never reused, so a second opening is refused; RFC 9000 §4.6 returns stream credit
+/// only when both directions of a stream have ended. More streams than the link's 68
+/// allowed at once must all be ended by the home, and the room must still be served.
+@test
+fn refused_room_streams_return_their_credit(tasks: Tasks) -> Result[(), ()] waits {
+    let script = std.sim.world.Script(tail: Some(651), streams: list.new())
+    let mut config = std.sim.udp.defaults()
+    config.delay_ns = 5 * MS
+    let (take sim_world, clock) = std.sim.world.new(651, 0, 0)
+    let (
+        vnet,
+        take net_task,
+    ) = std.sim.udp.start(
+        tasks,
+        config,
+        std.sim.world.plan_from(script, 0),
+        take sim_world,
+        clock,
+        list.new(),
+        2097152,
+    )
+    let (take hk, take hc) = result.unwrap(signal.unit_certificate(provide.random(652), clock))
+    let home_pin: quic.handshake.Pin = Cert(std.sha256.hash(hc))
+    let (take ek, take ec) = result.unwrap(signal.unit_certificate(provide.random(653), clock))
+    let e_pin: quic.handshake.Pin = Cert(std.sha256.hash(ec))
+    let home_id = cascade.node_id(b"home-krs")
+    let e_id = cascade.node_id(b"edge-krs")
+    let mut pins: List[cascade.PeerPins] = list.with_capacity(1)
+    push_node_pin(mut pins, e_id, take e_pin)
+    let (take s_home, _) = result.unwrap(host.udp_bind(vnet, KD_HOME_ADDR, k_socket_options()))
+    let (take s_edge, _) = result.unwrap(host.udp_bind(vnet, KD_EDGE_ADDR, k_socket_options()))
+    let t_home = task.spawn(
+        tasks,
+        bytes 14680064,
+        K6HomePlan(
+            clock: clock,
+            socket: take s_home,
+            vnet: vnet,
+            node_id: home_id,
+            key: take hk,
+            cert: take hc,
+            pins: take pins,
+            reattach_ms: K6_LONG_REATTACH_MS,
+        ),
+        kd_home_task,
+    )
+    let t_edge = task.spawn(
+        tasks,
+        bytes 14680064,
+        KDEdgePlan(
+            clock: clock,
+            socket: take s_edge,
+            node_id: e_id,
+            key: take ek,
+            cert: take ec,
+            home_id: home_id,
+            home_pin: take home_pin,
+            burst: list.new(),
+        ),
+        kr_raw_task,
+    )
+    let hs = result.unwrap(task.join(take t_home))
+    let raw = result.unwrap(task.join(take t_edge))
+    result.unwrap(task.join(take net_task))
+    if raw.refused != KR_EXTRA || !raw.spoke {
+        fail("the home ended only \(raw.refused) of \(KR_EXTRA) surplus streams")
+    }
+    if hs.detached || hs.room_in != 1 {
+        fail("room 1 delivered \(hs.room_in) messages on its first stream, not 1")
+    }
+    Ok(())
+}
+
 fn cascade_push_v(mut src: std.prop.Source, rem: u64, mut out: Bytes) {
     match std.prop.below(mut src, 7) {
         0 => list.push(mut out, 0u8),

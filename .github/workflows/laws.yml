@@ -329,6 +329,7 @@ jobs:
         hirsel.ai/webrtc_sfu@1/laws/red_recovers_bursty_loss_10
         hirsel.ai/webrtc_sfu@1/laws/red_recovers_bursty_loss_20
         hirsel.ai/webrtc_sfu@1/laws/red_steps_down_on_a_clean_leg
+        hirsel.ai/webrtc_sfu@1/laws/refused_room_streams_return_their_credit
         hirsel.ai/webrtc_sfu@1/laws/relay_only_session
         hirsel.ai/webrtc_sfu@1/laws/relay_plan_binds_the_seventeenth_allocation
         hirsel.ai/webrtc_sfu@1/laws/repair_is_edge_local
@@ -337,6 +338,7 @@ jobs:
         hirsel.ai/webrtc_sfu@1/laws/revoke_fence_schedules
         hirsel.ai/webrtc_sfu@1/laws/revoke_stops_everything
         hirsel.ai/webrtc_sfu@1/laws/room_stream_drain_linear
+        hirsel.ai/webrtc_sfu@1/laws/rooms_come_and_go_both_ways
         hirsel.ai/webrtc_sfu@1/laws/rotation_survives_a_layer_switch
         hirsel.ai/webrtc_sfu@1/laws/router_fills_units
         hirsel.ai/webrtc_sfu@1/laws/router_maps_av1_targets
