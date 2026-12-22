@@ -260,10 +260,13 @@ type Inbound {
     received: List[u64]
 }
 
-// A down-track's RFC 4588 repair stream: its SSRC and next sequence number.
+// A down-track's RFC 4588 repair stream: its SSRC, next sequence number, the sent
+// packets it can repeat and the switch index they are gated at.
 type RtxState {
     ssrc: u32,
-    seq: u16
+    seq: u16,
+    history: rtp.history.History[Record],
+    gated: Option[u64]
 }
 
 // A down-track's FlexFEC repair stream: its SSRC and next sequence number, whether
@@ -286,11 +289,8 @@ type Track {
     rtx: Option[RtxState],
     highest: u64,
     sent: rtp.stats.Sent,
-    history: rtp.history.History[Record],
     src: Option[Gen],
     rewrite: rtp.rewrite.Rewrite,
-    // The switch index the history is gated at.
-    gated: Option[u64],
     // VP8 picture ID and TL0PICIDX, keyed by the source frame's extended timestamp.
     pictures: rtp.counter.Counter,
     tl0s: rtp.counter.Counter,

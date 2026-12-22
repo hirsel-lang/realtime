@@ -798,49 +798,45 @@ fn nack_in(
             p.tracks[t].nacked += bits
         }
     }
-    let rtx_present = match p.tracks[t].rtx {
-        Some(_) => true,
-        None => false,
-    }
-    if !rtx_present || p.tracks[t].highest == EMPTY {
+    let id = p.tracks[t].id
+    let highest = p.tracks[t].highest
+    let min_resend_ns = p.limits.session_profile.min_resend_ns
+    if highest == EMPTY {
         p.drops.nack += 1
         return
     }
-    let mut at = 0u64
-    while let Ok(Some((pid, blp))) = rtp.rtcp.nack_next(pkt, r, mut at) {
-        for bit in 0u16 .. 17 {
-            let s = if bit == 0 {
-                pid
-            } else if (blp >> (bit - 1)) & 1 == 1 {
-                int.wrapping_add(pid, bit)
-            } else {
-                continue
-            }
-            let Index(index) = rtp.seq.estimate(p.tracks[t].highest, s) else {
-                continue
-            }
-            if let Found(
-                _,
-            ) = rtp.history.get(
-                mut p.tracks[t].history,
-                index,
-                now,
-                p.limits.session_profile.min_resend_ns,
-            ) {
-                if let Some(rec) = rtp.history.entry(p.tracks[t].history, index) {
-                    list.push(
-                        mut asks,
-                        RepairAsk(
-                            track: p.tracks[t].id,
-                            index: index,
-                            src: rec.src,
-                            handle: rec.handle,
-                            from: rec.from,
-                            len: rec.len,
-                        ),
-                    )
+    if let Some(mut rtx) = p.tracks[t].rtx {
+        let mut at = 0u64
+        while let Ok(Some((pid, blp))) = rtp.rtcp.nack_next(pkt, r, mut at) {
+            for bit in 0u16 .. 17 {
+                let s = if bit == 0 {
+                    pid
+                } else if (blp >> (bit - 1)) & 1 == 1 {
+                    int.wrapping_add(pid, bit)
+                } else {
+                    continue
+                }
+                let Index(index) = rtp.seq.estimate(highest, s) else {
+                    continue
+                }
+                if let Found(_) = rtp.history.get(mut rtx.history, index, now, min_resend_ns) {
+                    if let Some(rec) = rtp.history.entry(rtx.history, index) {
+                        list.push(
+                            mut asks,
+                            RepairAsk(
+                                track: id,
+                                index: index,
+                                src: rec.src,
+                                handle: rec.handle,
+                                from: rec.from,
+                                len: rec.len,
+                            ),
+                        )
+                    }
                 }
             }
         }
+    } else {
+        p.drops.nack += 1
     }
 }

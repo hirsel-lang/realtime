@@ -41,6 +41,8 @@ fn collide(mut p: PeerSession, now: u64, ssrc: u32, mut out: Outbox) -> Result[(
                 let fresh_rtx = draw(mut p)
                 if let Some(mut r) = p.tracks[t].rtx {
                     r.ssrc = fresh_rtx
+                    let _ = rtp.history.clear(mut r.history)
+                    r.gated = None
                 }
             }
             if let Some(old_fec) = fec {
@@ -53,8 +55,6 @@ fn collide(mut p: PeerSession, now: u64, ssrc: u32, mut out: Outbox) -> Result[(
             }
             p.tracks[t].highest = EMPTY
             p.tracks[t].sent = rtp.stats.sent(0)
-            let _ = rtp.history.clear(mut p.tracks[t].history)
-            p.tracks[t].gated = None
             let id = p.tracks[t].id
             unpace(mut p, id)
             let mut b: Bytes = list.with_capacity(6)
@@ -141,7 +141,11 @@ pub fn add_track(
     let clock = section_clock(p, section)
     let ssrc = draw(mut p)
     let rtx = if video && has_rtx(p.sections[si].agreed) {
-        Some(RtxState(ssrc: draw(mut p), seq: 0))
+        let history: rtp.history.History[
+            Record,
+        ] = rtp.history.history(p.repair_window.packets, p.limits.repair_profile.history_ns)
+            ?=> |c| Capacity(c)
+        Some(RtxState(ssrc: draw(mut p), seq: 0, history: take history, gated: None))
     } else {
         None
     }
@@ -158,10 +162,6 @@ pub fn add_track(
             policy: rtp.fec.policy(p.limits.rtp_profile),
         ))
     }
-    let history: rtp.history.History[
-        Record,
-    ] = rtp.history.history(p.repair_window.packets, p.limits.repair_profile.history_ns)
-        ?=> |c| Capacity(c)
     let rewrite = rtp.rewrite.rewrite(
         clock,
         p.limits.session_profile.rewrite_ranges,
@@ -184,13 +184,11 @@ pub fn add_track(
         video: video,
         opus_fmtp: None,
         ssrc: ssrc,
-        rtx: rtx,
+        rtx: take rtx,
         highest: EMPTY,
         sent: rtp.stats.sent(clock),
-        history: take history,
         src: None,
         rewrite: take rewrite,
-        gated: None,
         pictures: take pictures,
         tl0s: take tl0s,
         tl0: 0,
@@ -436,10 +434,11 @@ fn write_rtx(
     let Some(rpt) = rtx_pt(p.sections[si].agreed, rec.pt) else {
         return Ok(false)
     }
-    let Some(rtx) = p.tracks[t].rtx else {
-        return Ok(false)
+    let (seq, ssrc) = match p.tracks[t].rtx {
+        Some(rtx) => (rtx.seq, rtx.ssrc),
+        None => return Ok(false),
     }
-    let f = rtp.header.Fields(marker: rec.marker, pt: rpt, seq: rtx.seq, ts: ts, ssrc: rtx.ssrc)
+    let f = rtp.header.Fields(marker: rec.marker, pt: rpt, seq: seq, ts: ts, ssrc: ssrc)
     let osn: u16 = int.truncate(index)
     let q = Paced(
         slot: 0,
@@ -947,11 +946,13 @@ pub fn forward(
     )
     // A new switch gates the history: a NACK from before it answers nothing.
     let switch = rtp.rewrite.switch_index(p.tracks[t].rewrite)
-    if switch != p.tracks[t].gated {
-        if let Some(i) = switch {
-            rtp.history.gate(mut p.tracks[t].history, i)
+    if let Some(mut rtx) = p.tracks[t].rtx {
+        if switch != rtx.gated {
+            if let Some(i) = switch {
+                rtp.history.gate(mut rtx.history, i)
+            }
+            rtx.gated = switch
         }
-        p.tracks[t].gated = switch
     }
     let (index, ts, late) = match decision {
         Forward(i, w) => (i, w, false),
@@ -996,8 +997,8 @@ pub fn forward(
             p.drops.late += 1
             return Ok(Dropped)
         }
-        if p.tracks[t].video {
-            drop(rtp.history.put(mut p.tracks[t].history, index, now, rec))
+        if let Some(mut rtx) = p.tracks[t].rtx {
+            drop(rtp.history.put(mut rtx.history, index, now, rec))
         }
         return Ok(AsRepair)
     }
@@ -1097,8 +1098,8 @@ pub fn forward(
     }
     p.tracks[t].highest = index
     p.tracks[t].src = Some(leg.src)
-    if p.tracks[t].video {
-        drop(rtp.history.put(mut p.tracks[t].history, index, now, rec))
+    if let Some(mut rtx) = p.tracks[t].rtx {
+        drop(rtp.history.put(mut rtx.history, index, now, rec))
     }
     let _ = drain(mut p, now, mut out)
     Ok(
@@ -1125,8 +1126,11 @@ pub fn resend(
     let Some(t) = track_index(p, ask.track) else {
         return Ok(false)
     }
-    let rec: Record = match rtp.history.entry(p.tracks[t].history, ask.index) {
-        Some(r) => r,
+    let rec: Record = match p.tracks[t].rtx {
+        Some(rtx) => match rtp.history.entry(rtx.history, ask.index) {
+            Some(r) => r,
+            None => return Ok(false),
+        },
         None => return Ok(false),
     }
     if rec.src != ask.src || rec.handle != ask.handle {
