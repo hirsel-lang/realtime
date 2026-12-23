@@ -8,7 +8,7 @@ fn exchange(net: Net, clock: Clock, at: Addr, request: Bytes, want: Bytes) -> By
     result.unwrap(std.net.send_all(mut writer, request, b"\r\n", until))
     let mut received: Bytes = list.with_capacity(8192u64)
     loop {
-        if list.find_slice(received, want) != None {
+        if list.find_bytes(received, 0, want) != None {
             return take received
         }
         let room = 8192u64 - list.len(received)
@@ -81,14 +81,14 @@ fn room_place_serves_its_page_and_binds_only_its_own_clients(
     let at = option.unwrap(runner.fixture.status(place).addr)
     let index = page(net, clock, at, b"/")
     if !list.starts_with(index, b"HTTP/1.1 200 ")
-        || list.find_slice(index, b"text/html; charset=utf-8") == None
-        || list.find_slice(index, b"\r\n\r\n<!doctype html><h1>call</h1>") == None {
+        || list.find_bytes(index, 0, b"text/html; charset=utf-8") == None
+        || list.find_bytes(index, 0, b"\r\n\r\n<!doctype html><h1>call</h1>") == None {
         fail("the room listener did not serve the call page")
     }
     let script = page(net, clock, at, b"/client.js")
     if !list.starts_with(script, b"HTTP/1.1 200 ")
-        || list.find_slice(script, b"text/javascript; charset=utf-8") == None
-        || list.find_slice(script, b"\r\n\r\nexport const call = 1;") == None {
+        || list.find_bytes(script, 0, b"text/javascript; charset=utf-8") == None
+        || list.find_bytes(script, 0, b"\r\n\r\nexport const call = 1;") == None {
         fail("the room listener did not serve the page's script")
     }
     if !list.starts_with(page(net, clock, at, b"/private.txt"), b"HTTP/1.1 404 ") {
