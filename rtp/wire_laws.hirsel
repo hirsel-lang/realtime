@@ -595,11 +595,13 @@ fn reviewed_rtp_wire() -> Result[(), ()] {
         } else {
             hex_bytes(string.as_bytes(projection))
         }
-        if let Error(reason) = if surface == "0" {
-            rtp_total_law(raw)
-        } else {
-            rtcp_total_law(raw)
-        } {
+        if let Error(reason) = (
+            if surface == "0" {
+                rtp_total_law(raw)
+            } else {
+                rtcp_total_law(raw)
+            }
+        ) {
             fail(take reason)
         }
         let (class, take first) = reviewed_rtp_case(surface, raw)
