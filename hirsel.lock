@@ -98,7 +98,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/moq@1", LockRow(
             kind: Member(
-                version: "1.0.15",
+                version: "1.0.16",
                 dir: "moq",
             ),
             edges: ["hirsel.ai/quic@1", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@1", "std@1"],
@@ -193,7 +193,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webrtc_sfu@1", LockRow(
             kind: Member(
-                version: "1.0.15",
+                version: "1.0.16",
                 dir: "webrtc_sfu",
             ),
             edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@1", "hirsel.ai/quic@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@1", "lease_directory@1", "runner@1", "std@1", "store@1"],

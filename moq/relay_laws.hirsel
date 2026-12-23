@@ -1203,7 +1203,7 @@ fn cache_bounded_and_fetch_served() -> Result[(), ()] {
             properties: clone(big_props),
             payload: quic.payload_whole(shared.new(b"")),
         )
-        peer_publish(mut rig.peers[pub_i], 50 + g, take zp, true)
+        peer_publish(mut rig.peers[pub_i], 50 + g, zp, true)
     }
     rig_settle(mut rig, 60, true)
     if moq.relay_cache_bytes(rig.r) > rlim.cache_bytes

@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webrtc_sfu",
-    version: "1.0.15",
+    version: "1.0.16",
     min_hirsel: "0.6.0",
     description: Some(
         "WebRTC Selective Forwarding Unit (SFU) with SDP signaling, multi-unit routing, cascading, and MoQ bridging.",

@@ -366,7 +366,7 @@ fn run_relay(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
     let mut password: Bytes = list.new()
     result
         .unwrap(turn.mint(master, now_of(clock).unix_s + 3600, b"pion", mut username, mut password))
-    let mut c = turn.relay_defaults(take realm)
+    let mut c = turn.relay_defaults(realm)
     let mut allow: List[turn.Allow] = list.new()
     list.push(
         mut allow,

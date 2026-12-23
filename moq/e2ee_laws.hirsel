@@ -41,7 +41,7 @@ fn e2ee_sender(base: Bytes, kid: u64, start_ctr: u64) -> sframe.Sender {
 fn e2ee_receiver(base: Bytes, kid: u64) -> sframe.Receiver {
     let mut r = result.unwrap(sframe.receiver(Aes128GcmSha256_128(), Rfc, sframe.limits()))
     let keys = e2ee_import(e2ee_copy(base), "sframe_import(receive)")
-    result.unwrap(sframe.install(mut r, kid, take keys, 0))
+    result.unwrap(sframe.install(mut r, kid, keys, 0))
     take r
 }
 

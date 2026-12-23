@@ -670,7 +670,7 @@ pub fn relay_authorize[D](
                         }
                     }
                     accept(mut r.sessions[si].sess, mut io, req_id, Ok(()))
-                    let entries = cache_fetch_entries(r.cache, take sc, take tr, from, to)
+                    let entries = cache_fetch_entries(r.cache, sc, tr, from, to)
                     let _ = send_fetch_stream(mut r.sessions[si].sess, mut io, req_id, entries)
                 },
                 AuthPublish => {

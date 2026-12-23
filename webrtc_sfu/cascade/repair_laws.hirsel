@@ -224,7 +224,7 @@ fn k4_edge_a_task(take cfg: K3EdgeACfg) -> K4EdgeAOut waits {
                 b"room-k4",
                 pub1,
                 0,
-                take held_seqs,
+                held_seqs,
                 router.MonotonicNs(ns: cur),
             )
             // Three subscribers NACK every missing packet: only the first triggers an upstream NACK.

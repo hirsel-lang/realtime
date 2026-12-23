@@ -982,7 +982,7 @@ fn on_room_msg(
             if term < a.rooms[ri].term {
                 return
             }
-            on_remote_nack(mut a, mut hub, ri, h, rn, ln, take seqs, now)
+            on_remote_nack(mut a, mut hub, ri, h, rn, ln, seqs, now)
         },
         SwitchReq(room_num: _, term: term, seq: _, layer_num: ln, fir: fir) => {
             if term < a.rooms[ri].term {

@@ -754,7 +754,7 @@ fn delivery_timeouts_start_and_stop_apart() -> Result[(), ()] {
             mut s3.io,
             base_t + 20 * MS_NS,
             base_t,
-            take dg_ok,
+            dg_ok,
             false,
         ))
         result
@@ -775,7 +775,7 @@ fn delivery_timeouts_start_and_stop_apart() -> Result[(), ()] {
             mut s3.io,
             base_t + 31 * MS_NS,
             base_t,
-            take dg_late,
+            dg_late,
             false,
         ))
         if moq.timed_out_objects(ss) != 4 {

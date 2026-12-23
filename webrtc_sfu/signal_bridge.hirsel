@@ -180,7 +180,7 @@ fn bridge_left[S, M](
         return
     }
     release_bridge(mut l, a.room)
-    if let Leaving(take why) = take b.stage {
+    if let Leaving(take why) = copy b.stage {
         if let Some(take e) = take why {
             list.push(mut a.bridge_events, Refused(Limits(take e)))
             return

@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/moq",
-    version: "1.0.15",
+    version: "1.0.16",
     min_hirsel: "0.6.0",
     description: Some(
         "Media over QUIC Transport (MoQ) wire codecs, sessions, and tenant-scoped relay cache.",

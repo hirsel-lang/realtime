@@ -633,7 +633,7 @@ fn m12_step_sub(mut r: M12Rig) waits {
         if let Transmit(to: to, at: at, len: len, ..) = o {
             let mut dg: Bytes = list.with_capacity(len)
             list.append(mut dg, list.slice(wire, at, at + len))
-            m12_send_udp(mut r.s_sub, r.clock, to, take dg)
+            m12_send_udp(mut r.s_sub, r.clock, to, dg)
             sent += 1
         }
     }
