@@ -14,10 +14,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/assets",
                 major: 1,
-                root: "sha256:844174bf54b5c0edb08ccde78599998274f363284d40fc97365a99b168082ad9",
+                root: "sha256:58e855ea59689e0eeebf5bc87fb9cf6b20f83c9ed5b08410f2b1b5793756b38f",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/assets",
-                    rev: "10c649fe7eddfec74f4d4982fb5583dddc4fe20f",
+                    rev: "b688fc47bd05d4542aad404d90db44b676d5316a",
                     reference: None,
                     dir: None,
                 ),
