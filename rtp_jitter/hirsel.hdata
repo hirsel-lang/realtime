@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/rtp_jitter",
-    version: "1.0.5",
+    version: "1.0.7",
     min_hirsel: "0.6.0",
     description: Some("RTP jitter buffer, codec depacketization, and RTCP lip-sync timestamp alignment."),
     topics: Some(["rtp", "jitter", "webrtc", "media", "realtime"]),
