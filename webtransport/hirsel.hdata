@@ -26,10 +26,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/quic",
                 major: 1,
-                root: "sha256:fcd035ba8a8c655f666761e84673a25cabb7089b051e85b0b59e552a0d457992",
+                root: "sha256:fb2b31c992391c97ef7b5b39129e9a871bb4d05587c4abdb10cf816b90f81a08",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/quic",
-                    rev: "1f2e6e0548eddb2b982ff5cb5097177602f656ec",
+                    rev: "dcedd01b3e5d1e8cb9ac2b7dcb556c21c844ee93",
                     reference: None,
                     dir: None,
                 ),
@@ -40,11 +40,11 @@ pkg_v1.Package(
             "h3",
             Published(
                 package: "hirsel.ai/h3",
-                major: 1,
-                root: "sha256:73052dc8ef8e354f15327cfe2f5dc0cf08f8664cbb6d3be6973d25da17d5f19a",
+                major: 2,
+                root: "sha256:fc4579119395eceee56b690bd9265169ae60a78e709d2d089940df0cc379bdf8",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h3",
-                    rev: "e6fe6270feac9b195a7ecbd5e3468094505b58dc",
+                    rev: "f4617ffdc1790649a0d9c8e9a9b1e730ff7d045e",
                     reference: None,
                     dir: None,
                 ),
@@ -59,10 +59,10 @@ pkg_v1.Package(
                 Published(
                     package: "hirsel.ai/http_wire",
                     major: 1,
-                    root: "sha256:d877cc6d28d5ff9a5715cb1ba8ef803334b4f2afca1b0a1d0c6c326b06ddbce6",
+                    root: "sha256:5cb60f066c18107203266c604ad4b3a14802e6ad41802f87d83109b7bbacdc6a",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/http_wire",
-                        rev: "a73770490d531e713b981c40edced99fa4744311",
+                        rev: "78245ea7dc11687cde744768c8f7b3e2b9e729f6",
                         reference: None,
                         dir: None,
                     ),

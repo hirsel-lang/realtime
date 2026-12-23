@@ -166,7 +166,7 @@ pub fn room_in[S, M: codec](
                 None => to_peer(a, p, Refused(REFUSED_NOT_TAKEN, OtherSignal), mut out),
             }
         },
-        PartEnd => {
+        runner.room_client.PartEnd => {
             let whole = match a.signaling {
                 Lost(r) => r.headed && r.snapshot,
                 Live => false,
