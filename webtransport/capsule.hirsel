@@ -16,6 +16,7 @@ const CLOSE_GRACE_PTOS: u64 = 3
 fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) {
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
+    let mut frame: Bytes = list.new()
     loop {
         match h3.stream.next(
             mut w.conns[i].sessions[k].reader,
@@ -23,15 +24,15 @@ fn live_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out:
             c,
             id,
             request_bound(w.limits),
-            256,
             Some(wt_wire.SIGNAL_WT_BIDI),
+            mut frame,
         ) {
             Ok(Pending) => return,
             Ok(Finished) => {
                 remote_close(mut w, mut e, i, k, 0, list.new(), mut out)
                 return
             },
-            Ok(Headers(_)) => (),
+            Ok(Headers) => (),
             Ok(Data(length)) => {
                 if length > 0 {
                     let mut caps = replace(mut w.conns[i].sessions[k].caps, list.new())

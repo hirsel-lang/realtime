@@ -3,14 +3,6 @@ fn hex(s: Bytes) -> Bytes {
     hex_bytes(s)
 }
 
-fn field(name: Bytes, value: Bytes) -> h3.qpack.Field {
-    let mut n: Bytes = list.new()
-    list.append(mut n, name)
-    let mut v: Bytes = list.new()
-    list.append(mut v, value)
-    h3.qpack.Field(name: take n, value: take v)
-}
-
 fn same(a: u64, b: u64, take what: String) {
     if a != b {
         fail(take what)
@@ -53,15 +45,15 @@ fn codepoints_match_draft() -> Result[(), ()] {
     Ok(())
 }
 
-fn decodes(wire: Bytes, max: u64, expected: List[h3.qpack.Field]) {
-    let mut fields: List[h3.qpack.Field] = list.new()
+fn decodes(wire: Bytes, max: u64, expected: h3.qpack.Fields) {
+    let mut fields = h3.qpack.empty_fields()
     result.unwrap(h3.qpack.decode_section(wire, 0, list.len(wire), max, mut fields))
     if fields != expected {
         fail("field section decoded to the wrong fields")
     }
 }
 
-fn encodes(fields: List[h3.qpack.Field], wire: Bytes) {
+fn encodes(fields: h3.qpack.Fields, wire: Bytes) {
     let mut out: Bytes = list.new()
     h3.qpack.encode_section(fields, mut out)
     if out != wire {
@@ -71,7 +63,7 @@ fn encodes(fields: List[h3.qpack.Field], wire: Bytes) {
 }
 
 fn refused(wire: Bytes, max: u64, expected: h3.qpack.QpackError) {
-    let mut fields: List[h3.qpack.Field] = list.new()
+    let mut fields = h3.qpack.empty_fields()
     match h3.qpack.decode_section(wire, 0, list.len(wire), max, mut fields) {
         Error(e) if e == expected => (),
         _ => fail("a field section was not refused with its RFC 9204 error"),
@@ -121,24 +113,24 @@ fn qpack_static_vectors() -> Result[(), ()] {
     static_row(98, b"x-frame-options", b"sameorigin")
     // Appendix B.1 sends /index.html raw; our encoder Huffman-codes it (8 < 11 bytes), so
     // B.1 is a decode vector and the encode vector is 51 88 then the RFC 7541 code.
-    let mut path: List[h3.qpack.Field] = list.new()
-    list.push(mut path, field(b":path", b"/index.html"))
+    let mut path = h3.qpack.empty_fields()
+    h3.qpack.push(mut path, b":path", b"/index.html", false)
     decodes(hex(b"0000510b2f696e6465782e68746d6c"), 65536, path)
     encodes(path, hex(b"0000518860d5485f2bce9a68"))
     // RFC 7541 C.4.1's Huffman string under static name :authority (index 0).
-    let mut authority: List[h3.qpack.Field] = list.new()
-    list.push(mut authority, field(b":authority", b"www.example.com"))
+    let mut authority = h3.qpack.empty_fields()
+    h3.qpack.push(mut authority, b":authority", b"www.example.com", false)
     encodes(authority, hex(b"0000508cf1e3c2e5f23a6ba0ab90f4ff"))
     // A WebTransport CONNECT: cf is :method CONNECT (15); :protocol is not in the table,
     // so a literal name, 2f 00 (Huffman, length 7 past the 3-bit prefix); d7 is :scheme
     // https (23); 50/51 name :authority/:path; origin is index 90, 5f 4b past the 4-bit prefix.
-    let mut connect: List[h3.qpack.Field] = list.new()
-    list.push(mut connect, field(b":method", b"CONNECT"))
-    list.push(mut connect, field(b":protocol", b"webtransport-h3"))
-    list.push(mut connect, field(b":scheme", b"https"))
-    list.push(mut connect, field(b":authority", b"example.com"))
-    list.push(mut connect, field(b":path", b"/moq"))
-    list.push(mut connect, field(b"origin", b"https://example.com"))
+    let mut connect = h3.qpack.empty_fields()
+    h3.qpack.push(mut connect, b":method", b"CONNECT", false)
+    h3.qpack.push(mut connect, b":protocol", b"webtransport-h3", false)
+    h3.qpack.push(mut connect, b":scheme", b"https", false)
+    h3.qpack.push(mut connect, b":authority", b"example.com", false)
+    h3.qpack.push(mut connect, b":path", b"/moq", false)
+    h3.qpack.push(mut connect, b"origin", b"https://example.com", false)
     encodes(
         connect,
         hex(
@@ -146,10 +138,10 @@ fn qpack_static_vectors() -> Result[(), ()] {
         ),
     )
     // :status 200, 404 and 403 are indices 25, 27 and 68; 68 passes the 6-bit prefix: ff 05.
-    let mut statuses: List[h3.qpack.Field] = list.new()
-    list.push(mut statuses, field(b":status", b"200"))
-    list.push(mut statuses, field(b":status", b"404"))
-    list.push(mut statuses, field(b":status", b"403"))
+    let mut statuses = h3.qpack.empty_fields()
+    h3.qpack.push(mut statuses, b":status", b"200", false)
+    h3.qpack.push(mut statuses, b":status", b"404", false)
+    h3.qpack.push(mut statuses, b":status", b"403", false)
     encodes(statuses, hex(b"0000d9dbff05"))
     // A dynamic reference in each position is QPACK_DECOMPRESSION_FAILED.
     refused(hex(b"0100"), 65536, Decompression)
@@ -401,17 +393,25 @@ fn wt_total_law(wire: Bytes) -> Result[(), String] {
         }
     }
     // 3. QPACK field section: whatever decodes re-encodes and decodes to the same fields.
+    // The encoder may mark more fields as never indexed; it must not lose a mark.
     for max in [0u64, 64u64, 1u64 << 20] {
-        let mut fields: List[h3.qpack.Field] = list.new()
+        let mut fields = h3.qpack.empty_fields()
         if let Ok(()) = h3.qpack.decode_section(wire, 0, len, max, mut fields) {
             let mut re: Bytes = list.new()
             h3.qpack.encode_section(fields, mut re)
-            let mut back: List[h3.qpack.Field] = list.new()
+            let mut back = h3.qpack.empty_fields()
             if let Error(_) = h3.qpack.decode_section(re, 0, list.len(re), 1u64 << 40, mut back) {
                 return Error(string.from("encode_section output refused by decode_section"))
             }
-            if back != fields {
+            if h3.qpack.count(back) != h3.qpack.count(fields) {
                 return Error(string.from("QPACK section did not round-trip"))
+            }
+            for i in 0u64 .. h3.qpack.count(fields) {
+                if h3.qpack.name(back, i) != h3.qpack.name(fields, i)
+                    || h3.qpack.value(back, i) != h3.qpack.value(fields, i)
+                    || (h3.qpack.sensitive(fields, i) && !h3.qpack.sensitive(back, i)) {
+                    return Error(string.from("QPACK section did not round-trip"))
+                }
             }
         }
     }
@@ -502,13 +502,13 @@ fn reviewed_end(ends: Bytes, i: u64) -> u64 {
 // One field section: its fields as `name: value` lines. The owner law: the fields
 // encode_section writes decode to the same fields under the same limit.
 fn reviewed_qpack_section(wire: Bytes, max: u64) -> (u8, Bytes, u64) {
-    let mut fields: List[h3.qpack.Field] = list.new()
+    let mut fields = h3.qpack.empty_fields()
     if let Error(e) = h3.qpack.decode_section(wire, 0, list.len(wire), max, mut fields) {
         return (reviewed_qpack_class(e), b"", 0)
     }
     let mut again: Bytes = list.new()
     h3.qpack.encode_section(fields, mut again)
-    let mut back: List[h3.qpack.Field] = list.new()
+    let mut back = h3.qpack.empty_fields()
     if let Error(_) = h3.qpack.decode_section(again, 0, list.len(again), max, mut back) {
         return (9u8, b"", 0)
     }
@@ -516,10 +516,10 @@ fn reviewed_qpack_section(wire: Bytes, max: u64) -> (u8, Bytes, u64) {
         return (9u8, b"", 0)
     }
     let mut out: Bytes = list.new()
-    for f in fields {
-        list.append(mut out, f.name)
+    for at in 0u64 .. h3.qpack.count(fields) {
+        list.append(mut out, h3.qpack.name(fields, at))
         list.append(mut out, b": ")
-        list.append(mut out, f.value)
+        list.append(mut out, h3.qpack.value(fields, at))
         list.push(mut out, 10)
     }
     (0u8, take out, 0)

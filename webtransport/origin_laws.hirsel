@@ -70,7 +70,7 @@ fn origin_listener(take job: OriginListener) waits {
         "GET",
         "/hirsel",
         std.router.Route(
-            handler: origin_route,
+            handler: Waiting(origin_route),
             body_max: None,
             upgrade_bytes: Some(4096),
             stream_bytes: None,
@@ -269,7 +269,7 @@ fn upgrade_origin_parity(n: Net, c: Clock, tasks: Tasks) -> Result[(), ()] waits
         }
         let mut fields = connect_fields(b"webtransport-h3", Some(b"server"), value)
         if repeated {
-            list.push(mut fields, field(b"origin", b"https://app.example"))
+            h3.qpack.push(mut fields, b"origin", b"https://app.example", false)
         }
         let (status, disposition) = raw_row(take profile, control, fields)
         if allowed {

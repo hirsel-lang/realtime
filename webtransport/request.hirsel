@@ -32,17 +32,18 @@ fn session_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
 fn headers_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) {
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
+    let mut section: Bytes = list.new()
     loop {
-        let section = match h3.stream.next(
+        match h3.stream.next(
             mut w.conns[i].sessions[k].reader,
             mut e,
             c,
             id,
             request_bound(w.limits),
-            256,
             Some(wt_wire.SIGNAL_WT_BIDI),
+            mut section,
         ) {
-            Ok(Headers(take s)) => take s,
+            Ok(Headers) => (),
             Ok(Pending) => return,
             Ok(Finished) => {
                 h3.stream.refuse(mut e, c, id, h3.wire.H3_REQUEST_INCOMPLETE)
@@ -63,7 +64,7 @@ fn headers_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
                 return
             },
         }
-        let mut fields: List[h3.qpack.Field] = list.new()
+        let mut fields = h3.qpack.empty_fields()
         let header: u64 = int.widen(w.limits.header_bytes)
         match h3.qpack.decode_section(section, 0, list.len(section), header, mut fields) {
             Ok(()) => (),
@@ -79,7 +80,7 @@ fn headers_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
             },
         }
         if w.conns[i].client {
-            if !response(mut w, mut e, i, k, fields, mut out) {
+            if !response(mut w, mut e, i, k, take fields, mut out) {
                 return
             }
         } else {
@@ -130,7 +131,7 @@ fn request(
     mut e: quic.Endpoint,
     i: u64,
     k: u64,
-    take fields: List[h3.qpack.Field],
+    take fields: h3.qpack.Fields,
     mut out: List[Event],
 ) {
     let c = w.conns[i].handle
@@ -141,7 +142,7 @@ fn request(
         return
     }
     let draft = w.conns[i].draft
-    let parsed = match parse_request(fields, w.admission, w.limits.origin, draft) {
+    let parsed = match parse_request(take fields, w.admission, w.limits.origin, draft) {
         Ok(take p) => take p,
         Error(()) => {
             h3.stream.refuse(mut e, c, id, h3.wire.H3_MESSAGE_ERROR)
@@ -187,8 +188,8 @@ fn refuse_with(
 ) {
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
-    let mut fields: List[h3.qpack.Field] = list.new()
-    h3.message.push_status(status, mut fields)
+    let mut fields = h3.qpack.empty_fields()
+    h3.qpack.push(mut fields, b":status", string.as_bytes("\(status)"), false)
     let frame = h3.stream.headers(fields)
     send(mut w, mut e, i, id, take frame, true)
     // RFC 9114 §4.1.1: the response is complete; the rest of the request is not needed.
@@ -479,12 +480,12 @@ fn member(xs: List[String], s: String) -> bool noalloc {
 
 /// Check a request's fields; Error(()) is malformed (H3_MESSAGE_ERROR, RFC 9114 §4.1.2).
 fn parse_request(
-    fields: List[h3.qpack.Field],
+    take fields: h3.qpack.Fields,
     admission: Admission,
     policy: std.http_origin.OriginPolicy,
     draft: Option[Draft],
 ) -> Result[Parsed, ()] {
-    let req = match h3.message.request(fields) {
+    let req = match h3.message.take_request(take fields) {
         Ok(take req) => take req,
         Error(UnsupportedConnect) => return Ok(Answer(501)),
         Error(_) => return Error(()),
@@ -493,44 +494,43 @@ fn parse_request(
     let mut invalid_origin = false
     let mut offered: Option[Bytes] = None
     let mut headers: List[(String, String)] = list.new()
-    for f in req.fields {
-        let name = text(f.name)?
-        let is_offer = f.name == b"wt-available-protocols"
+    let fields = h3.message.fields(req)
+    for at in h3.message.first_regular(req) .. h3.qpack.count(fields) {
+        let raw_name = h3.qpack.name(fields, at)
+        let raw_value = h3.qpack.value(fields, at)
+        let name = text(raw_name)?
+        let is_offer = raw_name == b"wt-available-protocols"
         if is_offer {
-            append_protocol_field(mut offered, f.value)
+            append_protocol_field(mut offered, raw_value)
         }
-        let value = match text(f.value) {
+        let value = match text(raw_value) {
             Ok(take value) => take value,
             Error(()) => {
                 if is_offer {
                     continue
                 }
-                if f.name == b"origin" {
+                if raw_name == b"origin" {
                     invalid_origin = true
                     continue
                 }
                 return Error(())
             },
         }
-        if f.name == b"origin" {
+        if raw_name == b"origin" {
             invalid_origin = invalid_origin || origin != None
             origin = Some(clone(value))
         }
         list.push(mut headers, (take name, take value))
     }
-    if req.method != b"CONNECT" {
+    if h3.message.method(req) != b"CONNECT" {
         return Ok(Answer(404))
     }
-    let proto: Option[Bytes] = clone(req.protocol)
-    let Some(p) = proto else {
+    let Some(p) = h3.message.protocol(req) else {
         return Ok(Answer(404))
     }
-    let a_opt: Option[Bytes] = clone(req.authority)
-    let target_opt: Option[Bytes] = clone(req.path)
-    let scheme_opt: Option[Bytes] = clone(req.scheme)
-    let a = option.unwrap(take a_opt)
-    let target = option.unwrap(take target_opt)
-    let scheme_value = option.unwrap(take scheme_opt)
+    let a = option.unwrap(h3.message.authority(req))
+    let target = option.unwrap(h3.message.path(req))
+    let scheme_value = option.unwrap(h3.message.scheme(req))
     let required = match draft {
         Some(Legacy2b603742) => b"webtransport",
         Some(Legacy07c671706a) => b"webtransport",
@@ -617,29 +617,20 @@ pub fn answer(
                     return Error(State)
                 }
             }
-            let mut fields: List[h3.qpack.Field] = list.new()
-            h3.message.push_status(200, mut fields)
+            let mut fields = h3.qpack.empty_fields()
+            h3.qpack.push(mut fields, b":status", b"200", false)
             let legacy02 = w.conns[i].sessions[k].draft == Legacy2b603742
             if legacy02 {
-                list.push(
-                    mut fields,
-                    h3.qpack.Field(name: b"sec-webtransport-http3-draft", value: b"draft02"),
-                )
+                h3.qpack.push(mut fields, b"sec-webtransport-http3-draft", b"draft02", false)
             }
             if let Some(p) = protocol {
                 let mut value: Bytes = list.with_capacity(string.byte_len(p) + 2)
                 write_protocol(p, mut value)
-                list.push(mut fields, h3.qpack.Field(name: b"wt-protocol", value: take value))
+                h3.qpack.push(mut fields, b"wt-protocol", value, false)
             }
             for (name, value) in headers {
                 if !legacy02 || name != "sec-webtransport-http3-draft" {
-                    list.push(
-                        mut fields,
-                        h3.qpack.Field(
-                            name: clone(string.as_bytes(name)),
-                            value: clone(string.as_bytes(value)),
-                        ),
-                    )
+                    h3.qpack.push(mut fields, string.as_bytes(name), string.as_bytes(value), false)
                 }
             }
             let frame = h3.stream.headers(fields)
@@ -760,7 +751,7 @@ pub fn connect(
         if eligible {
             let c = w.conns[i].handle
             if let Ok(id) = quic.open(mut e, c, true) {
-                let frame = connect_frame(take authority, take path, protocols)
+                let frame = connect_frame(authority, path, protocols)
                 let k = add_session(mut w.conns[i], new_session(id, Awaiting(take protocols), None))
                 w.live += 1
                 start_credit(mut w, i, k)
@@ -811,23 +802,20 @@ fn send_first_connect(mut w: Endpoint, mut e: quic.Endpoint, i: u64, mut out: Li
         path: take path,
         protocols: take protocols,
     ) = replace(mut w.conns[i].sessions[0].phase, Awaiting(list.new())) {
-        let frame = connect_frame(take authority, take path, protocols)
+        let frame = connect_frame(authority, path, protocols)
         w.conns[i].sessions[0].phase = Awaiting(take protocols)
         start_credit(mut w, i, 0)
         send(mut w, mut e, i, id, take frame, false)
     }
 }
 
-fn connect_frame(take authority: String, take path: String, protocols: List[String]) -> Bytes {
-    let mut fields: List[h3.qpack.Field] = list.new()
-    list.push(mut fields, h3.qpack.Field(name: b":method", value: b"CONNECT"))
-    list.push(mut fields, h3.qpack.Field(name: b":protocol", value: b"webtransport-h3"))
-    list.push(mut fields, h3.qpack.Field(name: b":scheme", value: b"https"))
-    list.push(
-        mut fields,
-        h3.qpack.Field(name: b":authority", value: string.into_bytes(take authority)),
-    )
-    list.push(mut fields, h3.qpack.Field(name: b":path", value: string.into_bytes(take path)))
+fn connect_frame(authority: String, path: String, protocols: List[String]) -> Bytes {
+    let mut fields = h3.qpack.empty_fields()
+    h3.qpack.push(mut fields, b":method", b"CONNECT", false)
+    h3.qpack.push(mut fields, b":protocol", b"webtransport-h3", false)
+    h3.qpack.push(mut fields, b":scheme", b"https", false)
+    h3.qpack.push(mut fields, b":authority", string.as_bytes(authority), false)
+    h3.qpack.push(mut fields, b":path", string.as_bytes(path), false)
     if list.len(protocols) > 0 {
         let mut value: Bytes = list.new()
         for p in protocols {
@@ -836,7 +824,7 @@ fn connect_frame(take authority: String, take path: String, protocols: List[Stri
             }
             write_protocol(p, mut value)
         }
-        list.push(mut fields, h3.qpack.Field(name: b"wt-available-protocols", value: take value))
+        h3.qpack.push(mut fields, b"wt-available-protocols", value, false)
     }
     h3.stream.headers(fields)
 }
@@ -847,13 +835,13 @@ fn response(
     mut e: quic.Endpoint,
     i: u64,
     k: u64,
-    fields: List[h3.qpack.Field],
+    take fields: h3.qpack.Fields,
     mut out: List[Event],
 ) -> bool {
     let c = w.conns[i].handle
     let id = w.conns[i].sessions[k].id
     let s = handle_of(w, i, k)
-    let parsed = match h3.message.response(fields) {
+    let parsed = match h3.message.take_response(take fields) {
         Ok(take r) => take r,
         Error(_) => {
             message_error(mut w, mut e, i, k, mut out)
@@ -862,9 +850,9 @@ fn response(
     }
     let n = parsed.status
     let mut protocol_field: Option[Bytes] = None
-    for f in parsed.fields {
-        if f.name == b"wt-protocol" {
-            append_protocol_field(mut protocol_field, f.value)
+    for at in 1u64 .. h3.qpack.count(parsed.fields) {
+        if h3.qpack.name(parsed.fields, at) == b"wt-protocol" {
+            append_protocol_field(mut protocol_field, h3.qpack.value(parsed.fields, at))
         }
     }
     let protocol = match protocol_field {

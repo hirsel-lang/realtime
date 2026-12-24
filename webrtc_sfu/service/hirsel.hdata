@@ -29,7 +29,7 @@ pkg_v1.Package(
             "webrtc_sfu",
             Path(
                 package: "hirsel.ai/webrtc_sfu",
-                major: 1,
+                major: 2,
                 path: "..",
                 authority: [Net, Clock, Random, Stdout, Tasks, Secret],
             ),

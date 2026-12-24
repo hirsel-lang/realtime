@@ -118,7 +118,10 @@ fn tag_codec(tag: u64) -> Result[sdp.Codec, WireError] {
 }
 
 fn put_v(n: u64, mut out: Bytes) -> Result[(), WireError] {
-    quic.codec.write_varint(mut out, n) ?=> |_| TooLarge
+    if n > quic.codec.MAX_VARINT {
+        return Error(TooLarge)
+    }
+    quic.codec.append_varint(mut out, n)
     Ok(())
 }
 

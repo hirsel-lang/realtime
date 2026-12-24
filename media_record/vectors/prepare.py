@@ -33,7 +33,7 @@ def main():
         subprocess.run([compiler, "fetch", recorder.name, "--locked"], check=True, cwd=staged)
         subprocess.run([
             compiler, "test", recorder.name, "--all", "--frozen", "--grant", "Fs",
-            "--exact", "hirsel.ai/media_record@1/vectors/dump", *sys.argv[2:],
+            "--exact", "hirsel.ai/media_record@2/vectors/dump", *sys.argv[2:],
         ], check=True, cwd=staged)
 
 

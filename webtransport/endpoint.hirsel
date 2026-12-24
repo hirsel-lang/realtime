@@ -158,7 +158,7 @@ pub type WtError = UnknownSession | State | Url | Blocked | Quic(quic.QuicError)
 /// until the server's SETTINGS allow a CONNECT, Awaiting its response, then Live.
 type Phase =
     Reading
-    | Held(List[h3.qpack.Field])
+    | Held(h3.qpack.Fields)
     | Asked(List[String])
     | Live
     | Unsent(authority: String, path: String, protocols: List[String])

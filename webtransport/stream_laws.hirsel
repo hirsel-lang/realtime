@@ -134,7 +134,7 @@ fn accept_session(mut server: Side, s: webtransport.SessionHandle) {
     ))
 }
 
-fn connect_good() -> List[h3.qpack.Field] {
+fn connect_good() -> h3.qpack.Fields {
     connect_fields(b"webtransport-h3", Some(b"server"), Some(b"https://good.example"))
 }
 
