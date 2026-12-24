@@ -311,7 +311,7 @@ async function offerSections() {
 }
 
 function layer(encoding: number) {
-  return {tag: 'Layer', values: [encoding, 0, 255]};
+  return {tag: 'Layer', value: {encoding, spatial: 0, temporal: 255}};
 }
 
 function bindingInstalled(id: bigint) {
