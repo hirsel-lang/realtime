@@ -1,14 +1,13 @@
 name: Realtime browser interop
 # Real Chromium and Firefox (Playwright 1.63.0) against Hirsel endpoints on the runner:
-# N1 browser_room drives the SFU deployment (webrtc_sfu/service/n1.mjs), and T5/T10 drive
-# the WebTransport echo and certificate rotation (webtransport/browser/run.py).
+# N1 browser_room drives the SFU deployment (webrtc_sfu/service/n1.mjs), and T5 drives the
+# WebTransport echo (webtransport/browser/browser_echo.mjs). T10 runs with the package laws.
 on:
   push:
     branches: [main]
     paths:
       - 'webrtc_sfu/**'
       - 'webtransport/browser/**'
-      - 'ci/workspace.py'
       - '.github/workflows/browser-interop.yml'
   schedule:
     - cron: '17 4 * * *'
@@ -49,8 +48,16 @@ jobs:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
           STORE: ${{ steps.store.outputs.path }}
         run: |
-          python3 webrtc_sfu/service/run.py --hirsel "$HIRSEL_ROOT/hirsel" --package-store "$STORE" \
-            --work "$RUNNER_TEMP/sfu" --build-only
+          work=$RUNNER_TEMP/sfu
+          mkdir -p "$work/web/dist" "$work/generated"
+          "$HIRSEL_ROOT/hirsel" build webrtc_sfu/service --frozen --package-store "$STORE" -o "$work/sfu" \
+            --grant "ReadOnlyDir=$work/web" --grant Tasks --grant Clock --grant Random \
+            --grant Telemetry --grant Stdout --grant Stderr \
+            --grant 'Net=Listen 127.0.0.1/32 0-65535;UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535;Connect 127.0.0.1/32 1-65535'
+          (cd "$work" && "$HIRSEL_ROOT/hirsel" sdk ts sfu -o generated/place --set place.n_place=1048576)
+          cp webrtc_sfu/service/index.html "$work/web/dist/"
+          npx --yes esbuild@0.25.12 webrtc_sfu/service/page.ts --bundle --format=esm \
+            --alias:generated="$work/generated" --outfile="$work/web/dist/client.js"
       - name: N1 browser_room (Chromium and Firefox)
         run: node webrtc_sfu/service/n1.mjs --sfu "$RUNNER_TEMP/sfu/sfu"
 
@@ -73,10 +80,12 @@ jobs:
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@cb2721d8d03a49262cef300103c831ff777bc34f
       - name: Install the browsers' system libraries
         run: npx --yes "playwright-core@$PLAYWRIGHT" install-deps chromium firefox
-      - name: T10 certificate rotation and T5 browser echo (Chromium and Firefox)
+      - name: T5 browser echo (Chromium and Firefox)
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
           STORE: ${{ steps.store.outputs.path }}
-        run: >-
-          python3 webtransport/browser/run.py --compiler "$HIRSEL_ROOT/hirsel"
-          --package-store "$STORE" --work "$RUNNER_TEMP/webtransport"
+        run: |
+          "$HIRSEL_ROOT/hirsel" build webtransport/browser --frozen --package-store "$STORE" -o "$RUNNER_TEMP/echo"
+          npm install --ignore-scripts --no-save --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
+          node_modules/.bin/playwright-core install chromium firefox
+          node webtransport/browser/browser_echo.mjs "$RUNNER_TEMP/echo"

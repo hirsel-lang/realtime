@@ -40,6 +40,24 @@ See [third-party notices](NOTICES.md).
 Build the SFU service with a Hirsel toolchain that provides Runner's pre-upgrade HTTP responder,
 such as [Hirsel `95a8110d`](https://github.com/hirsel-lang/hirsel/commit/95a8110da8be0e20a518fe0042c59d3ff46d47a7).
 
+From the checkout, with Node installed, build the service and its page into `/tmp/sfu`:
+
+```sh
+mkdir -p /tmp/sfu/web/dist /tmp/sfu/generated
+hirsel build webrtc_sfu/service -o /tmp/sfu/sfu --grant ReadOnlyDir=/tmp/sfu/web \
+    --grant Tasks --grant Clock --grant Random --grant Telemetry --grant Stdout --grant Stderr \
+    --grant 'Net=Listen 127.0.0.1/32 0-65535;UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535;Connect 127.0.0.1/32 1-65535'
+(cd /tmp/sfu && hirsel sdk ts sfu -o generated/place --set place.n_place=1048576)
+cp webrtc_sfu/service/index.html /tmp/sfu/web/dist/
+npx esbuild@0.25.12 webrtc_sfu/service/page.ts --bundle --format=esm \
+    --alias:generated=/tmp/sfu/generated --outfile=/tmp/sfu/web/dist/client.js
+/tmp/sfu/sfu --listen 127.0.0.1:7800 --origin http://127.0.0.1:7800 --relay-allocations 16 \
+    --rooms 1 --participants 17 --unit-bytes 268435456 --down-tracks 12
+```
+
+It prints `listening 7800` once the page is served.
+`node webrtc_sfu/service/n1.mjs --sfu /tmp/sfu/sfu` runs the browser checks against that build.
+
 `--media IP:PORT` binds the first media unit. Each further unit binds the next UDP
 port. `--turn IP:PORT` binds TURN's UDP listener and sets the interface for its
 allocation sockets. A wildcard TURN bind uses the local media interface for its
@@ -54,7 +72,7 @@ UDP ports. The co-located relay sends permitted traffic for the advertised media
 ports directly to the bound media interface. Media units identify the relay's
 bound allocation ports by their advertised addresses in ICE Binding replies.
 The room page uses its own origin for signaling. Set `--origin` to the page's
-serialized origin and repeat it to allow additional origins. Under SPEC-RULE-1128, the service narrows the builder's `--net-grant` after
+serialized origin and repeat it to allow additional origins. Under SPEC-RULE-1128, the service narrows the Net it was built with after
 parsing its flags and before it passes Net to the Room, TURN or media tasks.
 
 - `--listen` allows TCP Listen and the Room's Connect to that port. A wildcard

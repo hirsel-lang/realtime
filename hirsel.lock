@@ -200,7 +200,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webrtc_sfu_service@1", LockRow(
             kind: Member(
-                version: "1.0.10",
+                version: "1.0.11",
                 dir: "webrtc_sfu/service",
             ),
             edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@1", "runner@1", "std@1", "store@1"],
@@ -214,7 +214,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webtransport_browser_echo@1", LockRow(
             kind: Member(
-                version: "1.0.9",
+                version: "1.0.10",
                 dir: "webtransport/browser",
             ),
             edges: ["hirsel.ai/quic@1", "hirsel.ai/webtransport@1", "std@1"],

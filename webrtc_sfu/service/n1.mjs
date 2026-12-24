@@ -1,8 +1,8 @@
 // N1 browser_room (webrtc.md): real Chromium and Firefox against the SFU deployment.
 //
-//   node webrtc_sfu/service/n1.mjs --sfu <work>/sfu --web <work>/web [--case NAME]...
+//   node webrtc_sfu/service/n1.mjs --sfu <work>/sfu [--case NAME]...
 //
-// Each scenario starts its own service (`run.py --build-only` builds it), opens pages with fake
+// Each scenario starts its own service (the README builds it), opens pages with fake
 // devices, and judges by getStats (inbound bytes and frames, the selected pair's candidate
 // type) and by what the service prints (TURN allocations, revocations), never by timing alone.
 // Playwright (playwright-core 1.63.0) is installed into ~/.cache/hirsel/n1 on first use.

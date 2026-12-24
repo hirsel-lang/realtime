@@ -2,7 +2,7 @@
 // through the shared client SDK, offers its initial sections and adds receive sections on demand,
 // and answers the service's re-offers. Signals travel as `signal.Signal` room messages
 // (RTC-8). `window.n1` is what the N1 harness drives; the buttons drive the same calls.
-// Written by `hirsel sdk ts` (the client SDK and this place's bindings); run.py points esbuild there.
+// Written by `hirsel sdk ts` (the client SDK and this place's bindings); esbuild's `generated` alias points there.
 import {Client} from 'generated/client/live.js';
 import {BrowserStorage} from 'generated/client/durable-browser.js';
 import {bind, identity, kind, want} from 'generated/place/entries.js';

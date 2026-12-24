@@ -1,4 +1,7 @@
-// T5. webtransport/browser/run.py stages the workspace, builds echo and installs Playwright with both browsers.
+// T5. From the checkout, with playwright-core 1.63.0 and its Chromium and Firefox installed:
+//
+//   hirsel build webtransport/browser -o /tmp/echo
+//   node webtransport/browser/browser_echo.mjs /tmp/echo
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

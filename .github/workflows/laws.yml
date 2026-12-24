@@ -411,14 +411,11 @@ jobs:
         hirsel.ai/webtransport@1/laws/upgrade_origin_parity
         hirsel.ai/webtransport@1/laws/wire_decode_totality_property
         hirsel.ai/webtransport@1/laws/zero_insert_count_cannot_have_negative_base
-      # Each program member is built with the grants its launcher bakes
-      # (webtransport/browser/run.py, webrtc_sfu/service/run.py).
       checks: |
         store=$RUNNER_TEMP/hirsel-packages
         udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'
         mkdir -p "$RUNNER_TEMP/web"
-        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser \
-          --grant Random --grant Clock --grant Stdout --grant "Net=$udp"
+        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser
         hirsel build webrtc_sfu/service --frozen --package-store "$store" -o webrtc_sfu-service \
           --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random \
           --grant Telemetry --grant Stdout --grant Stderr \
