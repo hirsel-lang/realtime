@@ -53,9 +53,9 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/h3@6", LockRow(
             kind: Published(
-                version: "6.0.0",
-                root: "sha256:b12d392351fe00a916444600edf71b52dab92c0c0e3517708d2c23550e58af36",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "55bdf5227a85779937bfe0e91831b39d7013dba1"),
+                version: "6.0.1",
+                root: "sha256:792c73a2741c51aaf65cc1f7aa68ee30c099813168b919314439017e4cf59be1",
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "8a99cdb642855294e1c80d7f782ebb797e46caca"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/http_wire@1", "hirsel.ai/quic@3", "std@1"],
         )),
@@ -83,7 +83,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/media_record@2", LockRow(
             kind: Member(
-                version: "2.0.0",
+                version: "2.0.1",
                 dir: "media_record",
             ),
             edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@2", "std@1"],
@@ -98,7 +98,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/moq@2", LockRow(
             kind: Member(
-                version: "2.0.0",
+                version: "2.0.1",
                 dir: "moq",
             ),
             edges: ["hirsel.ai/quic@3", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@2", "std@1"],
@@ -121,9 +121,9 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/quic@3", LockRow(
             kind: Published(
-                version: "3.0.0",
-                root: "sha256:56ccf80bd042825c2b898ea7cdc56aa75f4c90465777e3267ac61aa7275420f5",
-                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "617200c4e5128c1e6da8569d0759beed61fd7a3a"),
+                version: "3.0.1",
+                root: "sha256:121b758a48015dfa19d3eb8b08a07ab5b5650305a026ad8f40e02ee716b15f98",
+                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "1079e242892562dd95a70fc0dacae1229def8595"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/multipath@1", "hirsel.ai/path_keys@1", "std@1"],
         )),
@@ -193,7 +193,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webrtc_sfu@2", LockRow(
             kind: Member(
-                version: "2.0.0",
+                version: "2.0.1",
                 dir: "webrtc_sfu",
             ),
             edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@2", "hirsel.ai/quic@3", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@2", "lease_directory@1", "runner@1", "std@1", "store@1"],
@@ -207,7 +207,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webtransport@2", LockRow(
             kind: Member(
-                version: "2.0.0",
+                version: "2.0.1",
                 dir: "webtransport",
             ),
             edges: ["hirsel.ai/h3@6", "hirsel.ai/http_wire@1", "hirsel.ai/quic@3", "std@1"],
