@@ -1,0 +1,1061 @@
+fn rtp_fuzz_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 256))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut pkt: Bytes = list.new()
+                let mode = std.prop.below(mut src, 7)
+                let cc: u8 = int.narrow(std.prop.below(mut src, 16))
+                let xbit: u8 = if mode == 1 || mode == 3 || mode == 4 {
+                    16u8
+                } else if std.prop.weighted(mut src, 1, 2) {
+                    16u8
+                } else {
+                    0u8
+                }
+                let pbit: u8 = if mode == 2 {
+                    32u8
+                } else if std.prop.weighted(mut src, 1, 3) {
+                    32u8
+                } else {
+                    0u8
+                }
+                let ver: u8 = if std.prop.weighted(mut src, 1, 10) {
+                    int.narrow(std.prop.below(mut src, 4) << 6)
+                } else {
+                    0x80u8
+                }
+                list.push(mut pkt, ver | pbit | xbit | cc)
+                list.push(mut pkt, int.narrow(std.prop.below(mut src, 256)))
+                let seq: u16 = int.narrow(std.prop.below(mut src, 65536))
+                let ts: u32 = int.narrow(std.prop.below(mut src, 0x100000000))
+                let ssrc: u32 = int.narrow(std.prop.below(mut src, 0x100000000))
+                list.put_word_be(mut pkt, seq)
+                list.put_word_be(mut pkt, ts)
+                list.put_word_be(mut pkt, ssrc)
+                if mode == 0 {
+                    // CSRC count overflow past packet end.
+                    let actual = std.prop.below(mut src, int.widen(cc) * 4 + 1)
+                    let tail = std.prop.draw(mut src, std.prop.bytes_of(actual, actual))
+                    list.append(mut pkt, tail)
+                } else if mode == 1 {
+                    // Extension header length overflow (profile + words * 4 > len).
+                    list.fill(mut pkt, int.widen(cc) * 4, 0x11u8)
+                    let prof: u16 = match std.prop.below(mut src, 3) {
+                        0 => 0xbedeu16,
+                        1 => 0x1000u16,
+                        _ => int.narrow(std.prop.below(mut src, 65536)),
+                    }
+                    let words: u16 = match std.prop.below(mut src, 4) {
+                        0 => 0xffffu16,
+                        1 => 0x8000u16,
+                        2 => int.narrow(1 + std.prop.below(mut src, 32)),
+                        _ => 0u16,
+                    }
+                    list.put_word_be(mut pkt, prof)
+                    list.put_word_be(mut pkt, words)
+                    let short_body = std.prop.draw(mut src, std.prop.bytes_of(0, 20))
+                    list.append(mut pkt, short_body)
+                } else if mode == 2 {
+                    // Padding attacks: empty payload, pad=0, pad > payload, pad=255.
+                    list.fill(mut pkt, int.widen(cc) * 4, 0u8)
+                    let pay_len = std.prop.below(mut src, 16)
+                    let pay = std.prop.draw(mut src, std.prop.bytes_of(pay_len, pay_len))
+                    list.append(mut pkt, pay)
+                    if pay_len > 0 {
+                        let bad_pad: u8 = match std.prop.below(mut src, 4) {
+                            0 => 0u8,
+                            1 => int.narrow(pay_len + 1),
+                            2 => 255u8,
+                            _ => int.narrow(pay_len),
+                        }
+                        pkt[list.len(pkt) - 1] = bad_pad
+                    }
+                } else if mode == 3 {
+                    // One-byte or two-byte extension overrun & random element bytes.
+                    list.fill(mut pkt, int.widen(cc) * 4, 0u8)
+                    let one = std.prop.weighted(mut src, 1, 2)
+                    list.put_word_be(
+                        mut pkt,
+                        if one {
+                            0xbedeu16
+                        } else {
+                            0x1000u16
+                        },
+                    )
+                    let words: u16 = int.narrow(1 + std.prop.below(mut src, 8))
+                    list.put_word_be(mut pkt, words)
+                    let elen: u64 = int.widen(words) * 4
+                    let block = std.prop.draw(mut src, std.prop.bytes_of(elen, elen))
+                    list.append(mut pkt, block)
+                    let pay = std.prop.draw(mut src, std.prop.bytes_of(0, 16))
+                    list.append(mut pkt, pay)
+                } else if mode == 4 {
+                    // Hostile Video Layers Allocation (VLA) payloads inside id=8 extension.
+                    let mut vla: Bytes = list.new()
+                    match std.prop.below(mut src, 5) {
+                        0 => {
+                            // Unused low nibble set when streams == 1 or streams == 3.
+                            let streams_bits: u8 = if std.prop.weighted(mut src, 1, 2) {
+                                0x00u8
+                            } else {
+                                0x20u8
+                            }
+                            let rid: u8 = int.narrow(std.prop.below(mut src, 4)) << 6
+                            list.push(mut vla, rid | streams_bits)
+                            list.push(mut vla, 0x11u8)
+                            if streams_bits == 0x20u8 {
+                                list.push(mut vla, 0x11u8)
+                            }
+                            list.push(mut vla, 0x00u8)
+                            list.push(mut vla, 0x64u8)
+                            if streams_bits == 0x20u8 {
+                                list.push(mut vla, 0x64u8)
+                                list.push(mut vla, 0x64u8)
+                            }
+                        },
+                        1 => {
+                            // Overlong LEB128 continuation chain (0x80 0x80 0x80 0x00).
+                            list.push(mut vla, 0x01u8)
+                            list.push(mut vla, 0x00u8)
+                            let zeros = 3 + std.prop.below(mut src, 6)
+                            for _ in 0u64 .. zeros {
+                                list.push(mut vla, 0x80u8)
+                            }
+                            list.push(mut vla, 0x00u8)
+                        },
+                        2 => {
+                            // Oversized kbps (> MAX_KBPS) or 0xffff width/height.
+                            list.push(mut vla, 0x01u8)
+                            list.push(mut vla, 0x00u8)
+                            list.push(mut vla, 0x64u8)
+                            list.push(mut vla, 0xffu8)
+                            list.push(mut vla, 0xffu8)
+                            list.push(mut vla, 0x00u8)
+                            list.push(mut vla, 0x10u8)
+                            list.push(mut vla, 30u8)
+                        },
+                        _ => {
+                            let raw = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
+                            list.append(mut vla, raw)
+                        },
+                    }
+                    // Wrap in two-byte extension with id=8 (supports len 0..255).
+                    list.fill(mut pkt, int.widen(cc) * 4, 0u8)
+                    list.put_word_be(mut pkt, 0x1000u16)
+                    let elen = 2 + list.len(vla)
+                    let words: u16 = int.narrow((elen + 3) / 4)
+                    list.put_word_be(mut pkt, words)
+                    list.push(mut pkt, 8u8)
+                    list.push(mut pkt, int.narrow(list.len(vla)))
+                    list.append(mut pkt, vla)
+                    let pad = int.widen(words) * 4 - elen
+                    list.fill(mut pkt, pad, 0u8)
+                } else {
+                    let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 48))
+                    list.append(mut pkt, tail)
+                }
+                take pkt
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "rtp_pkt(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn rtp_full_extmap() -> ext.ExtMap {
+    let mut m = ext.map(Mixed)
+    result.unwrap(ext.bind(mut m, 1, Mid))
+    result.unwrap(ext.bind(mut m, 2, Rid))
+    result.unwrap(ext.bind(mut m, 3, RepairedRid))
+    result.unwrap(ext.bind(mut m, 4, AudioLevel))
+    ext.vad(mut m, true)
+    result.unwrap(ext.bind(mut m, 5, AbsSendTime))
+    result.unwrap(ext.bind(mut m, 6, TransportSeq))
+    result.unwrap(ext.bind(mut m, 7, DependencyDescriptor))
+    result.unwrap(ext.bind(mut m, 8, VideoLayersAllocation))
+    result.unwrap(ext.bind(mut m, 9, PlayoutDelay))
+    result.unwrap(ext.bind(mut m, 10, VideoOrientation))
+    result.unwrap(ext.bind(mut m, 11, AbsCaptureTime))
+    m
+}
+
+fn rtp_hostile_check(
+    pkt: Bytes,
+    m: ext.ExtMap,
+    mut parsed_alloc: Option[ext.Allocation],
+) -> Result[(), String] {
+    let n = list.len(pkt)
+    let Ok(h) = header.parse(pkt) else {
+        return Ok(())
+    }
+    if h.end < 12 || h.end > n || h.len != n {
+        return Error(string.from("header.parse produced out-of-bounds header end"))
+    }
+    for i in 0u8 .. 16 {
+        let cres = header.csrc(h, pkt, i)
+        if i < h.csrcs {
+            if let Error(_) = cres {
+                return Error(string.from("header.csrc failed for valid index"))
+            }
+        } else {
+            if let Ok(_) = cres {
+                return Error(string.from("header.csrc succeeded for out-of-range index"))
+            }
+        }
+    }
+    if let Ok((at, plen)) = header.payload(h, pkt) {
+        if at != h.end || plen > n - at {
+            return Error(string.from("header.payload returned out-of-bounds slice"))
+        }
+        if h.padded {
+            if n <= h.end {
+                return Error(string.from("header.payload accepted empty padded packet"))
+            }
+            let pad: u64 = int.widen(pkt[n - 1])
+            if pad == 0 || pad > n - h.end || at + plen + pad != n {
+                return Error(string.from("header.payload accepted invalid padding byte"))
+            }
+        }
+    }
+    let _ = rtx.unwrap(h, pkt)
+    let mut cur = 0u64
+    for _ in 0u64 .. 128 {
+        match ext.next(pkt, h, mut cur) {
+            Ok(Some(e)) => {
+                if e.at > n || e.len > n - e.at {
+                    return Error(string.from("ext.next returned out-of-bounds element"))
+                }
+            },
+            Ok(None) => break,
+            Error(_) => break,
+        }
+    }
+    if let Ok(f) = ext.scan(m, pkt, h) {
+        if let Some(e) = ext.found(f, Mid) {
+            let _ = ext.token(pkt, h, Mid, e)
+        }
+        if let Some(e) = ext.found(f, AudioLevel) {
+            let _ = ext.audio_level(m, pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, AbsSendTime) {
+            let _ = ext.abs_send_time(pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, TransportSeq) {
+            let _ = ext.transport_seq(pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, PlayoutDelay) {
+            let _ = ext.playout_delay(pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, VideoOrientation) {
+            let _ = ext.orientation(pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, AbsCaptureTime) {
+            let _ = ext.abs_capture_time(pkt, h, e)
+        }
+        if let Some(e) = ext.found(f, VideoLayersAllocation) {
+            if let Ok(a) = ext.allocation(pkt, h, e) {
+                for s in 0u64 .. 4 {
+                    let k = ext.stream_kbps(a, s)
+                    if (a.masks[s] != 0) != (k != None) {
+                        return Error(string.from(
+                            "decoded VLA active mask disagrees with stream_kbps",
+                        ))
+                    }
+                }
+                parsed_alloc = Some(a)
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rtp_hostile_law(pkt: Bytes) -> Result[(), String] {
+    let m = rtp_full_extmap()
+    let mut parsed_alloc: Option[ext.Allocation] = None
+    let checked = bound bytes 0 {
+        rtp_hostile_check(pkt, m, mut parsed_alloc)
+    }
+    let Ok(inner) = checked else {
+        return Error(string.from("RTP header/ext/rtx decode allocated heap bytes"))
+    }
+    inner?
+    // Any accepted VLA must re-encode cleanly via put_allocation and decode back identically.
+    if let Some(a) = parsed_alloc {
+        let mut w = ext.writer()
+        let Ok(()) = ext.put_allocation(mut w, m, a) else {
+            return Error(string.from("ext.put_allocation refused a decoded Allocation"))
+        }
+        let mut buf: Bytes = list.with_capacity(512)
+        let f = header.Fields(marker: false, pt: 96, seq: 1, ts: 0, ssrc: 1)
+        let Ok(()) = header.write(mut buf, f, view w) else {
+            return Error(string.from("header.write failed re-encoding decoded VLA"))
+        }
+        let Ok(h2) = header.parse(buf) else {
+            return Error(string.from("header.parse failed on re-encoded VLA"))
+        }
+        let Ok(Some(e2)) = ext.find(m, buf, h2, VideoLayersAllocation) else {
+            return Error(string.from("re-encoded VLA extension missing"))
+        }
+        let Ok(a2) = ext.allocation(buf, h2, e2) else {
+            return Error(string.from("re-decoding re-encoded VLA failed"))
+        }
+        if a2.stream != a.stream
+            || a2.masks != a.masks
+            || a2.temporal != a.temporal
+            || a2.kbps != a.kbps
+            || a2.sized != a.sized
+            || a2.width != a.width
+            || a2.height != a.height
+            || a2.fps != a.fps {
+            return Error(string.from("VLA decode->encode->decode did not round-trip identically"))
+        }
+    }
+    Ok(())
+}
+
+type RtpValidCase {
+    marker: bool,
+    pt: u8,
+    base_seq: u16,
+    ts: u32,
+    ssrc: u32,
+    voice: bool,
+    level: u8,
+    ast: u32,
+    tseq: u16,
+    cvo: u8,
+    pmin: u16,
+    pmax: u16,
+    cap_ts: u64,
+    cap_off: Option[i64],
+    alloc: ext.Allocation,
+    payload: Bytes,
+    pad_len: u8
+}
+
+fn rtp_valid_gen() -> std.prop.Gen[RtpValidCase] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> RtpValidCase {
+            let base_seq: u16 = if std.prop.weighted(mut src, 1, 2) {
+                int.wrapping_add(0xfffcu16, int.narrow(std.prop.below(mut src, 8)))
+            } else {
+                int.narrow(std.prop.below(mut src, 65536))
+            }
+            let pmin: u16 = int.narrow(std.prop.below(mut src, 4096))
+            let pmax: u16 = pmin + int.narrow(std.prop.below(mut src, int.widen(4096u16 - pmin)))
+            let cap_off: Option[i64] = if std.prop.weighted(mut src, 1, 2) {
+                let raw: i64 = int.narrow(std.prop.below(mut src, 0x100000000))
+                Some(raw - 0x80000000i64)
+            } else {
+                None
+            }
+            let mut a = ext.empty_allocation()
+            if std.prop.weighted(mut src, 4, 5) {
+                let streams = 1 + std.prop.below(mut src, 4)
+                let last = streams - 1
+                a.stream = int.narrow(std.prop.below(mut src, streams))
+                a.sized = std.prop.weighted(mut src, 1, 2)
+                for s in 0u64 .. streams {
+                    let mask: u8 = if s == last {
+                        int.narrow(1 + std.prop.below(mut src, 15))
+                    } else {
+                        int.narrow(std.prop.below(mut src, 16))
+                    }
+                    a.masks[s] = mask
+                    for sid in 0u64 .. 4 {
+                        if (mask & (1u8 << int.narrow(sid))) != 0 {
+                            let tl: u8 = int.narrow(1 + std.prop.below(mut src, 4))
+                            a.temporal[s * 4 + sid] = tl
+                            let mut rate = 0u32
+                            for tid in 0u64 .. int.widen(tl) {
+                                rate += int.narrow(1 + std.prop.below(mut src, 200000))
+                                if rate > 1000000 {
+                                    rate = 1000000
+                                }
+                                a.kbps[s * 16 + sid * 4 + tid] = rate
+                            }
+                            if a.sized {
+                                a.width[s * 4 + sid] = int.narrow(1 + std.prop.below(mut src, 3840))
+                                a.height[
+                                    s * 4 + sid
+                                ] = int.narrow(1 + std.prop.below(mut src, 2160))
+                                a.fps[s * 4 + sid] = int.narrow(1 + std.prop.below(mut src, 120))
+                            }
+                        }
+                    }
+                }
+            }
+            RtpValidCase(
+                marker: std.prop.weighted(mut src, 1, 2),
+                pt: int.narrow(std.prop.below(mut src, 128)),
+                base_seq: base_seq,
+                ts: int.narrow(std.prop.below(mut src, 0x100000000)),
+                ssrc: int.narrow(std.prop.below(mut src, 0x100000000)),
+                voice: std.prop.weighted(mut src, 1, 2),
+                level: int.narrow(std.prop.below(mut src, 128)),
+                ast: int.narrow(std.prop.below(mut src, 0x1000000)),
+                tseq: int.narrow(std.prop.below(mut src, 65536)),
+                cvo: int.narrow(std.prop.below(mut src, 256)),
+                pmin: pmin,
+                pmax: pmax,
+                cap_ts: (std.prop.below(mut src, 0x100000000) << 32)
+                    | std.prop.below(mut src, 0x100000000),
+                cap_off: cap_off,
+                alloc: a,
+                payload: std.prop.draw(mut src, std.prop.bytes_of(0, 64)),
+                pad_len: int.narrow(1 + std.prop.below(mut src, 16)),
+            )
+        },
+        fn(c: RtpValidCase, mut out: String) {
+            string.push(mut out, "rtp_valid(seq=")
+            string.push(mut out, "\(c.base_seq)")
+            string.push(mut out, ", pt=")
+            string.push(mut out, "\(c.pt)")
+            string.push(mut out, ")")
+        },
+    )
+}
+
+fn rtp_valid_oracle_law(c: RtpValidCase) -> Result[(), String] {
+    let m = rtp_full_extmap()
+    let mut w = ext.writer()
+    let Ok(()) = ext.put(mut w, m, Mid, b"v0", 0, 2) else {
+        return Error(string.from("put Mid failed"))
+    }
+    let Ok(()) = ext.put_level(mut w, m, c.voice, c.level) else {
+        return Error(string.from("put_level failed"))
+    }
+    let mut ast_b: Bytes = list.with_capacity(3)
+    list.push(mut ast_b, int.truncate(c.ast >> 16))
+    list.push(mut ast_b, int.truncate(c.ast >> 8))
+    list.push(mut ast_b, int.truncate(c.ast))
+    let Ok(()) = ext.put(mut w, m, AbsSendTime, ast_b, 0, 3) else {
+        return Error(string.from("put AbsSendTime failed"))
+    }
+    let mut tseq_b: Bytes = list.with_capacity(2)
+    list.put_word_be(mut tseq_b, c.tseq)
+    let Ok(()) = ext.put(mut w, m, TransportSeq, tseq_b, 0, 2) else {
+        return Error(string.from("put TransportSeq failed"))
+    }
+    let Ok(()) = ext.put_playout_delay(mut w, m, c.pmin, c.pmax) else {
+        return Error(string.from("put_playout_delay failed"))
+    }
+    let Ok(()) = ext.put_orientation(mut w, m, c.cvo) else {
+        return Error(string.from("put_orientation failed"))
+    }
+    let Ok(()) = ext.put_abs_capture_time(mut w, m, c.cap_ts, c.cap_off) else {
+        return Error(string.from("put_abs_capture_time failed"))
+    }
+    let vla_ok = match ext.put_allocation(mut w, m, c.alloc) {
+        Ok(()) => true,
+        Error(Full) => false,
+        Error(
+            _,
+        ) => return Error(string.from("put_allocation rejected a valid generated Allocation")),
+    }
+    let f = header.Fields(marker: c.marker, pt: c.pt, seq: c.base_seq, ts: c.ts, ssrc: c.ssrc)
+    let mut pkt: Bytes = list.with_capacity(512)
+    let Ok(()) = header.write(mut pkt, f, view w) else {
+        return Error(string.from("header.write failed on valid fields+extensions"))
+    }
+    list.append(mut pkt, c.payload)
+    let Ok(h) = header.parse(pkt) else {
+        return Error(string.from("header.parse failed on valid encoded packet"))
+    }
+    if h.marker != c.marker
+        || h.pt != c.pt
+        || h.seq != c.base_seq
+        || h.ts != c.ts
+        || h.ssrc != c.ssrc {
+        return Error(string.from("RTP header fields did not round-trip"))
+    }
+    let Ok((pat, plen)) = header.payload(h, pkt) else {
+        return Error(string.from("header.payload failed on valid packet"))
+    }
+    if list.compare_bytes(list.slice(pkt, pat, pat + plen), c.payload) != Equal {
+        return Error(string.from("RTP payload bytes did not round-trip"))
+    }
+    let Ok(found) = ext.scan(m, pkt, h) else {
+        return Error(string.from("ext.scan failed on valid encoded packet"))
+    }
+    let Some(le) = ext.found(found, AudioLevel) else {
+        return Error(string.from("AudioLevel missing after round-trip"))
+    }
+    let Ok((got_voice, got_level)) = ext.audio_level(m, pkt, h, le) else {
+        return Error(string.from("AudioLevel decode failed after round-trip"))
+    }
+    if got_voice != Some(c.voice) || got_level != c.level {
+        return Error(string.from("AudioLevel did not round-trip"))
+    }
+    let Some(ae) = ext.found(found, AbsSendTime) else {
+        return Error(string.from("AbsSendTime missing after round-trip"))
+    }
+    let Ok(got_ast) = ext.abs_send_time(pkt, h, ae) else {
+        return Error(string.from("AbsSendTime decode failed after round-trip"))
+    }
+    if got_ast != c.ast {
+        return Error(string.from("AbsSendTime did not round-trip"))
+    }
+    let Some(te) = ext.found(found, TransportSeq) else {
+        return Error(string.from("TransportSeq missing after round-trip"))
+    }
+    let Ok(got_tseq) = ext.transport_seq(pkt, h, te) else {
+        return Error(string.from("TransportSeq decode failed after round-trip"))
+    }
+    if got_tseq != c.tseq {
+        return Error(string.from("TransportSeq did not round-trip"))
+    }
+    let Some(pe) = ext.found(found, PlayoutDelay) else {
+        return Error(string.from("PlayoutDelay missing after round-trip"))
+    }
+    let Ok((got_pmin, got_pmax)) = ext.playout_delay(pkt, h, pe) else {
+        return Error(string.from("PlayoutDelay decode failed after round-trip"))
+    }
+    if got_pmin != c.pmin || got_pmax != c.pmax {
+        return Error(string.from("PlayoutDelay did not round-trip"))
+    }
+    let Some(oe) = ext.found(found, VideoOrientation) else {
+        return Error(string.from("VideoOrientation missing after round-trip"))
+    }
+    let Ok(got_cvo) = ext.orientation(pkt, h, oe) else {
+        return Error(string.from("VideoOrientation decode failed after round-trip"))
+    }
+    if got_cvo != c.cvo {
+        return Error(string.from("VideoOrientation did not round-trip"))
+    }
+    let Some(ce) = ext.found(found, AbsCaptureTime) else {
+        return Error(string.from("AbsCaptureTime missing after round-trip"))
+    }
+    let Ok((got_cap_ts, got_cap_off)) = ext.abs_capture_time(pkt, h, ce) else {
+        return Error(string.from("AbsCaptureTime decode failed after round-trip"))
+    }
+    if got_cap_ts != c.cap_ts || got_cap_off != c.cap_off {
+        return Error(string.from("AbsCaptureTime did not round-trip"))
+    }
+    if vla_ok {
+        let Some(ve) = ext.found(found, VideoLayersAllocation) else {
+            return Error(string.from("VideoLayersAllocation missing after round-trip"))
+        }
+        let Ok(a2) = ext.allocation(pkt, h, ve) else {
+            return Error(string.from("VideoLayersAllocation decode failed after round-trip"))
+        }
+        if a2.stream != c.alloc.stream
+            || a2.masks != c.alloc.masks
+            || a2.temporal != c.alloc.temporal
+            || a2.kbps != c.alloc.kbps
+            || a2.sized != c.alloc.sized {
+            return Error(string.from("VideoLayersAllocation fields diverged on round-trip"))
+        }
+    }
+    // Padding oracle: P=1 with pad=0 or pad > body must always fail; valid pad must strip cleanly.
+    let mut padded_ok = clone(pkt)
+    padded_ok[0] = padded_ok[0] | 32u8
+    list.fill(mut padded_ok, int.widen(c.pad_len), 0u8)
+    padded_ok[list.len(padded_ok) - 1] = c.pad_len
+    let Ok(hp) = header.parse(padded_ok) else {
+        return Error(string.from("header.parse failed on valid padded packet"))
+    }
+    let Ok((ppat, pplen)) = header.payload(hp, padded_ok) else {
+        return Error(string.from("header.payload failed on valid padded packet"))
+    }
+    if list.compare_bytes(list.slice(padded_ok, ppat, ppat + pplen), c.payload) != Equal {
+        return Error(string.from("valid RTP padding altered payload slice"))
+    }
+    let mut pad_zero = clone(padded_ok)
+    pad_zero[list.len(pad_zero) - 1] = 0u8
+    let Ok(hp0) = header.parse(pad_zero) else {
+        return Error(string.from("header.parse failed on pad=0 test"))
+    }
+    if let Error(Padding) = header.payload(hp0, pad_zero) {} else {
+        return Error(string.from("RTP padding byte 0 was not rejected"))
+    }
+    let body_sz = list.len(padded_ok) - hp.end
+    if body_sz < 255 {
+        let mut pad_over = clone(padded_ok)
+        pad_over[list.len(pad_over) - 1] = int.narrow(body_sz + 1)
+        let Ok(hpo) = header.parse(pad_over) else {
+            return Error(string.from("header.parse failed on pad>body test"))
+        }
+        if let Error(Padding) = header.payload(hpo, pad_over) {} else {
+            return Error(string.from("RTP padding > payload size was not rejected"))
+        }
+    }
+    // RTX round-trip across seq wraparound + OOB slice rejection oracle.
+    let mut rtx_buf: Bytes = list.with_capacity(512)
+    let rw = ext.writer()
+    let rf = header.Fields(
+        marker: c.marker,
+        pt: c.pt,
+        seq: int.wrapping_add(c.base_seq, 5u16),
+        ts: c.ts,
+        ssrc: c.ssrc ^ 0x12345678u32,
+    )
+    let Ok(
+        (),
+    ) = rtx.write(
+        mut rtx_buf,
+        rf,
+        view rw,
+        c.base_seq,
+        b"",
+        c.payload,
+        0,
+        list.len(c.payload),
+    ) else {
+        return Error(string.from("rtx.write failed on valid payload"))
+    }
+    let Ok(rh) = header.parse(rtx_buf) else {
+        return Error(string.from("header.parse failed on RTX packet"))
+    }
+    let Ok(Repair(osn, off)) = rtx.unwrap(rh, rtx_buf) else {
+        return Error(string.from("rtx.unwrap failed on encoded RTX packet"))
+    }
+    if osn != c.base_seq
+        || list.compare_bytes(list.slice(rtx_buf, off, list.len(rtx_buf)), c.payload) != Equal {
+        return Error(string.from("RTX osn or payload did not round-trip"))
+    }
+    if let Error(
+        Form,
+    ) = rtx.write(
+        mut rtx_buf,
+        rf,
+        view rw,
+        c.base_seq,
+        b"",
+        c.payload,
+        list.len(c.payload) + 1,
+        1,
+    ) {} else {
+        return Error(string.from("rtx.write accepted out-of-bounds payload slice"))
+    }
+    // FlexFEC-03 sequence wraparound oracle (base..base+3 crossing 0xFFFE -> 0x0001).
+    let Ok(mut grp) = fec.group() else {
+        return Error(string.from("fec.group allocation failed"))
+    }
+    let empty_w = ext.writer()
+    for step in 0u16 .. 3u16 {
+        let mut fpkt: Bytes = list.with_capacity(128)
+        let ff = header.Fields(
+            marker: step == 2u16,
+            pt: 96,
+            seq: int.wrapping_add(c.base_seq, step),
+            ts: c.ts,
+            ssrc: c.ssrc,
+        )
+        let Ok(()) = header.write(mut fpkt, ff, view empty_w) else {
+            return Error(string.from("header.write failed for FlexFEC packet"))
+        }
+        list.append(mut fpkt, c.payload)
+        let Ok(done) = fec.protect(mut grp, m, fpkt, 3) else {
+            return Error(string.from("fec.protect failed across sequence wraparound"))
+        }
+        if (step == 2u16) != done {
+            return Error(string.from("fec.protect full signal disagreed with marker/limit"))
+        }
+    }
+    let mut fec_out: Bytes = list.with_capacity(256)
+    let Ok(()) = fec.write(mut grp, mut fec_out) else {
+        return Error(string.from("fec.write failed after wraparound protection"))
+    }
+    if list.len(fec_out) != fec.HEADER + list.len(c.payload) {
+        return Error(string.from("FlexFEC repair payload length mismatch"))
+    }
+    let wire_base: u16 = list.word_be(fec_out, 16)
+    let wire_mask: u16 = list.word_be(fec_out, 18)
+    if wire_base != c.base_seq || wire_mask != 0xf000u16 {
+        return Error(string.from("FlexFEC wraparound base or 3-packet mask mismatch"))
+    }
+    Ok(())
+}
+
+fn check_vla_regressions() {
+    let m = rtp_full_extmap()
+    // 1. streams=1 (shared=0) with unused low nibble non-zero (0x11) must not leak into a.masks[1].
+    let mut pkt1: Bytes = list.with_capacity(64)
+    list.push(mut pkt1, 0x90u8)
+    list.push(mut pkt1, 96u8)
+    list.put_word_be(mut pkt1, 1u16)
+    list.put_word_be(mut pkt1, 0u32)
+    list.put_word_be(mut pkt1, 1u32)
+    list.put_word_be(mut pkt1, 0x1000u16)
+    list.put_word_be(mut pkt1, 2u16)
+    list.push(mut pkt1, 8u8)
+    list.push(mut pkt1, 4u8)
+    list.push(mut pkt1, 0x00u8)
+    list.push(mut pkt1, 0x11u8)
+    list.push(mut pkt1, 0x00u8)
+    list.push(mut pkt1, 0x64u8)
+    list.put_word_be(mut pkt1, 0u16)
+    let h1 = result.unwrap(header.parse(pkt1))
+    let e1 = option.unwrap(result.unwrap(ext.find(m, pkt1, h1, VideoLayersAllocation)))
+    let a1 = result.unwrap(ext.allocation(pkt1, h1, e1))
+    if a1.masks[1] != 0 || ext.stream_kbps(a1, 1) != None {
+        fail("VLA streams=1 leaked unused low nibble into stream 1")
+    }
+    let mut w1 = ext.writer()
+    result.unwrap(ext.put_allocation(mut w1, m, a1))
+    // 2. Overlong LEB128 (0x80 0x80 0x80 0x00) must be rejected.
+    let mut pkt2: Bytes = list.with_capacity(64)
+    list.push(mut pkt2, 0x90u8)
+    list.push(mut pkt2, 96u8)
+    list.put_word_be(mut pkt2, 2u16)
+    list.put_word_be(mut pkt2, 0u32)
+    list.put_word_be(mut pkt2, 1u32)
+    list.put_word_be(mut pkt2, 0x1000u16)
+    list.put_word_be(mut pkt2, 2u16)
+    list.push(mut pkt2, 8u8)
+    list.push(mut pkt2, 6u8)
+    list.push(mut pkt2, 0x01u8)
+    list.push(mut pkt2, 0x00u8)
+    list.push(mut pkt2, 0x80u8)
+    list.push(mut pkt2, 0x80u8)
+    list.push(mut pkt2, 0x80u8)
+    list.push(mut pkt2, 0x00u8)
+    let h2 = result.unwrap(header.parse(pkt2))
+    let e2 = option.unwrap(result.unwrap(ext.find(m, pkt2, h2, VideoLayersAllocation)))
+    if let Ok(_) = ext.allocation(pkt2, h2, e2) {
+        fail("VLA accepted overlong 4-byte LEB128 continuation chain")
+    }
+}
+
+/// bug: trap, allocate, overrun CSRC/extension/padding bounds, corrupt unused VLA stream nibbles, accept overlong VLA LEB128, or diverge on RTP/RTX/FlexFEC round-trip across sequence wraparound.
+/// oracle: RFC 3550, RFC 8285, RFC 4588, FlexFEC-03, and libwebrtc VLA wire rules across 512 hostile RTP/VLA packets and 256 valid round-trip + wraparound cases.
+@test
+fn rtp_header_ext_fuzz_and_oracle_property() -> Result[(), ()] {
+    check_vla_regressions()
+    let mut hcfg = std.prop.config()
+    hcfg.cases = 512
+    std.prop.check(hcfg, rtp_fuzz_hostile_gen(), rtp_hostile_law)?
+    let mut vcfg = std.prop.config()
+    vcfg.cases = 256
+    std.prop.check(vcfg, rtp_valid_gen(), rtp_valid_oracle_law)
+}
+
+fn rtcp_compound_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 256))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut pkt: Bytes = list.new()
+                let count = 1 + std.prop.below(mut src, 4)
+                for idx in 0u64 .. count {
+                    let mode = std.prop.below(mut src, 6)
+                    if mode == 0 {
+                        // RC overflow: SR/RR with RC=1..31 but short body.
+                        let rc: u8 = int.narrow(1 + std.prop.below(mut src, 31))
+                        let pt: u8 = if std.prop.weighted(mut src, 1, 2) {
+                            200u8
+                        } else {
+                            201u8
+                        }
+                        let words: u16 = int.narrow(std.prop.below(mut src, 12))
+                        list.push(mut pkt, 0x80u8 | rc)
+                        list.push(mut pkt, pt)
+                        list.put_word_be(mut pkt, words)
+                        let body = std.prop.draw(
+                            mut src,
+                            std.prop.bytes_of(0, int.widen(words) * 4 + 4),
+                        )
+                        list.append(mut pkt, body)
+                    } else if mode == 1 {
+                        // P=1 on non-last packet, or pad=0 / pad > body / misaligned pad.
+                        let pt: u8 = match std.prop.below(mut src, 5) {
+                            0 => 200u8,
+                            1 => 201u8,
+                            2 => 202u8,
+                            3 => 205u8,
+                            _ => 206u8,
+                        }
+                        let rc: u8 = int.narrow(std.prop.below(mut src, 16))
+                        let words: u16 = int.narrow(1 + std.prop.below(mut src, 10))
+                        list.push(mut pkt, 0xa0u8 | rc)
+                        list.push(mut pkt, pt)
+                        list.put_word_be(mut pkt, words)
+                        let blen: u64 = int.widen(words) * 4
+                        let mut body = std.prop.draw(mut src, std.prop.bytes_of(blen, blen))
+                        if blen > 0 {
+                            body[blen - 1] = match std.prop.below(mut src, 5) {
+                                0 => 0u8,
+                                1 => 1u8,
+                                2 => 3u8,
+                                3 => int.narrow(blen + 4),
+                                _ => 255u8,
+                            }
+                        }
+                        list.append(mut pkt, body)
+                    } else if mode == 2 {
+                        // Valid SR/RR followed by truncated or mutated trailing packet.
+                        if idx == 0 {
+                            let info = rtcp.SenderInfo(
+                                ssrc: 1,
+                                ntp: 2,
+                                rtp: 3,
+                                packets: 4,
+                                octets: 5,
+                            )
+                            let blocks: List[rtcp.Block] = list.new()
+                            let mut tmp: Bytes = list.with_capacity(64)
+                            let _ = rtcp.write_sr(mut tmp, info, view blocks)
+                            list.append(mut pkt, tmp)
+                        } else {
+                            let pt: u8 = int.narrow(200 + std.prop.below(mut src, 8))
+                            let rc: u8 = int.narrow(std.prop.below(mut src, 32))
+                            let words: u16 = int.narrow(2 + std.prop.below(mut src, 20))
+                            list.push(mut pkt, 0x80u8 | rc)
+                            list.push(mut pkt, pt)
+                            list.put_word_be(mut pkt, words)
+                            let avail = std.prop.below(mut src, int.widen(words) * 4)
+                            let part = std.prop.draw(mut src, std.prop.bytes_of(avail, avail))
+                            list.append(mut pkt, part)
+                        }
+                    } else if mode == 3 {
+                        // SDES/BYE chunk truncation and non-zero pad bytes.
+                        let is_sdes = std.prop.weighted(mut src, 1, 2)
+                        let rc: u8 = int.narrow(1 + std.prop.below(mut src, 4))
+                        let words: u16 = int.narrow(1 + std.prop.below(mut src, 8))
+                        list.push(mut pkt, 0x80u8 | rc)
+                        list.push(
+                            mut pkt,
+                            if is_sdes {
+                                202u8
+                            } else {
+                                203u8
+                            },
+                        )
+                        list.put_word_be(mut pkt, words)
+                        let blen: u64 = int.widen(words) * 4
+                        let body = std.prop.draw(mut src, std.prop.bytes_of(blen, blen))
+                        list.append(mut pkt, body)
+                    } else {
+                        let raw = std.prop.draw(mut src, std.prop.bytes_of(4, 32))
+                        list.append(mut pkt, raw)
+                    }
+                }
+                take pkt
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "rtcp_compound(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn rtcp_compound_check(pkt: Bytes) -> Result[(), String] {
+    let n = list.len(pkt)
+    let comp = rtcp.check(pkt, Compound)
+    let red = rtcp.check(pkt, Reduced)
+    if let Ok(cc) = comp {
+        let Ok(rc) = red else {
+            return Error(string.from("Compound RTCP accepted where Reduced refused"))
+        }
+        if cc != rc || cc == 0 {
+            return Error(string.from("Compound and Reduced RTCP packet counts disagreed"))
+        }
+    }
+    let mut at = 0u64
+    let mut seen = 0u64
+    for _ in 0u64 .. 64 {
+        let start = at
+        match rtcp.next(pkt, mut at) {
+            Ok(None) => break,
+            Ok(Some(p)) => {
+                seen += 1
+                if p.at != start || p.body != start + 4 || p.end < p.body || p.end > at || at > n {
+                    return Error(string.from("rtcp.next produced invalid packet bounds"))
+                }
+                if (pkt[p.at] & 32) != 0 && at != n {
+                    return Error(string.from(
+                        "padded RTCP packet accepted before end of compound datagram",
+                    ))
+                }
+                for i in 0u8 .. 32 {
+                    let _ = rtcp.block(pkt, p, i)
+                }
+                let _ = rtcp.cname(pkt, p, 1)
+                let mut ncur = 0u64
+                for _ in 0u64 .. 32 {
+                    let Ok(Some(_)) = rtcp.nack_next(pkt, p, mut ncur) else {
+                        break
+                    }
+                }
+                let mut fcur = 0u64
+                for _ in 0u64 .. 32 {
+                    let Ok(Some(_)) = rtcp.fir_next(pkt, p, mut fcur) else {
+                        break
+                    }
+                }
+            },
+            Error(_) => {
+                if at != start {
+                    return Error(string.from("rtcp.next moved cursor on refusal"))
+                }
+                break
+            },
+        }
+    }
+    if let Ok(rc) = red {
+        if at != n || seen != rc {
+            return Error(string.from("rtcp.check count disagreed with rtcp.next walk"))
+        }
+    }
+    Ok(())
+}
+
+fn rtcp_compound_law(pkt: Bytes) -> Result[(), String] {
+    let res = bound bytes 0 {
+        rtcp_compound_check(pkt)
+    }
+    let Ok(inner) = res else {
+        return Error(string.from("RTCP compound check/walk allocated heap bytes"))
+    }
+    inner
+}
+
+type SeqWrapCase {
+    highest: u64,
+    wire16: u16,
+    base24: i64,
+    wire24: u32,
+    base32: i64,
+    wire32: u32
+}
+
+fn seq_wrap_gen() -> std.prop.Gen[SeqWrapCase] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> SeqWrapCase {
+            let highest: u64 = match std.prop.below(mut src, 8) {
+                0 => std.prop.below(mut src, 8),
+                1 => 0xfffcu64 + std.prop.below(mut src, 8),
+                2 => 0x1fffcu64 + std.prop.below(mut src, 8),
+                3 => 0xfffffffffffcu64 + std.prop.below(mut src, 8),
+                4 => 0xffffffffffffu64,
+                5 => 0x1000000007fffu64 + std.prop.below(mut src, 16),
+                6 => 0xffffffffffffffffu64,
+                _ => (std.prop.below(mut src, 0x100000000) << 16) | std.prop.below(mut src, 65536),
+            }
+            let wire16: u16 = match std.prop.below(mut src, 6) {
+                0 => int.wrapping_add(int.truncate(highest), 0xfffdu16),
+                1 => int.wrapping_add(int.truncate(highest), 0x8000u16),
+                2 => int.wrapping_add(int.truncate(highest), 0x7fffu16),
+                3 => int.wrapping_add(int.truncate(highest), 0x0003u16),
+                4 => int.wrapping_add(0xfffdu16, int.narrow(std.prop.below(mut src, 6))),
+                _ => int.narrow(std.prop.below(mut src, 65536)),
+            }
+            let base24: i64 = match std.prop.below(mut src, 4) {
+                0 => 0xfffffci64,
+                1 => -4i64,
+                2 => 0x01000000i64 * int.narrow(std.prop.below(mut src, 16)) - 2i64,
+                _ => int.narrow(std.prop.below(mut src, 0x20000000)),
+            }
+            let base32: i64 = match std.prop.below(mut src, 4) {
+                0 => 0xfffffffci64,
+                1 => -4i64,
+                2 => 0x100000000i64 * int.narrow(std.prop.below(mut src, 16)) - 2i64,
+                _ => int.narrow(std.prop.below(mut src, 0x200000000)),
+            }
+            SeqWrapCase(
+                highest: highest,
+                wire16: wire16,
+                base24: base24,
+                wire24: int.narrow(std.prop.below(mut src, 0x1000000)),
+                base32: base32,
+                wire32: int.narrow(std.prop.below(mut src, 0x100000000)),
+            )
+        },
+        fn(c: SeqWrapCase, mut out: String) {
+            string.push(mut out, "seq_wrap(highest=")
+            string.push(mut out, "\(c.highest)")
+            string.push(mut out, ", s=")
+            string.push(mut out, "\(c.wire16)")
+            string.push(mut out, ")")
+        },
+    )
+}
+
+fn seq_wrap_oracle_law(c: SeqWrapCase) -> Result[(), String] {
+    let last_index = 0xffffffffffffu64
+    let r = seq.estimate(c.highest, c.wire16)
+    if c.highest > last_index + 32768 {
+        if let Beyond = r {} else {
+            return Error(string.from("estimate past LAST_INDEX + 32768 did not return Beyond"))
+        }
+    } else {
+        let h_low: i64 = int.narrow(c.highest & 0xffffu64)
+        let w: i64 = int.widen(c.wire16)
+        let d = w - h_low
+        let step = if d > 32768 {
+            d - 65536
+        } else if d < -32768 {
+            d + 65536
+        } else {
+            d
+        }
+        let expected: i64 = int.narrow(c.highest) + step
+        if expected < 0 {
+            if let Before = r {} else {
+                return Error(string.from("negative wrapped estimate did not return Before"))
+            }
+        } else {
+            let ex_u: u64 = int.narrow(expected)
+            if ex_u > last_index {
+                if let Beyond = r {} else {
+                    return Error(string.from("estimate past LAST_INDEX did not return Beyond"))
+                }
+            } else {
+                match r {
+                    Index(got) if got == ex_u => {},
+                    _ => return Error(string.from(
+                        "seq.estimate disagreed with modular wraparound oracle",
+                    )),
+                }
+            }
+        }
+    }
+    // Monotonic 0xFFFE -> 0xFFFF -> 0x0000 -> 0x0001 ROC rollover check.
+    let mut prev = 0xfffeu64
+    for s in [0xffffu16, 0x0000u16, 0x0001u16, 0x0002u16] {
+        let Index(next) = seq.estimate(prev, s) else {
+            return Error(string.from("0xFFFE -> 0x0001 rollover failed"))
+        }
+        if next != prev + 1 {
+            return Error(string.from("0xFFFE -> 0x0001 rollover skipped or regressed ROC"))
+        }
+        prev = next
+    }
+    // 24-bit and 32-bit nearest modular invariants.
+    let est24 = seq.estimate24(c.base24, c.wire24)
+    let diff24 = est24 - c.base24
+    if diff24 < -8388608 || diff24 > 8388608 || (est24 & 0xffffff) != int.widen(c.wire24) {
+        return Error(string.from("seq.estimate24 broke half-cycle or modular congruence"))
+    }
+    let est32 = seq.estimate32(c.base32, c.wire32)
+    let diff32 = est32 - c.base32
+    if diff32 < -2147483648 || diff32 > 2147483648 || (est32 & 0xffffffff) != int.widen(c.wire32) {
+        return Error(string.from("seq.estimate32 broke half-cycle or modular congruence"))
+    }
+    Ok(())
+}
+
+/// bug: trap, allocate, accept truncated compound RTCP, RC overflow, or non-last/invalid padding, or miscompute 16/24/32-bit sequence/ROC wraparound across 0xFFFE -> 0x0001.
+/// oracle: RFC 3550 compound RTCP framing & padding rules and RFC 3711 Appendix A / modular half-cycle wraparound oracle across 512 compound RTCP and 256 sequence-wraparound cases.
+@test
+fn rtcp_compound_and_seq_wrap_fuzz_property() -> Result[(), ()] {
+    let mut rcfg = std.prop.config()
+    rcfg.cases = 512
+    std.prop.check(rcfg, rtcp_compound_hostile_gen(), rtcp_compound_law)?
+    let mut scfg = std.prop.config()
+    scfg.cases = 256
+    std.prop.check(scfg, seq_wrap_gen(), seq_wrap_oracle_law)
+}

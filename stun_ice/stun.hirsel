@@ -592,6 +592,10 @@ pub fn put_xor_addr(mut out: Bytes, at: u64, a: Addr, tx: Transaction) {
 /// Decode an XOR address attribute value of a framed message (XOR-MAPPED-ADDRESS,
 /// XOR-PEER-ADDRESS, XOR-RELAYED-ADDRESS).
 pub fn xor_addr(packet: Bytes, value: Range) -> Result[Addr, Error] {
+    let size = list.len(packet)
+    if size < HEADER || value.lo > value.hi || value.hi > size {
+        return Error(BadAttribute(0x0020))
+    }
     let tx = Transaction(high: list.word_be(packet, 8), low: list.word_be(packet, 12))
     mapped_address(packet, value.lo, value.hi - value.lo, tx, true)
 }

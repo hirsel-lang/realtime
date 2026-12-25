@@ -308,6 +308,7 @@ fn check_details(code: u64, details: List[KeyValue]) -> Result[(), WireError] {
 }
 
 fn redirect_of(details: List[KeyValue]) -> Result[Option[Redirect], WireError] {
+    let mut found: Option[Redirect] = None
     for d in details {
         if let Data(kind, value) = d {
             if kind == DETAIL_REDIRECT {
@@ -318,11 +319,13 @@ fn redirect_of(details: List[KeyValue]) -> Result[Option[Redirect], WireError] {
                 if c.at != c.end {
                     return Error(MalformedMessage)
                 }
-                return Ok(Some(Redirect(uri: uri, target: target)))
+                if let None = found {
+                    found = Some(Redirect(uri: uri, target: target))
+                }
             }
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 /// The REDIRECT detail of a REQUEST_ERROR, if it has one.

@@ -1,0 +1,644 @@
+fn stun_set_body_len(mut pkt: Bytes) {
+    let body_len: u16 = int.narrow(list.len(pkt) - 20)
+    list.set_word_be(mut pkt, 2, body_len)
+}
+
+fn stun_fuzz_header(mut out: Bytes, kind: u16, body_len: u16, cookie: u32, hi: u32, lo: u64) {
+    list.put_word_be(mut out, kind)
+    list.put_word_be(mut out, body_len)
+    list.put_word_be(mut out, cookie)
+    list.put_word_be(mut out, hi)
+    list.put_word_be(mut out, lo)
+}
+
+fn stun_fuzz_tlv(mut out: Bytes, kind: u16, advertised: u16, value: Bytes) {
+    list.put_word_be(mut out, kind)
+    list.put_word_be(mut out, advertised)
+    list.append(mut out, value)
+    let rem = list.len(value) & 3
+    if rem != 0 {
+        list.fill(mut out, 4 - rem, 0u8)
+    }
+}
+
+fn stun_fuzz_addr(mut src: std.prop.Source) -> Addr {
+    let port: u16 = int.narrow(std.prop.below(mut src, 65536))
+    if std.prop.weighted(mut src, 1, 2) {
+        let a: u8 = int.narrow(std.prop.below(mut src, 256))
+        let b: u8 = int.narrow(std.prop.below(mut src, 256))
+        let c: u8 = int.narrow(std.prop.below(mut src, 256))
+        let d: u8 = int.narrow(std.prop.below(mut src, 256))
+        Addr(ip: V4(a, b, c, d), port: port)
+    } else {
+        let s0: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s1: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s2: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s3: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s4: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s5: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s6: u16 = int.narrow(std.prop.below(mut src, 65536))
+        let s7: u16 = int.narrow(std.prop.below(mut src, 65536))
+        Addr(ip: V6(s0, s1, s2, s3, s4, s5, s6, s7), port: port)
+    }
+}
+
+fn stun_fuzz_tx(mut src: std.prop.Source) -> stun_ice.Transaction {
+    let hi: u32 = int.narrow(std.prop.below(mut src, 0x100000000))
+    let lo_hi: u64 = std.prop.below(mut src, 0x100000000)
+    let lo_lo: u64 = std.prop.below(mut src, 0x100000000)
+    stun_ice.Transaction(high: hi, low: (lo_hi << 32) | lo_lo)
+}
+
+fn stun_fuzz_integrity(n: u64) -> stun_ice.Integrity {
+    match n & 3 {
+        0 => NoIntegrity,
+        1 => Sha1,
+        2 => Sha256,
+        _ => Both,
+    }
+}
+
+fn stun_fuzz_ascii(mut src: std.prop.Source, max: u64) -> Bytes {
+    let n = std.prop.below(mut src, max + 1)
+    let mut out: Bytes = list.with_capacity(n)
+    for _ in 0u64 .. n {
+        let ch: u8 = int.narrow(33 + std.prop.below(mut src, 93))
+        list.push(mut out, ch)
+    }
+    take out
+}
+
+fn stun_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 256))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let tx = stun_fuzz_tx(mut src)
+                let mode = std.prop.below(mut src, 9)
+                let mut pkt: Bytes = list.new()
+                let kind: u16 = match std.prop.below(mut src, 6) {
+                    0 => 0x0001,
+                    1 => 0x0101,
+                    2 => 0x0111,
+                    3 => 0x0003,
+                    4 => 0x4001,
+                    _ => int.narrow(std.prop.below(mut src, 65536)),
+                }
+                let cookie: u32 = if std.prop.weighted(mut src, 1, 6) {
+                    0x2112a443
+                } else {
+                    0x2112a442
+                }
+                stun_fuzz_header(mut pkt, kind, 0, cookie, tx.high, tx.low)
+                if mode == 0 {
+                    // Non-multiple-of-4 length or length/body mismatch.
+                    let extra = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+                    list.append(mut pkt, extra)
+                    let bad_len: u16 = match std.prop.below(mut src, 4) {
+                        0 => int.narrow((list.len(extra) & 0xfffc) + 1),
+                        1 => int.narrow((list.len(extra) & 0xfffc) + 2),
+                        2 => int.narrow((list.len(extra) & 0xfffc) + 3),
+                        _ => int.narrow(list.len(extra) + 4),
+                    }
+                    list.set_word_be(mut pkt, 2, bad_len)
+                } else if mode == 1 {
+                    // Truncated TLV or attribute length past message end.
+                    let akind: u16 = match std.prop.below(mut src, 5) {
+                        0 => 0x0020,
+                        1 => 0x0006,
+                        2 => 0x0008,
+                        3 => 0x001c,
+                        _ => 0x8028,
+                    }
+                    let val = std.prop.draw(mut src, std.prop.bytes_of(0, 16))
+                    let over: u16 = int.narrow(list.len(val) + 4 + std.prop.below(mut src, 40))
+                    stun_fuzz_tlv(mut pkt, akind, over, val)
+                    stun_set_body_len(mut pkt)
+                } else if mode == 2 {
+                    // Truncated or malformed XOR-MAPPED-ADDRESS (v4/v6/bad family/zero len).
+                    let fam: u8 = int.narrow(std.prop.below(mut src, 5))
+                    let vlen = match std.prop.below(mut src, 6) {
+                        0 => 0u64,
+                        1 => 4,
+                        2 => 7,
+                        3 => 8,
+                        4 => 19,
+                        _ => 20,
+                    }
+                    let mut val = std.prop.draw(mut src, std.prop.bytes_of(vlen, vlen))
+                    if vlen >= 2 {
+                        val[1] = fam
+                    }
+                    stun_fuzz_tlv(mut pkt, 0x0020, int.narrow(vlen), val)
+                    stun_set_body_len(mut pkt)
+                } else if mode == 3 {
+                    // Bad MESSAGE-INTEGRITY / SHA-256 / FINGERPRINT length or ordering.
+                    let fake20 = std.prop.draw(mut src, std.prop.bytes_of(20, 20))
+                    let fake32 = std.prop.draw(mut src, std.prop.bytes_of(32, 32))
+                    let fake4 = std.prop.draw(mut src, std.prop.bytes_of(4, 4))
+                    match std.prop.below(mut src, 6) {
+                        0 => {
+                            // Attribute after MESSAGE-INTEGRITY.
+                            stun_fuzz_tlv(mut pkt, 0x0008, 20, fake20)
+                            stun_fuzz_tlv(mut pkt, 0x0024, 4, fake4)
+                        },
+                        1 => {
+                            // Duplicate MESSAGE-INTEGRITY.
+                            stun_fuzz_tlv(mut pkt, 0x0008, 20, fake20)
+                            stun_fuzz_tlv(mut pkt, 0x0008, 20, fake20)
+                        },
+                        2 => {
+                            // SHA-1 after SHA-256.
+                            stun_fuzz_tlv(mut pkt, 0x001c, 32, fake32)
+                            stun_fuzz_tlv(mut pkt, 0x0008, 20, fake20)
+                        },
+                        3 => {
+                            // FINGERPRINT not last.
+                            stun_fuzz_tlv(mut pkt, 0x8028, 4, fake4)
+                            stun_fuzz_tlv(mut pkt, 0x8022, 4, fake4)
+                        },
+                        4 => {
+                            // Wrong tag lengths.
+                            stun_fuzz_tlv(mut pkt, 0x0008, 16, list.slice(fake20, 0, 16))
+                        },
+                        _ => {
+                            stun_fuzz_tlv(mut pkt, 0x001c, 20, fake20)
+                        },
+                    }
+                    stun_set_body_len(mut pkt)
+                } else if mode == 4 {
+                    // Unknown comprehension-required vs optional and duplicates.
+                    let req_kind: u16 = int.narrow(0x0040 + std.prop.below(mut src, 0x7f00))
+                    let opt_kind: u16 = int.narrow(0x8040 + std.prop.below(mut src, 0x7f00))
+                    let val = std.prop.draw(mut src, std.prop.bytes_of(0, 12))
+                    stun_fuzz_tlv(mut pkt, opt_kind, int.narrow(list.len(val)), val)
+                    if std.prop.weighted(mut src, 1, 2) {
+                        stun_fuzz_tlv(mut pkt, req_kind, int.narrow(list.len(val)), val)
+                    }
+                    // Conflicting ICE roles or zero-length fixed attrs.
+                    if std.prop.weighted(mut src, 1, 2) {
+                        let tie = std.prop.draw(mut src, std.prop.bytes_of(8, 8))
+                        stun_fuzz_tlv(mut pkt, 0x8029, 8, tie)
+                        stun_fuzz_tlv(mut pkt, 0x802a, 8, tie)
+                    } else {
+                        stun_fuzz_tlv(mut pkt, 0x0024, 0, b"")
+                    }
+                    stun_set_body_len(mut pkt)
+                } else {
+                    // Valid signed/fingerprinted Binding packet with random bit-flip or truncation.
+                    let mut out: Bytes = list.with_capacity(512)
+                    list.fill(mut out, 512, 0u8)
+                    let mut scratch: Bytes = list.with_capacity(640)
+                    list.fill(mut scratch, 640, 0u8)
+                    let key = b"fuzz-integrity-key-012345"
+                    let integ = stun_fuzz_integrity(1 + std.prop.below(mut src, 3))
+                    let fp = std.prop.weighted(mut src, 1, 2)
+                    let n = match std.prop.below(mut src, 3) {
+                        0 => result
+                            .unwrap(stun_ice.binding_request(
+                            tx,
+                            b"alice:bob",
+                            Some(stun_ice.Check(
+                                role: stun_ice.IceRole(role: Controlling, tie: tx.low),
+                                priority: 0x6e001eff,
+                                nominate: true,
+                            )),
+                            integ,
+                            fp,
+                            key,
+                            mut out,
+                            mut scratch,
+                        )),
+                        1 => result
+                            .unwrap(stun_ice.binding_success(
+                            tx,
+                            stun_fuzz_addr(mut src),
+                            integ,
+                            fp,
+                            key,
+                            mut out,
+                            mut scratch,
+                        )),
+                        _ => result
+                            .unwrap(stun_ice.binding_error(
+                            tx,
+                            int.narrow(300 + std.prop.below(mut src, 400)),
+                            integ,
+                            fp,
+                            key,
+                            mut out,
+                            mut scratch,
+                        )),
+                    }
+                    list.clear(mut pkt)
+                    list.append(mut pkt, list.slice(out, 0, n))
+                    if std.prop.weighted(mut src, 2, 3) {
+                        let at = std.prop.below(mut src, n)
+                        let bit: u8 = 1u8 << int.narrow(std.prop.below(mut src, 8))
+                        pkt[at] = pkt[at] ^ bit
+                    } else {
+                        let cut = std.prop.below(mut src, n)
+                        list.truncate(mut pkt, cut)
+                    }
+                }
+                take pkt
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "stun_pkt(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+type StunValidCase {
+    kind: u64,
+    tx: stun_ice.Transaction,
+    username: Bytes,
+    addr: Addr,
+    priority: u32,
+    controlling: bool,
+    nominate: bool,
+    has_check: bool,
+    code: u16,
+    integrity: stun_ice.Integrity,
+    fingerprint: bool,
+    key: Bytes,
+    flip_seed: u64,
+    extra_opt: Bytes
+}
+
+fn stun_valid_gen() -> std.prop.Gen[StunValidCase] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> StunValidCase {
+            StunValidCase(
+                kind: std.prop.below(mut src, 4),
+                tx: stun_fuzz_tx(mut src),
+                username: stun_fuzz_ascii(mut src, 48),
+                addr: stun_fuzz_addr(mut src),
+                priority: int.narrow(std.prop.below(mut src, 0x100000000)),
+                controlling: std.prop.weighted(mut src, 1, 2),
+                nominate: std.prop.weighted(mut src, 1, 2),
+                has_check: std.prop.weighted(mut src, 2, 3),
+                code: int.narrow(300 + std.prop.below(mut src, 400)),
+                integrity: stun_fuzz_integrity(std.prop.below(mut src, 4)),
+                fingerprint: std.prop.weighted(mut src, 1, 2),
+                key: stun_fuzz_ascii(mut src, 32),
+                flip_seed: std.prop.below(mut src, 0x10000),
+                extra_opt: std.prop.draw(mut src, std.prop.bytes_of(0, 21)),
+            )
+        },
+        fn(c: StunValidCase, mut out: String) {
+            string.push(mut out, "stun_valid(kind=")
+            string.push(mut out, "\(c.kind)")
+            string.push(mut out, ", fp=")
+            string.push(mut out, "\(c.fingerprint)")
+            string.push(mut out, ")")
+        },
+    )
+}
+
+fn check_xor_oracle(
+    wire: Bytes,
+    r: stun_ice.Range,
+    tx: stun_ice.Transaction,
+    expected: Addr,
+) -> Result[(), String] {
+    let val = list.slice(wire, r.lo, r.hi)
+    let raw_port: u16 = list.word_be(val, 2)
+    let port = raw_port ^ 0x2112
+    if port != expected.port {
+        return Error(string.from("XOR-MAPPED-ADDRESS port does not match magic-cookie XOR oracle"))
+    }
+    match std.net.v4_bits(expected.ip) {
+        Some(v4) => {
+            if list.len(val) != 8 || val[1] != 1 {
+                return Error(string.from("IPv4 XOR-MAPPED-ADDRESS length/family mismatch"))
+            }
+            let raw_ip: u32 = list.word_be(val, 4)
+            if (raw_ip ^ 0x2112a442) != v4 {
+                return Error(string.from("IPv4 XOR-MAPPED-ADDRESS magic-cookie XOR mismatch"))
+            }
+        },
+        None => {
+            let (ehi, elo) = option.unwrap(std.net.v6_bits(expected.ip))
+            if list.len(val) != 20 || val[1] != 2 {
+                return Error(string.from("IPv6 XOR-MAPPED-ADDRESS length/family mismatch"))
+            }
+            let raw_hi: u64 = list.word_be(val, 4)
+            let raw_lo: u64 = list.word_be(val, 12)
+            let mask_hi: u64 = (0x2112a442u64 << 32) | int.widen(tx.high)
+            if (raw_hi ^ mask_hi) != ehi || (raw_lo ^ tx.low) != elo {
+                return Error(string.from("IPv6 XOR-MAPPED-ADDRESS cookie+tx XOR mismatch"))
+            }
+        },
+    }
+    Ok(())
+}
+
+fn stun_hostile_law(pkt: Bytes) -> Result[(), String] {
+    let mut scratch: Bytes = list.with_capacity(1024)
+    list.fill(mut scratch, 1024, 0u8)
+    let mut attrs: List[stun_ice.Attr] = list.with_capacity(64)
+    let key = b"fuzz-integrity-key-012345"
+    let n = list.len(pkt)
+    // Header, decode, verify, verify_key, and xor_addr must never trap or allocate.
+    let zero_alloc = bound bytes 0 {
+        let _ = stun_ice.header(pkt)
+        let _ = stun_ice.decode(pkt)
+        let _ = stun_ice.verify(pkt, key, mut scratch)
+        let _ = stun_ice.verify_key(pkt, Short(key), mut scratch)
+        // Exercise xor_addr on edge/OOB/inverted ranges too.
+        let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: 0, hi: n))
+        let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: n + 4, hi: n))
+        let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: 20, hi: n + 8))
+    }
+    if let Error(_) = zero_alloc {
+        return Error(string.from("STUN decode/verify/xor_addr allocated heap bytes"))
+    }
+    let ares = stun_ice.attrs(pkt, mut attrs)
+    for a in attrs {
+        if a.value.lo < 20 || a.value.lo > a.value.hi || a.value.hi > n {
+            return Error(string.from("stun_ice.attrs produced an out-of-bounds range"))
+        }
+        let xres = bound bytes 0 {
+            stun_ice.xor_addr(pkt, a.value)
+        }
+        if let Error(_) = xres {
+            return Error(string.from("xor_addr allocated on parsed attr range"))
+        }
+    }
+    // If attrs succeeded, header must also succeed with exact length match.
+    if let Ok(_) = ares {
+        let Ok(h) = stun_ice.header(pkt) else {
+            return Error(string.from("attrs succeeded where header refused"))
+        }
+        if (h.length & 3) != 0 || 20 + int.widen(h.length) != n {
+            return Error(string.from("attrs accepted misaligned or mismatched STUN length"))
+        }
+    }
+    Ok(())
+}
+
+fn stun_build_valid(
+    c: StunValidCase,
+    short_key_wrap: stun_ice.Key,
+    mut out: Bytes,
+    mut scratch: Bytes,
+) -> Result[u64, stun_ice.Error] {
+    let role: stun_ice.Role = if c.controlling {
+        Controlling
+    } else {
+        Controlled
+    }
+    let check = if c.has_check {
+        Some(stun_ice.Check(
+            role: stun_ice.IceRole(role: role, tie: c.tx.low),
+            priority: c.priority,
+            nominate: c.nominate,
+        ))
+    } else {
+        None
+    }
+    if c.kind == 0 {
+        stun_ice.binding_request(
+            c.tx,
+            c.username,
+            check,
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )
+    } else if c.kind == 1 {
+        stun_ice.binding_success(
+            c.tx,
+            c.addr,
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )
+    } else if c.kind == 2 {
+        stun_ice.binding_error(
+            c.tx,
+            c.code,
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )
+    } else {
+        let mut b = stun_ice.start(1, Success, c.tx, mut out)?
+        stun_ice.add(mut b, 0x8022, c.extra_opt, mut out)?
+        stun_ice.add_xor_addr(mut b, 0x0020, c.addr, mut out)?
+        stun_ice.finish(take b, c.integrity, short_key_wrap, c.fingerprint, mut out, mut scratch)
+    }
+}
+
+fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
+    let mut out: Bytes = list.with_capacity(1024)
+    list.fill(mut out, 1024, 0u8)
+    let mut scratch: Bytes = list.with_capacity(1200)
+    list.fill(mut scratch, 1200, 0u8)
+    let short_key_wrap: stun_ice.Key = Short(clone(c.key))
+    let built = bound bytes 0 {
+        stun_build_valid(c, short_key_wrap, mut out, mut scratch)
+    }
+    let Ok(Ok(len)) = built else {
+        return Error(string.from("valid STUN encode failed or allocated"))
+    }
+    let wire = list.slice(out, 0, len)
+    let dec_res = bound bytes 0 {
+        stun_ice.decode(wire)
+    }
+    let Ok(Ok(msg)) = dec_res else {
+        return Error(string.from("decode refused valid encoded STUN packet or allocated"))
+    }
+    if msg.transaction != c.tx || msg.integrity != c.integrity || msg.fingerprint != c.fingerprint {
+        return Error(string.from("decoded STUN metadata differs from encoded input"))
+    }
+    if c.integrity != NoIntegrity {
+        let ver_res = bound bytes 0 {
+            stun_ice.verify(wire, c.key, mut scratch)
+        }
+        let Ok(Ok(_)) = ver_res else {
+            return Error(string.from("verify refused valid signed STUN packet or allocated"))
+        }
+    }
+    if c.kind == 0 {
+        if msg.class != Request {
+            return Error(string.from("binding request class mismatch"))
+        }
+        if list.len(c.username) == 0 {
+            if let Some(_) = msg.username {
+                return Error(string.from("empty username decoded as Some"))
+            }
+        } else {
+            let Some(u) = msg.username else {
+                return Error(string.from("username missing after decode"))
+            }
+            if list.compare_bytes(list.slice(wire, u.lo, u.hi), c.username) != Equal {
+                return Error(string.from("decoded username differs from input"))
+            }
+        }
+        if c.has_check {
+            if msg.priority != Some(c.priority) || msg.nominate != c.nominate {
+                return Error(string.from("ICE check attributes did not round-trip"))
+            }
+        }
+    } else if c.kind == 1 || c.kind == 3 {
+        if msg.class != Success || !msg.xor_mapped || msg.mapped != Some(c.addr) {
+            return Error(string.from("XOR-MAPPED-ADDRESS did not round-trip"))
+        }
+        let mut attrs: List[stun_ice.Attr] = list.with_capacity(8)
+        let Ok(_) = stun_ice.attrs(wire, mut attrs) else {
+            return Error(string.from("attrs failed on valid success packet"))
+        }
+        for a in attrs {
+            if a.kind == 0x0020 {
+                check_xor_oracle(wire, a.value, c.tx, c.addr)?
+                let Ok(decoded_addr) = stun_ice.xor_addr(wire, a.value) else {
+                    return Error(string.from("xor_addr failed on valid XOR-MAPPED-ADDRESS"))
+                }
+                if decoded_addr != c.addr {
+                    return Error(string.from("xor_addr disagrees with encoded address"))
+                }
+            }
+        }
+    } else {
+        if msg.class != Failure || msg.code != Some(c.code) {
+            return Error(string.from("binding error code did not round-trip"))
+        }
+    }
+    // Single-bit tamper oracle: every bit flip on a fingerprinted or authenticated packet is rejected.
+    if c.fingerprint || c.integrity != NoIntegrity {
+        let mut flipped: Bytes = list.with_capacity(len)
+        list.append(mut flipped, wire)
+        let pos = c.flip_seed % len
+        let bit: u8 = 1u8 << int.narrow((c.flip_seed / len) & 7)
+        flipped[pos] = flipped[pos] ^ bit
+        if c.fingerprint {
+            if let Ok(_) = stun_ice.decode(flipped) {
+                return Error(string.from("bit-flipped FINGERPRINT packet was accepted by decode"))
+            }
+        }
+        if c.integrity != NoIntegrity {
+            if let Ok(_) = stun_ice.verify(flipped, c.key, mut scratch) {
+                return Error(string.from("bit-flipped integrity packet was accepted by verify"))
+            }
+        }
+    }
+    // Ordering tamper oracle: injecting an attribute after MESSAGE-INTEGRITY(-SHA256) or FINGERPRINT must always fail.
+    if c.integrity != NoIntegrity || c.fingerprint {
+        let mut trailed: Bytes = list.with_capacity(len + 8)
+        list.append(mut trailed, wire)
+        list.put_word_be(mut trailed, 0x0024u16)
+        list.put_word_be(mut trailed, 4u16)
+        list.put_word_be(mut trailed, 0x6e001effu32)
+        stun_set_body_len(mut trailed)
+        if let Ok(_) = stun_ice.decode(trailed) {
+            return Error(string.from("attribute injected after integrity/fingerprint was accepted"))
+        }
+    }
+    // Truncated packet oracle: dropping 1..=len bytes must always be rejected.
+    let drop_len = 1 + (c.flip_seed % len)
+    let short_pkt = list.slice(wire, 0, len - drop_len)
+    if let Ok(_) = stun_ice.decode(short_pkt) {
+        return Error(string.from("truncated STUN packet was accepted by decode"))
+    }
+    // Unknown comprehension-required attribute (< 0x8000) must be rejected by decode & attrs.
+    let mut with_req: Bytes = list.with_capacity(64)
+    list.fill(mut with_req, 64, 0u8)
+    let Ok(mut rb) = stun_ice.start(1, Request, c.tx, mut with_req) else {
+        return Error(string.from("start failed for unknown required test"))
+    }
+    let Ok(()) = stun_ice.add(mut rb, 0x0042, b"req", mut with_req) else {
+        return Error(string.from("add failed for unknown required test"))
+    }
+    let Ok(
+        rlen,
+    ) = stun_ice.finish(take rb, NoIntegrity, Short(b""), false, mut with_req, mut scratch) else {
+        return Error(string.from("finish failed for unknown required test"))
+    }
+    if let Error(UnknownRequired(0x0042)) = stun_ice.decode(list.slice(with_req, 0, rlen)) {} else {
+        return Error(string.from(
+            "unknown comprehension-required attribute 0x0042 was not rejected",
+        ))
+    }
+    Ok(())
+}
+
+/// bug: trap, allocate, accept malformed/tampered STUN framing or attributes, or diverge from RFC 5389/8489 XOR/MAC/CRC rules.
+/// oracle: RFC 5389/8489 header, TLV padding, XOR-MAPPED-ADDRESS cookie+tx mask, MESSAGE-INTEGRITY(-SHA256) ordering, FINGERPRINT CRC32, and comprehension-required rules across 512 hostile + 256 valid round-trip/tamper cases.
+@test
+fn stun_wire_fuzz_and_oracle_property() -> Result[(), ()] {
+    let mut cfg = std.prop.config()
+    cfg.cases = 512
+    std.prop.check(cfg, stun_hostile_gen(), stun_hostile_law)?
+    let mut vcfg = std.prop.config()
+    vcfg.cases = 256
+    std.prop.check(vcfg, stun_valid_gen(), stun_valid_roundtrip_law)
+}
+
+fn ice_wire_fuzz_law(pkt: Bytes) -> Result[(), String] {
+    let mut output: Bytes = list.with_capacity(2048)
+    list.fill(mut output, 2048, 0u8)
+    let mut scratch: Bytes = list.with_capacity(2048)
+    list.fill(mut scratch, 2048, 0u8)
+    let Ok(lite_creds) = stun_ice.credentials(b"localu", b"LocalPassword1234567890") else {
+        return Error(string.from("credentials failed"))
+    }
+    let mut bases: List[stun_ice.Local] = list.new()
+    list.push(mut bases, stun_ice.Local(component: 1, base: BASE))
+    let Ok(mut lite_agent) = stun_ice.lite(take lite_creds, take bases) else {
+        return Error(string.from("lite init failed"))
+    }
+    let Ok(mut full_agent) = new_full() else {
+        return Error(string.from("full init failed"))
+    }
+    let lite_res = bound bytes 0 {
+        stun_ice.lite_receive(mut lite_agent, BASE, PEER_A, pkt, mut output, mut scratch)
+    }
+    if let Error(_) = lite_res {
+        return Error(string.from("lite_receive allocated on hostile packet"))
+    }
+    if let Some(_) = stun_ice.lite_selected(lite_agent, 1) {
+        return Error(string.from("unauthenticated hostile packet nominated ICE-Lite path"))
+    }
+    let full_res = bound bytes 0 {
+        stun_ice.full_receive(
+            mut full_agent,
+            BASE,
+            PEER_A,
+            pkt,
+            1000,
+            entropy(7),
+            mut output,
+            mut scratch,
+        )
+    }
+    if let Error(_) = full_res {
+        return Error(string.from("full_receive allocated on hostile packet"))
+    }
+    if selected(full_agent, 1000) {
+        return Error(string.from("unauthenticated hostile packet nominated Full ICE path"))
+    }
+    Ok(())
+}
+
+/// bug: trap, allocate, or nominate an ICE-Lite or Full ICE path on malformed, truncated, or unauthenticated STUN datagrams.
+/// oracle: RFC 8445 connectivity check authentication and zero-allocation packet handling across 256 arbitrary and mutated STUN packets.
+@test
+fn ice_wire_fuzz_property() -> Result[(), ()] {
+    let mut cfg = std.prop.config()
+    cfg.cases = 256
+    std.prop.check(cfg, stun_hostile_gen(), ice_wire_fuzz_law)
+}

@@ -41,6 +41,10 @@ pub fn write(
     from: u64,
     len: u64,
 ) -> Result[(), header.WriteError] noalloc {
+    let size = list.len(payload)
+    if from > size || len > size - from {
+        return Error(Form)
+    }
     let rest = list.slice(payload, from, from + len)
     let body = 2 + list.len(pre) + len
     write_with(mut out, f, w, body)?

@@ -69,6 +69,7 @@ pkg_v1.Package(
             ("relay_laws.hirsel", "laws"),
             ("e2ee_laws.hirsel", "laws"),
             ("totality_laws.hirsel", "laws"),
+            ("wire_fuzz_laws.hirsel", "laws"),
             ("mixed_laws.hirsel", "laws"),
         ],
         root_limit: Some(67108864),

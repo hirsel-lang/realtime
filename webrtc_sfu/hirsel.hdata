@@ -124,6 +124,7 @@ pkg_v1.Package(
             ("slab_laws.hirsel", "laws"),
             ("laws.hirsel", "laws"),
             ("sdp_wire_laws.hirsel", "laws"),
+            ("sdp_fuzz_laws.hirsel", "laws"),
             ("sdp_opus_laws.hirsel", "laws"),
             ("ingress_laws.hirsel", "laws"),
             ("router_laws.hirsel", "laws"),

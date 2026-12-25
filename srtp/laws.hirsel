@@ -738,3 +738,101 @@ fn capacity_sweep_session() -> Result[(), ()] {
     }
     Ok(())
 }
+
+fn srtp_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 192))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut pkt: Bytes = list.new()
+                let cc: u8 = int.narrow(std.prop.below(mut src, 16))
+                let xbit: u8 = if std.prop.weighted(mut src, 1, 2) {
+                    16u8
+                } else {
+                    0u8
+                }
+                list.push(mut pkt, 0x80u8 | xbit | cc)
+                list.push(mut pkt, int.narrow(std.prop.below(mut src, 256)))
+                let seq: u16 = int.narrow(std.prop.below(mut src, 65536))
+                let ts: u32 = int.narrow(std.prop.below(mut src, 0x100000000))
+                let ssrc: u32 = if std.prop.weighted(mut src, 1, 2) {
+                    LIB_SSRC
+                } else {
+                    int.narrow(std.prop.below(mut src, 0x100000000))
+                }
+                list.put_word_be(mut pkt, seq)
+                list.put_word_be(mut pkt, ts)
+                list.put_word_be(mut pkt, ssrc)
+                let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 96))
+                list.append(mut pkt, tail)
+                take pkt
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "srtp_pkt(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn srtp_hostile_and_wrap_law(pkt: Bytes) -> Result[(), String] {
+    let cm: schedule.SrtpProfile = Aes128CmHmacSha1_80
+    let gcm: schedule.SrtpProfile = AeadAes128Gcm
+    for p in [cm, gcm] {
+        let mut send = sender(p)
+        let mut recv = receiver(p, LIMITS)
+        let mut b1 = clone(pkt)
+        let _ = srtp.unprotect_rtp(mut recv, mut b1)
+        let mut b2 = clone(pkt)
+        let _ = srtp.unprotect_rtcp(mut recv, mut b2)
+        // Hostile packets must never poison receiver state or block legitimate ROC rollover (0xFFFE -> 0x0001).
+        let mut expected_index = 0xfffeu64
+        for seq in [0xfffeu16, 0xffffu16, 0x0000u16, 0x0001u16] {
+            let plain = rtp_plain(LIB_SSRC, seq)
+            let mut sealed = copy_packet(plain, srtp.tag_room(p))
+            let Ok(_) = srtp.protect_rtp(mut send, mut sealed) else {
+                return Error(string.from("protect_rtp failed during ROC rollover"))
+            }
+            let mut tampered = clone(sealed)
+            let flip_at = list.len(tampered) - 1
+            tampered[flip_at] = tampered[flip_at] ^ 1u8
+            let sealed_len = list.len(tampered)
+            if let Ok(_) = srtp.unprotect_rtp(mut recv, mut tampered) {
+                return Error(string.from("unprotect_rtp accepted tampered packet"))
+            }
+            if list.len(tampered) != sealed_len
+                || list.compare_bytes(
+                    list.slice(tampered, 12, list.len(plain)),
+                    list.slice(plain, 12, list.len(plain)),
+                )
+                    == Equal {
+                return Error(string.from(
+                    "unprotect_rtp changed length or leaked plaintext on auth failure",
+                ))
+            }
+            let Ok(opened) = srtp.unprotect_rtp(mut recv, mut sealed) else {
+                return Error(string.from("unprotect_rtp failed on valid ROC rollover packet"))
+            }
+            if opened.index != expected_index || sealed != plain {
+                return Error(string.from(
+                    "unprotect_rtp index or plaintext mismatch across ROC rollover",
+                ))
+            }
+            expected_index += 1
+        }
+    }
+    Ok(())
+}
+
+/// bug: trap on hostile/truncated SRTP/SRTCP headers, leak plaintext on tampered auth tags, or break ROC rollover (0xFFFE -> 0x0001) across AES-CM and AES-GCM profiles.
+/// oracle: RFC 3711 §3.3/§3.4/Appendix A authentication, non-mutation on auth failure, and 48-bit index continuity across 128 hostile+rollover cases per cipher profile.
+@test
+fn srtp_wire_fuzz_and_roc_wrap_property() -> Result[(), ()] {
+    let mut cfg = std.prop.config()
+    cfg.cases = 128
+    std.prop.check(cfg, srtp_hostile_gen(), srtp_hostile_and_wrap_law)
+}

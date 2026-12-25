@@ -87,11 +87,15 @@ fn mline(b: Bytes, index: u8, dir: Direction, at: u64) -> Result[Draft, SdpError
     s.dir = dir
     let mut ps: List[Payload] = list.new()
     if media == Application {
-        let mut start: u64 = 0
+        let mut start: u64 = skip_space(b, 0)
         for _ in 0u64 .. 3 {
             start = skip_space(b, whitespace(b, start))
         }
-        s.fallback = clone(list.slice(b, start, list.len(b)))
+        let mut end = list.len(b)
+        while end > start && space(b[end - 1]) {
+            end -= 1
+        }
+        s.fallback = clone(list.slice(b, start, end))
     } else {
         if list.len(fields) - 3 > FORMAT_LIMIT {
             return Error(TooManyFormats(index))
@@ -199,7 +203,26 @@ fn transport_attr(key: Bytes, value: Bytes, at: u64, mut t: Transport) -> Result
         }
         t.ice_options = Some(clone(value))
     } else if same(key, b"candidate") {
-        if list.len(value) == 0 {
+        let fields = words(value)
+        if list.len(fields) < 8 || (list.len(fields) - 8) % 2 != 0 {
+            return Error(Malformed(at))
+        }
+        let Some(comp) = decimal(fields[1], 256) else {
+            return Error(Malformed(at))
+        }
+        let Some(prio) = decimal(fields[3], 0xffffffff) else {
+            return Error(Malformed(at))
+        }
+        let Some(_) = decimal(fields[5], 65535) else {
+            return Error(Malformed(at))
+        }
+        if comp == 0
+            || prio == 0
+            || !token(fields[0])
+            || !token(fields[2])
+            || !token(fields[4])
+            || !same(fields[6], b"typ")
+            || !token(fields[7]) {
             return Error(Malformed(at))
         }
         add(mut t.candidates, clone(value))?
@@ -274,6 +297,16 @@ fn format_attr(key: Bytes, b: Bytes, at: u64, mut ps: List[Payload]) -> Result[(
         return Ok(())
     }
     if same(key, b"rtpmap") {
+        let fields = pieces(value, b'/')
+        if list.len(fields) < 2 || list.len(fields) > 3 || !token(fields[0]) {
+            return Error(Malformed(at))
+        }
+        let Some(clock) = decimal(fields[1], 0xffffffff) else {
+            return Error(Malformed(at))
+        }
+        if clock == 0 || (list.len(fields) == 3 && !token(fields[2])) {
+            return Error(Malformed(at))
+        }
         if let Some((codec, clock, channels)) = supported_codec(value) {
             if ps[i].known && ps[i].format.codec != codec {
                 return Error(PayloadConflict(int.narrow(pt)))
@@ -549,12 +582,12 @@ fn ssrc_attr(k: Bytes, b: Bytes, at: u64, mut s: Section) -> Result[(), SdpError
     if list.len(fields) < 2 {
         return Error(Malformed(at))
     }
+    let Some(n) = decimal(fields[0], 0xffffffff) else {
+        return Error(Malformed(at))
+    }
     let end = delimiter(fields[1], 0, b':')
     let attr = list.slice(fields[1], 0, end)
     if same(attr, b"cname") || same(attr, b"msid") {
-        let Some(n) = decimal(fields[0], 0xffffffff) else {
-            return Error(Malformed(at))
-        }
         let ssrc: u32 = int.narrow(n)
         if !list_has(s.ssrcs, ssrc) {
             add(mut s.ssrcs, ssrc)?
@@ -608,6 +641,18 @@ fn section_attr(k: Bytes, b: Bytes, index: u8, at: u64, mut d: Draft) -> Result[
     Ok(())
 }
 
+fn bandwidth(b: Bytes) -> bool {
+    let sep = delimiter(b, 0, b':')
+    if sep == list.len(b) || !token(list.slice(b, 0, sep)) {
+        return false
+    }
+    if let Some(_) = decimal(list.slice(b, sep + 1, list.len(b)), 0xffffffffffffffff) {
+        true
+    } else {
+        false
+    }
+}
+
 fn origin(b: Bytes, at: u64, mut d: Description) -> Result[(), SdpError] {
     let ws = words(b)
     if list.len(ws) != 6 || !same(ws[3], b"IN") || !(same(ws[4], b"IP4") || same(ws[4], b"IP6")) {
@@ -659,6 +704,10 @@ fn session_line(
             return Error(Malformed(at))
         }
         lines.time = true
+    } else if kind == b'b' {
+        if !bandwidth(b) {
+            return Error(Malformed(at))
+        }
     } else if kind == b'c' {
         if !connection(b) {
             return Error(Malformed(at))
@@ -876,6 +925,9 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
             }
         }
         let kind = text[at]
+        if kind < b'a' || kind > b'z' {
+            return Error(Malformed(at))
+        }
         if kind == b'm' {
             if let Some(mut draft) = active {
                 emit_section(mut draft, mut out, mut ts)?
@@ -887,7 +939,13 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
             next.section.connection = clone(session.connection)
             active = Some(take next)
         } else if let Some(mut draft) = active {
-            if kind == b'c' {
+            if kind == b'v' || kind == b'o' || kind == b's' || kind == b't' {
+                return Error(Malformed(at))
+            } else if kind == b'b' {
+                if !bandwidth(b) {
+                    return Error(Malformed(at))
+                }
+            } else if kind == b'c' {
                 if !connection(b) {
                     return Error(Malformed(at))
                 }

@@ -1,0 +1,753 @@
+fn moq_fuzz_vi_value(mut src: std.prop.Source) -> u64 {
+    match std.prop.below(mut src, 12) {
+        0 => 0u64,
+        1 => 0x7fu64,
+        2 => 0x80u64,
+        3 => 0x3fffu64,
+        4 => 0x4000u64,
+        5 => 0x1fffffu64,
+        6 => 0x0fffffffu64,
+        7 => 0x00ffffffffffffffu64,
+        8 => 0x0100000000000000u64,
+        9 => 0x3fffffffffffffffu64,
+        10 => 0xffffffffffffffffu64,
+        _ => (std.prop.below(mut src, 0x100000000) << 32) | std.prop.below(mut src, 0x100000000),
+    }
+}
+
+fn moq_write_non_minimal_vi64(n: u64, width: u64, mut out: Bytes) {
+    if width == 9 {
+        list.push(mut out, 0xffu8)
+        list.put_word_be(mut out, n)
+        return
+    }
+    let marker = ((1u64 << (width - 1)) - 1) << (8 * width - (width - 1))
+    let encoded = n | marker
+    let mut i = width
+    while i > 0 {
+        i -= 1
+        list.push(mut out, int.truncate((encoded >> (8 * i)) & 0xff))
+    }
+}
+
+fn moq_vi64_case_gen() -> std.prop.Gen[(u64, u64)] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> (u64, u64) {
+            let n = moq_fuzz_vi_value(mut src)
+            let w = 1 + std.prop.below(mut src, 9)
+            (n, w)
+        },
+        fn(pair: (u64, u64), mut out: String) {
+            let (n, w) = pair
+            string.push(mut out, "vi64(n=")
+            string.push(mut out, "\(n)")
+            string.push(mut out, ", w=")
+            string.push(mut out, "\(w)")
+            string.push(mut out, ")")
+        },
+    )
+}
+
+fn moq_vi64_oracle_law(pair: (u64, u64)) -> Result[(), String] {
+    let (n, requested_w) = pair
+    let mut min_wire: Bytes = list.with_capacity(16)
+    let Ok(()) = codec.write_vi64(n, mut min_wire) else {
+        return Error(string.from("write_vi64 failed"))
+    }
+    let min_len = list.len(min_wire)
+    if min_len < 1 || min_len > 9 {
+        return Error(string.from("write_vi64 produced width outside 1..=9"))
+    }
+    // Check shortest-width oracle and zero-allocation read_vi64.
+    let expected_min = if n < (1u64 << 7) {
+        1u64
+    } else if n < (1u64 << 14) {
+        2u64
+    } else if n < (1u64 << 21) {
+        3u64
+    } else if n < (1u64 << 28) {
+        4u64
+    } else if n < (1u64 << 35) {
+        5u64
+    } else if n < (1u64 << 42) {
+        6u64
+    } else if n < (1u64 << 49) {
+        7u64
+    } else if n < (1u64 << 56) {
+        8u64
+    } else {
+        9u64
+    }
+    if min_len != expected_min {
+        return Error(string.from("write_vi64 width disagreed with minimal moqt-23 §8.1 width"))
+    }
+    let mut at = 0u64
+    let r = bound bytes 0 {
+        codec.read_vi64(min_wire, mut at, min_len)
+    }
+    let Ok(Ok(got)) = r else {
+        return Error(string.from("read_vi64 failed or allocated on minimal encoding"))
+    }
+    if got != n || at != min_len {
+        return Error(string.from("read_vi64 round-trip mismatch on minimal encoding"))
+    }
+    // Non-minimal encoding (moqt-23 §8.1 permits any width >= min_len up to 9).
+    let w = if requested_w < min_len {
+        9u64
+    } else {
+        requested_w
+    }
+    let mut wide_wire: Bytes = list.with_capacity(16)
+    moq_write_non_minimal_vi64(n, w, mut wide_wire)
+    let mut wat = 0u64
+    let wr = bound bytes 0 {
+        codec.read_vi64(wide_wire, mut wat, list.len(wide_wire))
+    }
+    let Ok(Ok(wgot)) = wr else {
+        return Error(string.from("read_vi64 failed or allocated on non-minimal encoding"))
+    }
+    if wgot != n || wat != w {
+        return Error(string.from("read_vi64 did not decode non-minimal form to exact value"))
+    }
+    // Every proper prefix of a multi-byte varint must return Truncated with cursor unchanged.
+    for cut in 0u64 .. w {
+        let mut tat = 0u64
+        let tr = bound bytes 0 {
+            codec.read_vi64(wide_wire, mut tat, cut)
+        }
+        let Ok(Error(Truncated)) = tr else {
+            return Error(string.from("truncated vi64 did not return Truncated"))
+        }
+        if tat != 0 {
+            return Error(string.from("truncated vi64 moved cursor"))
+        }
+    }
+    Ok(())
+}
+
+fn moq_datagram_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 192))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let mode = std.prop.below(mut src, 5)
+                if mode == 0 {
+                    // Allocation-amplification probe: properties flag set with huge Properties Length (>> 64 KiB) and 0 body bytes.
+                    let _ = codec.write_vi64(0x01u64, mut out)
+                    let _ = codec.write_vi64(1u64, mut out)
+                    let _ = codec.write_vi64(2u64, mut out)
+                    let _ = codec.write_vi64(3u64, mut out)
+                    list.push(mut out, 10u8)
+                    let huge = match std.prop.below(mut src, 4) {
+                        0 => 0x10000u64,
+                        1 => 0x10000000u64,
+                        2 => 0x3fffffffffffffffu64,
+                        _ => 0xffffffffffffffffu64,
+                    }
+                    let _ = codec.write_vi64(huge, mut out)
+                } else if mode == 1 {
+                    // Invalid flag combinations (reserved bit 0x10, status+end_of_group 0x22, >= 0x40).
+                    let bad_flags: u64 = match std.prop.below(mut src, 4) {
+                        0 => 0x10u64 | std.prop.below(mut src, 16),
+                        1 => 0x22u64 | std.prop.below(mut src, 16),
+                        2 => 0x40u64 + std.prop.below(mut src, 64),
+                        _ => 0x132b3e29u64,
+                    }
+                    let _ = codec.write_vi64(bad_flags, mut out)
+                    let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+                    list.append(mut out, tail)
+                } else if mode == 2 {
+                    // Status object with trailing bytes or invalid status code or non-Normal status with properties.
+                    let _ = codec.write_vi64(0x21u64, mut out)
+                    let _ = codec.write_vi64(1u64, mut out)
+                    let _ = codec.write_vi64(1u64, mut out)
+                    let _ = codec.write_vi64(0u64, mut out)
+                    list.push(mut out, 5u8)
+                    let _ = codec.write_vi64(2u64, mut out)
+                    let _ = codec.write_vi64(0u64, mut out)
+                    let _ = codec.write_vi64(7u64, mut out)
+                    let bad_status: u64 = match std.prop.below(mut src, 4) {
+                        0 => 3u64,
+                        1 => 4u64,
+                        2 => 99u64,
+                        _ => 0u64,
+                    }
+                    let _ = codec.write_vi64(bad_status, mut out)
+                    if std.prop.weighted(mut src, 1, 2) {
+                        list.push(mut out, 0xaa)
+                    }
+                } else {
+                    // Valid flags with random/boundary varints and tail.
+                    let flags = std.prop.below(mut src, 0x40)
+                    let _ = codec.write_vi64(flags, mut out)
+                    for _ in 0u64 .. 1 + std.prop.below(mut src, 5) {
+                        let _ = codec.write_vi64(moq_fuzz_vi_value(mut src), mut out)
+                    }
+                    let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+                    list.append(mut out, tail)
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "moq_dgram(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn moq_datagram_hostile_law(wire: Bytes) -> Result[(), String] {
+    let n = list.len(wire)
+    let mut at = 0u64
+    let bounded = bound bytes 65536 {
+        codec.read_datagram(wire, mut at, n)
+    }
+    let Ok(res) = bounded else {
+        return Error(string.from("read_datagram exceeded 64 KiB allocation bound"))
+    }
+    let Ok(frame) = res else {
+        if at != 0 {
+            return Error(string.from("read_datagram moved cursor on refusal"))
+        }
+        return Ok(())
+    }
+    if at > n {
+        return Error(string.from("read_datagram advanced cursor past end"))
+    }
+    match frame {
+        DatagramPadding => {
+            if at != n {
+                return Error(string.from("DatagramPadding did not consume entire datagram"))
+            }
+        },
+        DatagramObject(d) => {
+            let payload = list.slice(wire, at, n)
+            let mut re: Bytes = list.new()
+            let Ok(()) = codec.write_datagram(d, payload, mut re) else {
+                return Error(string.from("write_datagram refused a decoded DatagramObject"))
+            }
+            let mut at2 = 0u64
+            let Ok(DatagramObject(d2)) = codec.read_datagram(re, mut at2, list.len(re)) else {
+                return Error(string.from("read_datagram refused re-encoded DatagramObject"))
+            }
+            if d2 != d || list.compare_bytes(list.slice(re, at2, list.len(re)), payload) != Equal {
+                return Error(string.from("DatagramObject did not round-trip identically"))
+            }
+            // No-properties datagram must match datagram_prefix byte for byte with zero alloc.
+            if list.len(d.properties) == 0 {
+                let pfx = bound bytes 0 {
+                    codec.datagram_prefix(d, list.len(payload))
+                }
+                let Ok(Ok(Some(p))) = pfx else {
+                    return Error(string.from(
+                        "datagram_prefix failed or allocated on no-properties datagram",
+                    ))
+                }
+                if p.len != at2 {
+                    return Error(string.from(
+                        "datagram_prefix length disagreed with write_datagram header",
+                    ))
+                }
+                for i in 0u64 .. p.len {
+                    if p.data[i] != re[i] {
+                        return Error(string.from(
+                            "datagram_prefix bytes disagreed with write_datagram",
+                        ))
+                    }
+                }
+            }
+        },
+    }
+    Ok(())
+}
+
+/// bug: misdecode non-minimal moqt-23 §8.1 varints, move cursor on truncation, allocate on huge datagram property lengths, or diverge between read_datagram / write_datagram / datagram_prefix.
+/// oracle: moqt-23 §8.1 varint minimal/non-minimal rules and §11.2.1 datagram framing + zero-alloc prefix oracle across 256 varint and 512 hostile datagram cases.
+@test
+fn moq_vi64_and_datagram_fuzz_property() -> Result[(), ()] {
+    let mut vcfg = std.prop.config()
+    vcfg.cases = 256
+    std.prop.check(vcfg, moq_vi64_case_gen(), moq_vi64_oracle_law)?
+    let mut dcfg = std.prop.config()
+    dcfg.cases = 512
+    std.prop.check(dcfg, moq_datagram_hostile_gen(), moq_datagram_hostile_law)
+}
+
+fn moq_control_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 256))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let kinds: Inline[
+                    u64,
+                    18,
+                ] = [
+                    0x2f00,
+                    0x2,
+                    0x3,
+                    0x4,
+                    0x5,
+                    0x6,
+                    0x7,
+                    0x8,
+                    0xb,
+                    0xd,
+                    0xe,
+                    0xf,
+                    0x10,
+                    0x16,
+                    0x1d,
+                    0x22,
+                    0x50,
+                    0x51,
+                ]
+                let kind = if std.prop.weighted(mut src, 5, 6) {
+                    kinds[std.prop.below(mut src, 18)]
+                } else {
+                    moq_fuzz_vi_value(mut src)
+                }
+                let mode = std.prop.below(mut src, 6)
+                if mode == 0 {
+                    // Allocation-amplification probe: declared frame length > max (65535 .. u64::MAX) with empty body.
+                    let _ = codec.write_vi64(kind, mut out)
+                    let huge = match std.prop.below(mut src, 4) {
+                        0 => codec.DEFAULT_MAX_CONTROL + 1,
+                        1 => 0x10000000u64,
+                        2 => 0x3fffffffffffffffu64,
+                        _ => 0xffffffffffffffffu64,
+                    }
+                    let _ = codec.write_vi64(huge, mut out)
+                } else if mode == 1 {
+                    // Huge parameter count (u64::MAX) or delta-encoding overflow inside a small frame.
+                    let mut body: Bytes = list.new()
+                    let _ = codec.write_vi64(1u64, mut body)
+                    let _ = codec.write_vi64(0u64, mut body)
+                    let _ = codec.write_vi64(1u64, mut body)
+                    list.push(mut body, b'a')
+                    let _ = codec.write_vi64(moq_fuzz_vi_value(mut src), mut body)
+                    let _ = codec.write_vi64(0xffffffffffffffffu64, mut body)
+                    let _ = codec.write_vi64(0xffffffffffffffffu64, mut body)
+                    let _ = codec.write_vi64(0x3u64, mut out)
+                    let _ = codec.write_vi64(list.len(body), mut out)
+                    list.append(mut out, body)
+                } else if mode == 2 {
+                    // RequestError with REDIRECT (0x34) and duplicate/corrupt redirect details.
+                    let mut body: Bytes = list.new()
+                    let _ = codec.write_vi64(0x34u64, mut body)
+                    let _ = codec.write_vi64(0u64, mut body)
+                    let _ = codec.write_vi64(0u64, mut body)
+                    let mut good_redir: Bytes = list.new()
+                    let _ = codec.write_vi64(3u64, mut good_redir)
+                    list.append(mut good_redir, b"uri")
+                    let _ = codec.write_vi64(0u64, mut good_redir)
+                    let _ = codec.write_vi64(0u64, mut good_redir)
+                    // First DETAIL_REDIRECT (kind=1) valid, second (delta=0) corrupt.
+                    let _ = codec.write_vi64(1u64, mut body)
+                    let _ = codec.write_vi64(list.len(good_redir), mut body)
+                    list.append(mut body, good_redir)
+                    let _ = codec.write_vi64(0u64, mut body)
+                    let _ = codec.write_vi64(2u64, mut body)
+                    list.push(mut body, 0xffu8)
+                    list.push(mut body, 0xffu8)
+                    let _ = codec.write_vi64(0x5u64, mut out)
+                    let _ = codec.write_vi64(list.len(body), mut out)
+                    list.append(mut out, body)
+                } else if mode == 3 {
+                    // Setup with bad MAX_CONTROL_MESSAGE_SIZE (< 65535 or trailing bytes) or bad auth token.
+                    let mut body: Bytes = list.new()
+                    let _ = codec.write_vi64(0x09u64, mut body)
+                    let val = std.prop.draw(mut src, std.prop.bytes_of(0, 12))
+                    let _ = codec.write_vi64(list.len(val), mut body)
+                    list.append(mut body, val)
+                    let _ = codec.write_vi64(0x2f00u64, mut out)
+                    let _ = codec.write_vi64(list.len(body), mut out)
+                    list.append(mut out, body)
+                } else {
+                    // Structured frame with known message type and random/varint body.
+                    let mut body: Bytes = list.new()
+                    for _ in 0u64 .. std.prop.below(mut src, 8) {
+                        let _ = codec.write_vi64(moq_fuzz_vi_value(mut src), mut body)
+                    }
+                    let tail = std.prop.draw(mut src, std.prop.bytes_of(0, 32))
+                    list.append(mut body, tail)
+                    let _ = codec.write_vi64(kind, mut out)
+                    let declared = if std.prop.weighted(mut src, 3, 4) {
+                        list.len(body)
+                    } else {
+                        list.len(body) + 1 + std.prop.below(mut src, 16)
+                    }
+                    let _ = codec.write_vi64(declared, mut out)
+                    list.append(mut out, body)
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "moq_ctrl(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn moq_control_hostile_law(wire: Bytes) -> Result[(), String] {
+    let n = list.len(wire)
+    // Also exercise read_key_values, read_token, and read_track_name directly on the same bytes.
+    let mut kat = 0u64
+    let kres = bound bytes 65536 {
+        codec.read_key_values(wire, mut kat, n)
+    }
+    let Ok(kr) = kres else {
+        return Error(string.from("read_key_values exceeded 64 KiB bound"))
+    }
+    if let Ok(kvs) = kr {
+        let mut kre: Bytes = list.new()
+        let Ok(()) = codec.write_key_values(kvs, mut kre) else {
+            return Error(string.from("write_key_values refused decoded key-values"))
+        }
+        let mut kat2 = 0u64
+        let Ok(kvs2) = codec.read_key_values(kre, mut kat2, list.len(kre)) else {
+            return Error(string.from("read_key_values refused re-encoded key-values"))
+        }
+        if kvs2 != kvs {
+            return Error(string.from("key_values did not round-trip identically"))
+        }
+    } else if kat != 0 {
+        return Error(string.from("read_key_values moved cursor on refusal"))
+    }
+    let mut tat = 0u64
+    let tres = bound bytes 65536 {
+        codec.read_token(wire, mut tat, n)
+    }
+    let Ok(tr) = tres else {
+        return Error(string.from("read_token exceeded 64 KiB bound"))
+    }
+    if let Ok(tok) = tr {
+        let mut tre: Bytes = list.new()
+        let Ok(()) = codec.write_token(tok, mut tre) else {
+            return Error(string.from("write_token refused decoded token"))
+        }
+        let mut tat2 = 0u64
+        let Ok(tok2) = codec.read_token(tre, mut tat2, list.len(tre)) else {
+            return Error(string.from("read_token refused re-encoded token"))
+        }
+        if tok2 != tok {
+            return Error(string.from("token did not round-trip identically"))
+        }
+    } else if tat != 0 {
+        return Error(string.from("read_token moved cursor on refusal"))
+    }
+    let mut nat = 0u64
+    let nres = bound bytes 65536 {
+        codec.read_track_name(wire, mut nat, n)
+    }
+    let Ok(nr) = nres else {
+        return Error(string.from("read_track_name exceeded 64 KiB bound"))
+    }
+    if let Ok(tn) = nr {
+        let mut nre: Bytes = list.new()
+        let Ok(()) = codec.write_track_name(tn, mut nre) else {
+            return Error(string.from("write_track_name refused decoded track name"))
+        }
+        let mut nat2 = 0u64
+        let Ok(tn2) = codec.read_track_name(nre, mut nat2, list.len(nre)) else {
+            return Error(string.from("read_track_name refused re-encoded track name"))
+        }
+        if tn2 != tn {
+            return Error(string.from("track_name did not round-trip identically"))
+        }
+    } else if nat != 0 {
+        return Error(string.from("read_track_name moved cursor on refusal"))
+    }
+    // Control message decode under tight allocation bound + differential round-trip.
+    let mut at = 0u64
+    let mres = bound bytes 65536 {
+        codec.read_message(wire, mut at, n, codec.DEFAULT_MAX_CONTROL)
+    }
+    let Ok(mr) = mres else {
+        return Error(string.from("read_message exceeded 64 KiB allocation bound"))
+    }
+    let Ok(msg) = mr else {
+        if at != 0 {
+            return Error(string.from("read_message moved cursor on refusal"))
+        }
+        return Ok(())
+    }
+    if at > n {
+        return Error(string.from("read_message advanced past input end"))
+    }
+    let mut mre: Bytes = list.new()
+    let Ok(()) = codec.write_message(msg, codec.DEFAULT_MAX_CONTROL, mut mre) else {
+        return Error(string.from("write_message refused a message accepted by read_message"))
+    }
+    let mut at2 = 0u64
+    let Ok(msg2) = codec.read_message(mre, mut at2, list.len(mre), codec.DEFAULT_MAX_CONTROL) else {
+        return Error(string.from("read_message refused re-encoded control message"))
+    }
+    if msg2 != msg || at2 != list.len(mre) {
+        return Error(string.from("control message decode->encode->decode diverged"))
+    }
+    Ok(())
+}
+
+fn moq_control_valid_gen() -> std.prop.Gen[codec.Message] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> codec.Message {
+            let id = moq_fuzz_vi_value(mut src)
+            let alias = moq_fuzz_vi_value(mut src)
+            let seg = std.prop.draw(mut src, std.prop.bytes_of(1, 12))
+            let tname = std.prop.draw(mut src, std.prop.bytes_of(1, 12))
+            let mut fields: List[Bytes] = list.new()
+            list.push(mut fields, take seg)
+            let ns = codec.Namespace(take fields)
+            let track = codec.TrackName(ns: clone(ns), name: take tname)
+            let reason = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
+            let mut props: List[codec.KeyValue] = list.new()
+            if std.prop.weighted(mut src, 1, 2) {
+                list.push(mut props, codec.Number(kind: 2, value: std.prop.below(mut src, 1000)))
+            }
+            if std.prop.weighted(mut src, 1, 2) {
+                list.push(
+                    mut props,
+                    codec.Data(kind: 5, value: std.prop.draw(mut src, std.prop.bytes_of(0, 16))),
+                )
+            }
+            match std.prop.below(mut src, 18) {
+                0 => {
+                    let mut opts: List[codec.KeyValue] = list.new()
+                    let mut max_b: Bytes = list.new()
+                    let _ = codec.write_vi64(
+                        codec.DEFAULT_MAX_CONTROL + std.prop.below(mut src, 4096),
+                        mut max_b,
+                    )
+                    list.push(mut opts, codec.Data(kind: 0x09, value: take max_b))
+                    codec.Setup(options: take opts)
+                },
+                1 => codec.Goaway(uri: take reason, timeout: id),
+                2 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.ObjectDeliveryTimeout(100))
+                    list.push(
+                        mut ps,
+                        codec.SubscriberPriority(int.narrow(std.prop.below(mut src, 256))),
+                    )
+                    list.push(
+                        mut ps,
+                        codec
+                            .LocationFilter(codec.AbsoluteStart(
+                            start: codec.Location(group: 1, object: 2),
+                        )),
+                    )
+                    list.push(mut ps, codec.GroupOrder(codec.Descending))
+                    let mut ranges: List[codec.IdRange] = list.new()
+                    list.push(mut ranges, codec.IdRange(start: 0, end: Some(5)))
+                    list.push(mut ranges, codec.IdRange(start: 10, end: None))
+                    list.push(
+                        mut ps,
+                        codec
+                            .RangeFilter(codec.Ranges(
+                            kind: codec.SubgroupIds,
+                            set: 1,
+                            property: 0,
+                            ranges: take ranges,
+                        )),
+                    )
+                    codec.Subscribe(id: id, track: take track, params: take ps)
+                },
+                3 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.Expires(500))
+                    list.push(mut ps, codec.LargestObject(codec.Location(group: 9, object: 3)))
+                    codec.SubscribeOk(alias: alias, params: take ps, properties: take props)
+                },
+                4 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.Paused(std.prop.weighted(mut src, 1, 2)))
+                    codec.PublishStateNotify(params: take ps)
+                },
+                5 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.GroupOrder(codec.Ascending))
+                    codec.Publish(
+                        id: id,
+                        track: take track,
+                        alias: alias,
+                        params: take ps,
+                        properties: take props,
+                    )
+                },
+                6 => codec.PublishDone(status: 1, streams: alias, reason: take reason),
+                7 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.FillTimeout(50))
+                    list.push(
+                        mut ps,
+                        codec
+                            .LocationFilter(codec.GroupEnd(
+                            start: codec.Location(group: 2, object: 0),
+                            end_group: 5,
+                        )),
+                    )
+                    codec.Fetch(id: id, track: take track, params: take ps)
+                },
+                8 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.IncludeProperties(true))
+                    codec.TrackStatus(id: id, track: take track, params: take ps)
+                },
+                9 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.AuthorizationToken(codec.UseAlias(alias: 7)))
+                    codec.PublishNamespace(id: id, prefix: take ns, params: take ps)
+                },
+                10 => codec.SubscribeNamespace(id: id, prefix: take ns, params: list.new()),
+                11 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.IncludeProperties(false))
+                    codec.SubscribeTracks(id: id, prefix: take ns, params: take ps)
+                },
+                12 => codec.NamespaceFound(suffix: take ns, params: list.new()),
+                13 => codec.NamespaceDone(suffix: take ns),
+                14 => codec.PublishSkipped(track: take track),
+                15 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.NewGroupRequest(3))
+                    list.push(mut ps, codec.TrackNamespacePrefix(take ns))
+                    codec.RequestUpdate(id: id, params: take ps)
+                },
+                16 => {
+                    let mut ps: List[codec.Param] = list.new()
+                    list.push(mut ps, codec.Expires(10))
+                    codec.RequestOk(params: take ps, properties: take props)
+                },
+                _ => {
+                    let mut details: List[codec.KeyValue] = list.new()
+                    let rd = result
+                        .unwrap(codec
+                        .redirect_detail(codec.Redirect(uri: b"moq://peer", target: take track)))
+                    list.push(mut details, take rd)
+                    codec.RequestError(
+                        code: 0x34,
+                        retry: 100,
+                        reason: take reason,
+                        details: take details,
+                    )
+                },
+            }
+        },
+        fn(_: codec.Message, mut out: String) {
+            string.push(mut out, "moq_valid_msg")
+        },
+    )
+}
+
+fn moq_control_valid_law(msg: codec.Message) -> Result[(), String] {
+    let mut wire: Bytes = list.new()
+    let Ok(()) = codec.write_message(msg, codec.DEFAULT_MAX_CONTROL, mut wire) else {
+        return Error(string.from("write_message failed on valid generated control message"))
+    }
+    let n = list.len(wire)
+    let mut at = 0u64
+    let Ok(decoded) = codec.read_message(wire, mut at, n, codec.DEFAULT_MAX_CONTROL) else {
+        return Error(string.from("read_message failed on valid generated control message"))
+    }
+    if decoded != msg || at != n {
+        return Error(string.from("valid generated control message did not round-trip identically"))
+    }
+    // Truncating any byte must fail with Truncated and leave cursor unmoved.
+    let mut tat = 0u64
+    if let Error(
+        Truncated,
+    ) = codec.read_message(wire, mut tat, n - 1, codec.DEFAULT_MAX_CONTROL) {} else {
+        return Error(string.from("truncated control message did not return Truncated"))
+    }
+    if tat != 0 {
+        return Error(string.from("truncated control message moved cursor"))
+    }
+    // Re-encoding decoded message must match wire bytes identically.
+    let mut wire2: Bytes = list.new()
+    let Ok(()) = codec.write_message(decoded, codec.DEFAULT_MAX_CONTROL, mut wire2) else {
+        return Error(string.from("second write_message failed"))
+    }
+    if list.compare_bytes(wire, wire2) != Equal {
+        return Error(string.from("control message wire encoding is not canonical"))
+    }
+    Ok(())
+}
+
+fn check_moq_regressions() {
+    // 1. Huge control frame length (u64::MAX) with 0 body bytes must fail with FieldLengthExceeded under bound bytes 0.
+    let mut huge_ctrl: Bytes = list.new()
+    result.unwrap(codec.write_vi64(0x3u64, mut huge_ctrl))
+    result.unwrap(codec.write_vi64(0xffffffffffffffffu64, mut huge_ctrl))
+    let mut at = 0u64
+    let r = bound bytes 0 {
+        codec.read_message(huge_ctrl, mut at, list.len(huge_ctrl), codec.DEFAULT_MAX_CONTROL)
+    }
+    let Ok(Error(FieldLengthExceeded)) = r else {
+        fail("huge control frame length was not rejected zero-alloc with FieldLengthExceeded")
+    }
+    if at != 0 {
+        fail("huge control frame rejection moved cursor")
+    }
+    // 2. Oversized TrackName namespace (> MAX_NAME) must return FieldLengthExceeded rather than underflowing subtraction.
+    let mut big_fields: List[Bytes] = list.new()
+    let mut chunk: Bytes = list.with_capacity(2049)
+    list.fill(mut chunk, 2049, b'x')
+    list.push(mut big_fields, clone(chunk))
+    list.push(mut big_fields, take chunk)
+    let big_tn = codec.TrackName(ns: codec.Namespace(take big_fields), name: b"t")
+    let mut out: Bytes = list.new()
+    if let Error(FieldLengthExceeded) = codec.write_track_name(big_tn, mut out) {} else {
+        fail("oversized namespace in write_track_name did not return FieldLengthExceeded")
+    }
+    // 3. Duplicate DETAIL_REDIRECT where second entry is corrupt must be rejected, not masked by first valid entry.
+    let mut bad_err: Bytes = list.new()
+    let mut body: Bytes = list.new()
+    result.unwrap(codec.write_vi64(0x34u64, mut body))
+    result.unwrap(codec.write_vi64(0u64, mut body))
+    result.unwrap(codec.write_vi64(0u64, mut body))
+    let mut good_redir: Bytes = list.new()
+    result.unwrap(codec.write_vi64(3u64, mut good_redir))
+    list.append(mut good_redir, b"uri")
+    result.unwrap(codec.write_vi64(0u64, mut good_redir))
+    result.unwrap(codec.write_vi64(0u64, mut good_redir))
+    result.unwrap(codec.write_vi64(1u64, mut body))
+    result.unwrap(codec.write_vi64(list.len(good_redir), mut body))
+    list.append(mut body, good_redir)
+    result.unwrap(codec.write_vi64(0u64, mut body))
+    result.unwrap(codec.write_vi64(2u64, mut body))
+    list.push(mut body, 0xffu8)
+    list.push(mut body, 0xffu8)
+    result.unwrap(codec.write_vi64(0x5u64, mut bad_err))
+    result.unwrap(codec.write_vi64(list.len(body), mut bad_err))
+    list.append(mut bad_err, body)
+    let mut rat = 0u64
+    if let Ok(
+        _,
+    ) = codec.read_message(bad_err, mut rat, list.len(bad_err), codec.DEFAULT_MAX_CONTROL) {
+        fail("corrupt second REDIRECT detail was silently accepted")
+    }
+}
+
+/// bug: allocate on huge control frame lengths, underflow oversized namespace subtraction, mask corrupt duplicate REDIRECT details, or diverge between read_message/write_message and wire primitive codecs.
+/// oracle: moqt-23 §8/§9 control message, parameter, key-value, auth token, and track-name framing and canonical round-trip rules across 512 hostile and 256 valid 18-message-type cases.
+@test
+fn moq_control_and_params_fuzz_property() -> Result[(), ()] {
+    check_moq_regressions()
+    let mut hcfg = std.prop.config()
+    hcfg.cases = 512
+    std.prop.check(hcfg, moq_control_hostile_gen(), moq_control_hostile_law)?
+    let mut vcfg = std.prop.config()
+    vcfg.cases = 256
+    std.prop.check(vcfg, moq_control_valid_gen(), moq_control_valid_law)
+}

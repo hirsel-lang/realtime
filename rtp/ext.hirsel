@@ -466,6 +466,9 @@ pub fn stream_kbps(a: Allocation, s: u64) -> Option[u32] noalloc {
         sid -= 1
         if (a.masks[s] & (1u8 << int.narrow(sid))) != 0 {
             let tl: u64 = int.widen(a.temporal[s * 4 + sid])
+            if tl == 0 || tl > 4 {
+                return None
+            }
             return Some(a.kbps[s * 16 + sid * 4 + tl - 1])
         }
     }
@@ -504,14 +507,18 @@ fn parse_allocation(pkt: Bytes, from: u64, end: u64) -> Option[Allocation] {
             return None
         }
         a.masks[0] = pkt[at] >> 4
-        a.masks[1] = pkt[at] & 15
+        if streams > 1 {
+            a.masks[1] = pkt[at] & 15
+        }
         if streams > 2 {
             at += 1
             if at == end {
                 return None
             }
             a.masks[2] = pkt[at] >> 4
-            a.masks[3] = pkt[at] & 15
+            if streams > 3 {
+                a.masks[3] = pkt[at] & 15
+            }
         }
     }
     at += 1
@@ -558,16 +565,13 @@ fn parse_allocation(pkt: Bytes, from: u64, end: u64) -> Option[Allocation] {
                 let mut bits = 0u64
                 let mut more = true
                 while more {
-                    if at == end {
+                    if at == end || bits > 20 {
                         return None
                     }
                     let b = pkt[at]
                     at += 1
                     let low: u64 = int.widen(b & 127)
                     if low != 0 {
-                        if bits > 20 {
-                            return None
-                        }
                         value |= low << bits
                         if value > MAX_KBPS {
                             return None

@@ -396,7 +396,8 @@ fn put_track_name(t: TrackName, empty_ok: bool, mut out: Bytes) -> Result[(), Wi
     if list.len(t.name) == 0 && !empty_ok {
         return Error(ProtocolViolation)
     }
-    if list.len(t.name) > MAX_NAME - namespace_len(t.ns) {
+    let ns_len = namespace_len(t.ns)
+    if ns_len > MAX_NAME || list.len(t.name) > MAX_NAME - ns_len {
         return Error(FieldLengthExceeded)
     }
     put_namespace(t.ns, mut out)?

@@ -1,0 +1,637 @@
+fn sdp_fuzz_num(mut out: Bytes, n: u64) {
+    let mut digits: Inline[u8, 64] = [0; 64]
+    let start = int.radix_digits(n, 10, mut digits)
+    for i in start .. 64 {
+        list.push(mut out, digits[i])
+    }
+}
+
+fn sdp_fuzz_token(mut src: std.prop.Source, min_len: u64, max_len: u64) -> Bytes {
+    let n = min_len + std.prop.below(mut src, max_len - min_len + 1)
+    let mut out: Bytes = list.with_capacity(n)
+    for _ in 0u64 .. n {
+        let pick = std.prop.below(mut src, 64)
+        let ch: u8 = if pick < 26 {
+            b'a' + int.narrow(pick)
+        } else if pick < 52 {
+            b'A' + int.narrow(pick - 26)
+        } else if pick < 62 {
+            b'0' + int.narrow(pick - 52)
+        } else if pick == 62 {
+            b'-'
+        } else {
+            b'_'
+        }
+        list.push(mut out, ch)
+    }
+    take out
+}
+
+fn sdp_fuzz_base_offer() -> Bytes {
+    b"v=0\r\no=- 42 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE a v\r\na=ice-ufrag:ufrag01\r\na=ice-pwd:password0123456789abcdef\r\na=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 192.0.2.1\r\na=mid:a\r\na=sendrecv\r\na=rtcp-mux\r\na=rtpmap:111 opus/48000/2\r\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 192.0.2.1\r\na=mid:v\r\na=sendrecv\r\na=rtcp-mux\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\n"
+}
+
+fn sdp_fuzz_hostile_gen() -> std.prop.Gen[Bytes] {
+    let mut arms: List[std.prop.Gen[Bytes]] = list.new()
+    list.push(mut arms, std.prop.bytes_of(0, 512))
+    list.push(
+        mut arms,
+        std.prop.make(
+            fn(mut src: std.prop.Source) -> Bytes {
+                let mut out: Bytes = list.new()
+                let mode = std.prop.below(mut src, 12)
+                if mode == 0 {
+                    // Missing or duplicate mandatory lines (v=, o=, s=, t=).
+                    let which = std.prop.below(mut src, 8)
+                    if which != 0 {
+                        list.append(mut out, b"v=0\r\n")
+                    }
+                    if which == 4 {
+                        list.append(mut out, b"v=0\r\n")
+                    }
+                    if which != 1 {
+                        list.append(mut out, b"o=- 1 1 IN IP4 0.0.0.0\r\n")
+                    }
+                    if which == 5 {
+                        list.append(mut out, b"o=- 2 2 IN IP4 0.0.0.0\r\n")
+                    }
+                    if which != 2 {
+                        list.append(mut out, b"s=-\r\n")
+                    }
+                    if which == 6 {
+                        list.append(mut out, b"s=dup\r\n")
+                    }
+                    if which != 3 {
+                        list.append(mut out, b"t=0 0\r\n")
+                    }
+                    list.append(
+                        mut out,
+                        b"a=group:BUNDLE v\r\na=ice-ufrag:u\r\na=ice-pwd:p\r\na=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:v\r\na=rtcp-mux\r\na=rtpmap:96 VP8/90000\r\na=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
+                    )
+                    if which == 7 {
+                        // Smuggled session line inside media section.
+                        match std.prop.below(mut src, 4) {
+                            0 => list.append(mut out, b"v=0\r\n"),
+                            1 => list.append(mut out, b"o=- 9 9 IN IP4 0.0.0.0\r\n"),
+                            2 => list.append(mut out, b"s=evil\r\n"),
+                            _ => list.append(mut out, b"t=0 0\r\n"),
+                        }
+                    }
+                } else if mode == 1 {
+                    // Bare \r, \n, NUL, DEL, and control-byte line-type smuggling.
+                    list.append(mut out, sdp_fuzz_base_offer())
+                    match std.prop.below(mut src, 6) {
+                        0 => list.append(mut out, b"\x00=smuggled\r\n"),
+                        1 => list.append(mut out, b"\r=smuggled\r\n"),
+                        2 => list.append(mut out, b"\x7f=smuggled\r\n"),
+                        3 => list.append(mut out, b"1=smuggled\r\n"),
+                        4 => list.append(mut out, b"a=msid:foo\x00bar\r\n"),
+                        _ => list.append(mut out, b"a=msid:foo\rbar\r\n"),
+                    }
+                } else if mode == 2 {
+                    // Huge line/media/format counts and size envelope overflow.
+                    match std.prop.below(mut src, 3) {
+                        0 => {
+                            list.append(mut out, sdp_fuzz_base_offer())
+                            for i in 0u64 .. 66 {
+                                list.append(mut out, b"m=video 0 UDP/TLS/RTP/SAVPF 96\r\na=mid:m")
+                                sdp_fuzz_num(mut out, i)
+                                list.append(mut out, b"\r\n")
+                            }
+                        },
+                        1 => {
+                            list.append(
+                                mut out,
+                                b"v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE v\r\nm=video 9 UDP/TLS/RTP/SAVPF",
+                            )
+                            for i in 0u64 .. 35 {
+                                list.push(mut out, b' ')
+                                sdp_fuzz_num(mut out, 96 + (i % 32))
+                            }
+                            list.append(mut out, b"\r\na=mid:v\r\na=rtcp-mux\r\n")
+                        },
+                        _ => {
+                            list.append(mut out, sdp_fuzz_base_offer())
+                            list.append(mut out, b"a=pad:")
+                            list.fill(mut out, 32100, b'A')
+                            list.append(mut out, b"\r\n")
+                        },
+                    }
+                } else if mode == 3 {
+                    // Malformed a=fingerprint / a=ice-ufrag / a=ice-pwd / a=setup.
+                    list.append(mut out, sdp_fuzz_base_offer())
+                    match std.prop.below(mut src, 6) {
+                        0 => list.append(mut out, b"a=fingerprint:sha-256 ZZ:11:22\r\n"),
+                        1 => list.append(
+                            mut out,
+                            b"a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF extra\r\n",
+                        ),
+                        2 => list.append(mut out, b"a=ice-ufrag:bad space\r\n"),
+                        3 => list.append(mut out, b"a=ice-pwd:\r\n"),
+                        4 => list.append(mut out, b"a=setup:bogus\r\n"),
+                        _ => list.append(mut out, b"a=fingerprint:\r\n"),
+                    }
+                } else if mode == 4 {
+                    // Malformed or overflowing a=candidate.
+                    list.append(mut out, sdp_fuzz_base_offer())
+                    match std.prop.below(mut src, 6) {
+                        0 => list.append(
+                            mut out,
+                            b"a=candidate:1 1 udp 4294967296 192.0.2.1 5000 typ host\r\n",
+                        ),
+                        1 => list.append(
+                            mut out,
+                            b"a=candidate:1 1 udp 2130706431 192.0.2.1 65536 typ host\r\n",
+                        ),
+                        2 => list.append(
+                            mut out,
+                            b"a=candidate:1 0 udp 2130706431 192.0.2.1 5000 typ host\r\n",
+                        ),
+                        3 => list.append(
+                            mut out,
+                            b"a=candidate:1 1 udp 2130706431 192.0.2.1 5000 nottyp host\r\n",
+                        ),
+                        4 => list.append(
+                            mut out,
+                            b"a=candidate:1 1 udp 2130706431 192.0.2.1 5000 typ host dangling\r\n",
+                        ),
+                        _ => list.append(mut out, b"a=candidate:short\r\n"),
+                    }
+                } else if mode == 5 {
+                    // Malformed/overflowing a=rtpmap, a=fmtp, a=ssrc, a=ssrc-group, a=extmap, b=.
+                    list.append(mut out, sdp_fuzz_base_offer())
+                    match std.prop.below(mut src, 9) {
+                        0 => list.append(mut out, b"a=rtpmap:96 VP8/4294967296\r\n"),
+                        1 => list.append(mut out, b"a=rtpmap:96 VP8/0\r\n"),
+                        2 => list.append(mut out, b"a=rtpmap:128 VP8/90000\r\n"),
+                        3 => list.append(mut out, b"a=fmtp:96 \r\n"),
+                        4 => list.append(mut out, b"a=ssrc:4294967296 label:overflow\r\n"),
+                        5 => list.append(mut out, b"a=ssrc:999999999999999999999999 cname:x\r\n"),
+                        6 => list.append(mut out, b"a=ssrc-group:FID 1 4294967296\r\n"),
+                        7 => list.append(
+                            mut out,
+                            b"a=extmap:0 urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
+                        ),
+                        _ => list.append(mut out, b"b=AS:18446744073709551616\r\n"),
+                    }
+                } else if mode == 6 {
+                    // Integer overflows in ports, origin, time, extmap id, and whitespace on m=application.
+                    match std.prop.below(mut src, 5) {
+                        0 => list.append(
+                            mut out,
+                            b"v=0\r\no=- 18446744073709551616 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE\r\n",
+                        ),
+                        1 => list.append(
+                            mut out,
+                            b"v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 18446744073709551616\r\na=group:BUNDLE\r\n",
+                        ),
+                        2 => {
+                            list.append(mut out, sdp_fuzz_base_offer())
+                            list.append(
+                                mut out,
+                                b"m=video 65536 UDP/TLS/RTP/SAVPF 96\r\na=mid:x\r\n",
+                            )
+                        },
+                        3 => {
+                            list.append(mut out, sdp_fuzz_base_offer())
+                            list.append(
+                                mut out,
+                                b"a=extmap:256 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n",
+                            )
+                        },
+                        _ => {
+                            list.append(
+                                mut out,
+                                b"v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE d\r\na=ice-ufrag:u\r\na=ice-pwd:p\r\na=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\nm= application 9 UDP/DTLS/SCTP webrtc-datachannel \r\na=mid:d\r\n",
+                            )
+                        },
+                    }
+                } else {
+                    // Random splicing & byte mutation of a valid SDP.
+                    list.append(mut out, sdp_fuzz_base_offer())
+                    let edits = 1 + std.prop.below(mut src, 5)
+                    for _ in 0u64 .. edits {
+                        let len = list.len(out)
+                        if len == 0 {
+                            break
+                        }
+                        let pos = std.prop.below(mut src, len)
+                        match std.prop.below(mut src, 4) {
+                            0 => {
+                                let byte: u8 = int.narrow(std.prop.below(mut src, 256))
+                                out[pos] = byte
+                            },
+                            1 => {
+                                let _ = list.remove(mut out, pos)
+                            },
+                            2 => {
+                                list.truncate(mut out, pos)
+                            },
+                            _ => {
+                                let extra = std.prop.draw(mut src, std.prop.bytes_of(0, 24))
+                                list.append(mut out, extra)
+                            },
+                        }
+                    }
+                }
+                take out
+            },
+            fn(b: Bytes, mut out: String) {
+                string.push(mut out, "sdp_hostile(len=")
+                string.push(mut out, "\(list.len(b))")
+                string.push(mut out, ")")
+            },
+        ),
+    )
+    std.prop.one_of(take arms)
+}
+
+fn sdp_fuzz_valid_gen() -> std.prop.Gen[Bytes] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> Bytes {
+            let nl = if std.prop.weighted(mut src, 1, 2) {
+                b"\r\n"
+            } else {
+                b"\n"
+            }
+            let has_audio = std.prop.weighted(mut src, 3, 4)
+            let has_video = std.prop.weighted(mut src, 3, 4)
+            let has_app = std.prop.weighted(mut src, 1, 2)
+            let has_rejected = std.prop.weighted(mut src, 1, 3)
+            let use_h264 = std.prop.weighted(mut src, 1, 2)
+            let use_rids = has_video && std.prop.weighted(mut src, 1, 2)
+            let use_bw = std.prop.weighted(mut src, 1, 2)
+            let sess_hi = std.prop.below(mut src, 0x100000000)
+            let sess_lo = std.prop.below(mut src, 0x100000000)
+            let origin_sess = (sess_hi << 32) | sess_lo
+            let origin_ver = std.prop.below(mut src, 100000)
+            let ufrag = sdp_fuzz_token(mut src, 4, 12)
+            let pwd = sdp_fuzz_token(mut src, 22, 32)
+            let mut out: Bytes = list.new()
+            list.append(mut out, b"v=0")
+            list.append(mut out, nl)
+            list.append(mut out, b"o=- ")
+            sdp_fuzz_num(mut out, origin_sess)
+            list.push(mut out, b' ')
+            sdp_fuzz_num(mut out, origin_ver)
+            list.append(mut out, b" IN IP4 0.0.0.0")
+            list.append(mut out, nl)
+            list.append(mut out, b"s=-")
+            list.append(mut out, nl)
+            list.append(mut out, b"t=0 0")
+            list.append(mut out, nl)
+            if use_bw {
+                list.append(mut out, b"b=AS:")
+                sdp_fuzz_num(mut out, 64 + std.prop.below(mut src, 5000))
+                list.append(mut out, nl)
+            }
+            list.append(mut out, b"a=group:BUNDLE")
+            if has_audio {
+                list.append(mut out, b" a0")
+            }
+            if has_video {
+                list.append(mut out, b" v1")
+            }
+            if has_app {
+                list.append(mut out, b" d2")
+            }
+            list.append(mut out, nl)
+            if std.prop.weighted(mut src, 1, 2) {
+                list.append(mut out, b"a=extmap-allow-mixed")
+                list.append(mut out, nl)
+            }
+            list.append(mut out, b"a=ice-ufrag:")
+            list.append(mut out, ufrag)
+            list.append(mut out, nl)
+            list.append(mut out, b"a=ice-pwd:")
+            list.append(mut out, pwd)
+            list.append(mut out, nl)
+            list.append(
+                mut out,
+                b"a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+            )
+            list.append(mut out, nl)
+            list.append(mut out, b"a=setup:actpass")
+            list.append(mut out, nl)
+            let mut first_live = true
+            if has_audio {
+                let port = 1 + std.prop.below(mut src, 65535)
+                list.append(mut out, b"m=audio ")
+                sdp_fuzz_num(mut out, port)
+                list.append(mut out, b" UDP/TLS/RTP/SAVPF 111 63")
+                list.append(mut out, nl)
+                list.append(mut out, b"c=IN IP4 192.0.2.10")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=mid:a0")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=sendrecv")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtcp-mux")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtpmap:111 opus/48000/2")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=fmtp:111 minptime=10;useinbandfec=1")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtpmap:63 red/48000/2")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=fmtp:63 111/111")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=extmap:2 urn:ietf:params:rtp-hdrext:ssrc-audio-level")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=ssrc:1001 cname:audio-cname")
+                list.append(mut out, nl)
+                if first_live {
+                    list.append(mut out, b"a=candidate:1 1 udp 2130706431 192.0.2.10 ")
+                    sdp_fuzz_num(mut out, port)
+                    list.append(mut out, b" typ host")
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=end-of-candidates")
+                    list.append(mut out, nl)
+                    first_live = false
+                }
+            }
+            if has_video {
+                let port = 1 + std.prop.below(mut src, 65535)
+                let bundle_only = !first_live && std.prop.weighted(mut src, 1, 3)
+                list.append(mut out, b"m=video ")
+                if bundle_only {
+                    list.push(mut out, b'0')
+                } else {
+                    sdp_fuzz_num(mut out, port)
+                }
+                list.append(mut out, b" UDP/TLS/RTP/SAVPF 96 97")
+                if use_h264 {
+                    list.append(mut out, b" 102 103")
+                }
+                list.append(mut out, nl)
+                list.append(mut out, b"c=IN IP4 192.0.2.10")
+                list.append(mut out, nl)
+                if use_bw {
+                    list.append(mut out, b"b=TIAS:")
+                    sdp_fuzz_num(mut out, 100000 + std.prop.below(mut src, 4000000))
+                    list.append(mut out, nl)
+                }
+                list.append(mut out, b"a=mid:v1")
+                list.append(mut out, nl)
+                if bundle_only {
+                    list.append(mut out, b"a=bundle-only")
+                    list.append(mut out, nl)
+                }
+                list.append(mut out, b"a=sendrecv")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtcp-mux")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtpmap:96 VP8/90000")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtcp-fb:96 nack pli")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=rtpmap:97 rtx/90000")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=fmtp:97 apt=96")
+                list.append(mut out, nl)
+                if use_h264 {
+                    list.append(mut out, b"a=rtpmap:102 H264/90000")
+                    list.append(mut out, nl)
+                    list.append(
+                        mut out,
+                        b"a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+                    )
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=rtpmap:103 rtx/90000")
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=fmtp:103 apt=102")
+                    list.append(mut out, nl)
+                }
+                list.append(mut out, b"a=extmap:1 urn:ietf:params:rtp-hdrext:sdes:mid")
+                list.append(mut out, nl)
+                list.append(
+                    mut out,
+                    b"a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+                )
+                list.append(mut out, nl)
+                list.append(mut out, b"a=ssrc-group:FID 2001 2002")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=ssrc:2001 cname:video-cname")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=ssrc:2002 cname:video-cname")
+                list.append(mut out, nl)
+                if use_rids {
+                    list.append(
+                        mut out,
+                        b"a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+                    )
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=rid:q send")
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=rid:h send")
+                    list.append(mut out, nl)
+                    list.append(mut out, b"a=simulcast:send q;h")
+                    list.append(mut out, nl)
+                }
+                if first_live {
+                    list.append(mut out, b"a=candidate:1 1 udp 2130706431 192.0.2.10 ")
+                    sdp_fuzz_num(mut out, port)
+                    list.append(mut out, b" typ host")
+                    list.append(mut out, nl)
+                    first_live = false
+                }
+            }
+            if has_app {
+                let port = 1 + std.prop.below(mut src, 65535)
+                list.append(mut out, b"m=application ")
+                sdp_fuzz_num(mut out, port)
+                list.append(mut out, b" UDP/DTLS/SCTP webrtc-datachannel")
+                list.append(mut out, nl)
+                list.append(mut out, b"c=IN IP4 192.0.2.10")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=mid:d2")
+                list.append(mut out, nl)
+                if first_live {
+                    list.append(mut out, b"a=candidate:1 1 udp 2130706431 192.0.2.10 ")
+                    sdp_fuzz_num(mut out, port)
+                    list.append(mut out, b" typ host")
+                    list.append(mut out, nl)
+                    first_live = false
+                }
+            }
+            if has_rejected {
+                list.append(mut out, b"m=video 0 UDP/TLS/RTP/SAVPF 96")
+                list.append(mut out, nl)
+                list.append(mut out, b"c=IN IP4 0.0.0.0")
+                list.append(mut out, nl)
+                list.append(mut out, b"a=mid:rej")
+                list.append(mut out, nl)
+            }
+            take out
+        },
+        fn(b: Bytes, mut out: String) {
+            string.push(mut out, "sdp_valid(len=")
+            string.push(mut out, "\(list.len(b))")
+            string.push(mut out, ")")
+        },
+    )
+}
+
+fn sdp_hostile_law(text: Bytes) -> Result[(), String] {
+    let mut d = sdp.description()
+    let parsed = bound bytes 131072 {
+        sdp.parse(text, mut d)
+    }
+    let res = match parsed {
+        Ok(r) => r,
+        Error(cap) => {
+            let mut msg = string.from("sdp.parse exceeded 128 KiB bound: req=")
+            string.push(mut msg, "\(cap.requested)")
+            string.push(mut msg, " avail=")
+            string.push(mut msg, "\(cap.available)")
+            return Error(msg)
+        },
+    }
+    let Ok(()) = res else {
+        return Ok(())
+    }
+    // Every accepted SDP must serialize cleanly and reach a canonical fixed point on re-parse -> write.
+    let mut w1: Bytes = list.new()
+    let Ok(_) = sdp.write(d, mut w1) else {
+        return Error(string.from("sdp.write refused a Description accepted by sdp.parse"))
+    }
+    let mut d2 = sdp.description()
+    let Ok(()) = sdp.parse(w1, mut d2) else {
+        return Error(string.from("sdp.parse refused canonical SDP produced by sdp.write"))
+    }
+    let mut w2: Bytes = list.new()
+    let Ok(_) = sdp.write(d2, mut w2) else {
+        return Error(string.from("second sdp.write failed on canonical Description"))
+    }
+    if list.compare_bytes(w1, w2) != Equal {
+        return Error(string.from(
+            "sdp parse->write->parse->write did not reach a canonical fixed point",
+        ))
+    }
+    // Negotiation on any accepted hostile SDP must also never trap and any accepted answer must round-trip.
+    let local = local_end(1)
+    let mut reply = sdp.description()
+    let mut agreed = sdp.negotiated(local)
+    if let Ok(()) = sdp.answer(sdp.default_policy(), None, d, local, mut reply, mut agreed) {
+        let mut aw1: Bytes = list.new()
+        let Ok(_) = sdp.write(reply, mut aw1) else {
+            return Error(string.from("sdp.write refused an answer produced by sdp.answer"))
+        }
+        let mut r2 = sdp.description()
+        let Ok(()) = sdp.parse(aw1, mut r2) else {
+            return Error(string.from("sdp.parse refused an answer serialized by sdp.write"))
+        }
+    }
+    Ok(())
+}
+
+fn sdp_valid_roundtrip_law(text: Bytes) -> Result[(), String] {
+    let mut d = sdp.description()
+    let Ok(()) = sdp.parse(text, mut d) else {
+        return Error(string.from("sdp.parse refused a valid generated SDP"))
+    }
+    let mut w1: Bytes = list.new()
+    let Ok(_) = sdp.write(d, mut w1) else {
+        return Error(string.from("sdp.write failed on valid generated SDP"))
+    }
+    let mut d2 = sdp.description()
+    let Ok(()) = sdp.parse(w1, mut d2) else {
+        return Error(string.from("re-parse failed on valid generated SDP"))
+    }
+    let mut w2: Bytes = list.new()
+    let Ok(_) = sdp.write(d2, mut w2) else {
+        return Error(string.from("second write failed on valid generated SDP"))
+    }
+    if list.compare_bytes(w1, w2) != Equal {
+        return Error(string.from("valid SDP write->parse->write diverged"))
+    }
+    let local = local_end(1)
+    let mut reply = sdp.description()
+    let mut agreed = sdp.negotiated(local)
+    let Ok(()) = sdp.answer(sdp.default_policy(), None, d, local, mut reply, mut agreed) else {
+        return Error(string.from("sdp.answer failed on valid generated SDP"))
+    }
+    let mut aw1: Bytes = list.new()
+    let Ok(_) = sdp.write(reply, mut aw1) else {
+        return Error(string.from("sdp.write failed on answer to valid SDP"))
+    }
+    let mut r2 = sdp.description()
+    let Ok(()) = sdp.parse(aw1, mut r2) else {
+        return Error(string.from("sdp.parse failed on answer wire bytes"))
+    }
+    let mut aw2: Bytes = list.new()
+    let Ok(_) = sdp.write(r2, mut aw2) else {
+        return Error(string.from("second sdp.write failed on answer"))
+    }
+    if list.compare_bytes(aw1, aw2) != Equal {
+        return Error(string.from("answer write->parse->write diverged"))
+    }
+    Ok(())
+}
+
+fn check_sdp_smuggling_oracle() {
+    let mut d = sdp.description()
+    let base = sdp_fuzz_base_offer()
+    let bad_lines: List[
+        Bytes,
+    ] = [
+        b"\x00=smuggled\r\n",
+        b"\r=smuggled\r\n",
+        b"\x7f=smuggled\r\n",
+        b"1=smuggled\r\n",
+        b"v=0\r\n",
+        b"o=- 99 1 IN IP4 0.0.0.0\r\n",
+        b"s=smuggled\r\n",
+        b"t=0 0\r\n",
+        b"a=msid:abc\x00def\r\n",
+        b"a=msid:abc\rdef\r\n",
+        b"a=ssrc:4294967296 label:overflow\r\n",
+        b"a=ssrc:notanumber label:bad\r\n",
+        b"b=AS:18446744073709551616\r\n",
+        b"b=AS:-1\r\n",
+        b"b=missingcolon\r\n",
+        b"a=rtpmap:96 VP8/4294967296\r\n",
+        b"a=rtpmap:96 VP8/0\r\n",
+        b"a=rtpmap:96 malformed\r\n",
+        b"a=candidate:1 1 udp 4294967296 192.0.2.1 5000 typ host\r\n",
+        b"a=candidate:1 1 udp 2130706431 192.0.2.1 65536 typ host\r\n",
+        b"a=candidate:1 0 udp 2130706431 192.0.2.1 5000 typ host\r\n",
+        b"a=candidate:short\r\n",
+    ]
+    for line in bad_lines {
+        let mut pkt = clone(base)
+        list.append(mut pkt, line)
+        if let Ok(()) = sdp.parse(pkt, mut d) {
+            fail("smuggled or overflowing SDP line was accepted")
+        }
+    }
+    // Leading/trailing whitespace on m=application must preserve exact fallback without duplicating protocol.
+    let app_ws =
+        b"v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE d\r\na=ice-ufrag:u\r\na=ice-pwd:p\r\na=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\nm= application 9 UDP/DTLS/SCTP webrtc-datachannel \r\na=mid:d\r\n"
+    result.unwrap(sdp.parse(app_ws, mut d))
+    if list.compare_bytes(d.sections[0].fallback, b"webrtc-datachannel") != Equal {
+        fail("m=application leading whitespace corrupted fallback")
+    }
+    let mut out: Bytes = list.new()
+    let _ = result.unwrap(sdp.write(d, mut out))
+    let mut d2 = sdp.description()
+    result.unwrap(sdp.parse(out, mut d2))
+    if list.compare_bytes(d2.sections[0].fallback, b"webrtc-datachannel") != Equal {
+        fail("m=application round-trip corrupted fallback")
+    }
+}
+
+/// bug: accept smuggled line-types, control/NUL/bare-CR injection, integer overflows in ports/PTs/SSRCs/bandwidths/candidates, or parse an SDP that fails canonical write->parse->write round-trip.
+/// oracle: RFC 8866, RFC 8829, and RFC 8839 SDP grammar and canonical round-trip fixed point across 256 hostile/mutated and 128 valid generated multi-section SDPs plus explicit smuggling regressions.
+@test
+fn sdp_fuzz_smuggling_and_roundtrip_property() -> Result[(), ()] {
+    check_sdp_smuggling_oracle()
+    let mut hcfg = std.prop.config()
+    hcfg.cases = 256
+    std.prop.check(hcfg, sdp_fuzz_hostile_gen(), sdp_hostile_law)?
+    let mut vcfg = std.prop.config()
+    vcfg.cases = 128
+    std.prop.check(vcfg, sdp_fuzz_valid_gen(), sdp_valid_roundtrip_law)
+}

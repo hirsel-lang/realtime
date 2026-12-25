@@ -123,6 +123,8 @@ jobs:
         hirsel.ai/moq@2/laws/funded_session
         hirsel.ai/moq@2/laws/goaway_drains_once_and_only_a_server_redirects
         hirsel.ai/moq@2/laws/mixed_relay_routes_pooled_sessions_and_fences_track
+        hirsel.ai/moq@2/laws/moq_control_and_params_fuzz_property
+        hirsel.ai/moq@2/laws/moq_vi64_and_datagram_fuzz_property
         hirsel.ai/moq@2/laws/nested_immutable_track_properties_end_session
         hirsel.ai/moq@2/laws/object_bytes_and_no_preread_reserve
         hirsel.ai/moq@2/laws/one_upstream_per_track
@@ -181,8 +183,10 @@ jobs:
         hirsel.ai/rtp@1/laws/rewrite_continuity
         hirsel.ai/rtp@1/laws/rewrite_late
         hirsel.ai/rtp@1/laws/rewrite_pad
+        hirsel.ai/rtp@1/laws/rtcp_compound_and_seq_wrap_fuzz_property
         hirsel.ai/rtp@1/laws/rtcp_compound_rules
         hirsel.ai/rtp@1/laws/rtcp_twcc_loss_totality_property
+        hirsel.ai/rtp@1/laws/rtp_header_ext_fuzz_and_oracle_property
         hirsel.ai/rtp@1/laws/rtp_operator_profile
         hirsel.ai/rtp@1/laws/rtt_example
         hirsel.ai/rtp@1/laws/rtx_layout
@@ -231,13 +235,16 @@ jobs:
         hirsel.ai/srtp@1/laws/rtx_protected
         hirsel.ai/srtp@1/laws/sender_index_monotone
         hirsel.ai/srtp@1/laws/srtcp_trailer_order
+        hirsel.ai/srtp@1/laws/srtp_wire_fuzz_and_roc_wrap_property
         hirsel.ai/srtp@1/laws/streams_after_auth
         hirsel.ai/stun_ice@1/laws/binding_vectors
         hirsel.ai/stun_ice@1/laws/full_connectivity
+        hirsel.ai/stun_ice@1/laws/ice_wire_fuzz_property
         hirsel.ai/stun_ice@1/laws/lite_nat_rebinding
         hirsel.ai/stun_ice@1/laws/lite_peer_signaling
         hirsel.ai/stun_ice@1/laws/long_term_key_vectors
         hirsel.ai/stun_ice@1/laws/minted_credentials
+        hirsel.ai/stun_ice@1/laws/stun_wire_fuzz_and_oracle_property
         hirsel.ai/turn@1/laws/allocate_check_order
         hirsel.ai/turn@1/laws/allocation_password_algorithm
         hirsel.ai/turn@1/laws/bid_down_refused
@@ -351,6 +358,7 @@ jobs:
         hirsel.ai/webrtc_sfu@2/laws/rsize_nack_is_answered_with_rtx
         hirsel.ai/webrtc_sfu@2/laws/sdp_browser_offers
         hirsel.ai/webrtc_sfu@2/laws/sdp_descriptor_on_av1_only
+        hirsel.ai/webrtc_sfu@2/laws/sdp_fuzz_smuggling_and_roundtrip_property
         hirsel.ai/webrtc_sfu@2/laws/sdp_negotiate_no_ice_credentials
         hirsel.ai/webrtc_sfu@2/laws/sdp_opus_fmtp_per_section
         hirsel.ai/webrtc_sfu@2/laws/sdp_opus_reused_section_announces_ssrc
