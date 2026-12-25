@@ -415,7 +415,8 @@ jobs:
         store=$RUNNER_TEMP/hirsel-packages
         udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'
         mkdir -p "$RUNNER_TEMP/web"
-        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser
+        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser \
+          --approve sha256:0f6ac6f24bc52edbf3d7ece610b37dc1b738c8cf624bf9f8fa127cb4e6dc5a7e
         hirsel build webrtc_sfu/service --frozen --package-store "$store" -o webrtc_sfu-service \
           --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random \
           --grant Telemetry --grant Stdout --grant Stderr \

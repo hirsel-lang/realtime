@@ -100,7 +100,8 @@ jobs:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
           STORE: ${{ steps.store.outputs.path }}
         run: |
-          "$HIRSEL_ROOT/hirsel" build webtransport/browser --frozen --package-store "$STORE" -o "$RUNNER_TEMP/echo"
+          "$HIRSEL_ROOT/hirsel" build webtransport/browser --frozen --package-store "$STORE" -o "$RUNNER_TEMP/echo" \
+            --approve sha256:0f6ac6f24bc52edbf3d7ece610b37dc1b738c8cf624bf9f8fa127cb4e6dc5a7e
           npm install --ignore-scripts --no-save --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
           node_modules/.bin/playwright-core install $BROWSERS
           node webtransport/browser/browser_echo.mjs "$RUNNER_TEMP/echo" $BROWSERS
