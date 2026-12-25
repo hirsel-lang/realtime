@@ -158,6 +158,7 @@ fn bare_request(
         priority: 128,
         group_order: Ascending,
         paused: false,
+        goaway_received: false,
         sub_obj_timeout_ms: 0,
         sub_sg_timeout_ms: 0,
         pub_obj_timeout_ms: 0,
@@ -236,17 +237,20 @@ fn park_peer_opener[D](
 }
 
 fn bidi_head_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: List[Event]) {
-    let stream = s.peer_bidi_heads[idx].stream
+    let stream = s.peer_bidi_heads.keys[idx]
     let max_cap = local_max_control(s) + 32
-    let (fin, reset) = tx_read_more(s.link, mut io, stream, mut s.peer_bidi_heads[idx].buf, max_cap)
+    let (
+        fin,
+        reset,
+    ) = tx_read_more(s.link, mut io, stream, mut s.peer_bidi_heads.rows[idx].buf, max_cap)
     if reset != None {
-        let _ = list.remove(mut s.peer_bidi_heads, idx)
+        let _ = remove_row(mut s.peer_bidi_heads, idx)
         return
     }
     let mut at = 0u64
-    let len = list.len(s.peer_bidi_heads[idx].buf)
+    let len = list.len(s.peer_bidi_heads.rows[idx].buf)
     let msg = match codec.read_message(
-        s.peer_bidi_heads[idx].buf,
+        s.peer_bidi_heads.rows[idx].buf,
         mut at,
         len,
         local_max_control(s),
@@ -254,18 +258,18 @@ fn bidi_head_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: L
         Ok(take m) => take m,
         Error(Truncated) => {
             if fin {
-                let _ = list.remove(mut s.peer_bidi_heads, idx)
+                let _ = remove_row(mut s.peer_bidi_heads, idx)
                 tx_reset(s.link, mut io, stream, RESET_CANCELLED, 0)
             }
             return
         },
         Error(e) => {
-            let _ = list.remove(mut s.peer_bidi_heads, idx)
+            let _ = remove_row(mut s.peer_bidi_heads, idx)
             fail_session(mut s, mut io, refusal_code(e), b"bad request message", mut out)
             return
         },
     }
-    let UniHead(stream: _, buf: take rest, fin: _) = list.remove(mut s.peer_bidi_heads, idx)
+    let UniHead(buf: take rest, fin: _) = remove_row(mut s.peer_bidi_heads, idx)
     let mut rbuf = take rest
     list.drop_prefix(mut rbuf, at)
     open_peer_request(mut s, mut io, stream, take msg, take rbuf, fin, mut out)
@@ -377,6 +381,7 @@ fn open_peer_request[D](
                 priority: prio,
                 group_order: go,
                 paused: paused,
+                goaway_received: false,
                 sub_obj_timeout_ms: obj_to,
                 sub_sg_timeout_ms: sg_to,
                 pub_obj_timeout_ms: 0,
@@ -477,6 +482,7 @@ fn open_peer_request[D](
                 priority: 128,
                 group_order: def_order,
                 paused: false,
+                goaway_received: false,
                 sub_obj_timeout_ms: 0,
                 sub_sg_timeout_ms: 0,
                 pub_obj_timeout_ms: p_obj,
@@ -587,6 +593,7 @@ fn open_peer_request[D](
                 priority: prio,
                 group_order: go,
                 paused: false,
+                goaway_received: false,
                 sub_obj_timeout_ms: 0,
                 sub_sg_timeout_ms: 0,
                 pub_obj_timeout_ms: 0,
@@ -1161,6 +1168,22 @@ fn on_request_message[D](
                 fail_session(mut s, mut io, ERR_ROLE_VIOLATION, b"server got goaway uri", mut out)
                 return
             }
+            // moqt-23 §9.2: only the receiver of a request moves it, once.
+            if !local {
+                fail_session(
+                    mut s,
+                    mut io,
+                    ERR_PROTOCOL_VIOLATION,
+                    b"goaway from the requester",
+                    mut out,
+                )
+                return
+            }
+            if s.requests[idx].goaway_received {
+                fail_session(mut s, mut io, ERR_UNEXPECTED_MESSAGE, b"duplicate goaway", mut out)
+                return
+            }
+            s.requests[idx].goaway_received = true
             list.push(mut out, Goaway(uri: uri))
         },
         _ => {
@@ -1193,14 +1216,14 @@ fn remove_request[D](mut s: Session, mut io: LinkIo[D], idx: u64) {
         }
     }
     let mut i = 0u64
-    while i < list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].req_id == req_id {
-            let st = s.tx_subgroups[i].stream
-            let rel = s.tx_subgroups[i].header_len
+    while i < list.len(s.tx_subgroups.rows) {
+        if s.tx_subgroups.rows[i].req_id == req_id {
+            let st = s.tx_subgroups.keys[i]
+            let rel = s.tx_subgroups.rows[i].header_len
             // A queued FIN does not settle the stream's retransmissions.
             tx_reset(s.link, mut io, st, RESET_CANCELLED, rel)
             drop_outgoing(mut s, st)
-            let _ = list.remove(mut s.tx_subgroups, i)
+            let _ = remove_tx_subgroup_at(mut s, i)
         } else {
             i += 1
         }
@@ -1430,6 +1453,7 @@ fn open_subscribe[D](
         priority: priority,
         group_order: group_order,
         paused: false,
+        goaway_received: false,
         sub_obj_timeout_ms: obj_timeout_ms,
         sub_sg_timeout_ms: sg_timeout_ms,
         pub_obj_timeout_ms: 0,
@@ -1516,6 +1540,7 @@ pub fn fetch[D](
         priority: priority,
         group_order: group_order,
         paused: false,
+        goaway_received: false,
         sub_obj_timeout_ms: 0,
         sub_sg_timeout_ms: 0,
         pub_obj_timeout_ms: 0,
@@ -1590,6 +1615,7 @@ pub fn publish_namespace[D](
         priority: 128,
         group_order: Ascending,
         paused: false,
+        goaway_received: false,
         sub_obj_timeout_ms: 0,
         sub_sg_timeout_ms: 0,
         pub_obj_timeout_ms: 0,
@@ -1964,9 +1990,9 @@ pub fn end_track[D](mut s: Session, mut io: LinkIo[D], track: codec.TrackName, c
         }
     }
     let mut j = 0u64
-    while j < list.len(s.tx_subgroups) {
-        if s.tx_subgroups[j].track == track {
-            let _ = list.remove(mut s.tx_subgroups, j)
+    while j < list.len(s.tx_subgroups.rows) {
+        if s.tx_subgroups.rows[j].track == track {
+            let _ = remove_tx_subgroup_at(mut s, j)
         } else {
             j += 1
         }

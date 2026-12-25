@@ -179,12 +179,12 @@ type Owned {
     consumed: u64,
     discarded: bool,
     reset: bool,
-    waiting: u64,
     recv: bool,
     send: bool
 }
 
-/// The HTTP/3 reader leaves capsule bytes in QUIC until a session accepts them.
+/// The HTTP/3 reader leaves capsule bytes in QUIC until a session accepts them. waiting maps
+/// each stream blocked on session credit to the bytes it needs before it is Writable again.
 type Session {
     id: quic.StreamId,
     draft: Draft,
@@ -195,14 +195,15 @@ type Session {
     drained: bool,
     streams: List[Owned],
     stream_slots: Map[quic.StreamId, u64],
+    waiting: Map[quic.StreamId, u64],
     rx: Credit,
     tx: Credit
 }
 
-/// Bytes a stream did not take yet, sent on its next Writable.
+/// Bytes from sent on that a stream did not take yet, sent on its next Writable.
 type Outgoing {
-    id: quic.StreamId,
     data: Bytes,
+    sent: u64,
     fin: bool
 }
 
@@ -217,7 +218,6 @@ type ClosingConnect {
 /// A peer stream whose leading varints are not whole yet: its type (uni) or signal (bidi),
 /// then, once kind is 0x54 or 0x41, its session id (WT-4).
 type Head {
-    id: quic.StreamId,
     bidi: bool,
     buf: Bytes,
     kind: Option[u64],
@@ -228,16 +228,20 @@ type Head {
 /// A peer WT stream whose session is not live yet, held by its header alone (WT-4).
 type Parked {
     id: quic.StreamId,
-    sid: u64,
     since: u64,
     header: u64,
     reset: Option[ResetInfo]
 }
 
 type ParkedDatagram {
-    sid: u64,
     data: quic.PayloadSlice,
     since: u64
+}
+
+/// What waits for one session, in arrival order.
+type ParkedSession {
+    streams: List[Parked],
+    datagrams: List[ParkedDatagram]
 }
 
 type Destination {
@@ -262,14 +266,15 @@ type Conn {
     encode: h3.qpack.Encoder,
     encoder_buf: Bytes,
     decoder_buf: Bytes,
-    heads: List[Head],
-    parked: List[Parked],
-    parked_datagrams: List[ParkedDatagram],
+    heads: Map[quic.StreamId, Head],
+    parked: Map[u64, ParkedSession],
+    parked_streams: u64,
+    parked_datagrams: u64,
     peer_bidi_next: u64,
     sessions: List[Session],
     session_slots: Map[quic.StreamId, u64],
     stream_owners: Map[quic.StreamId, quic.StreamId],
-    out: List[Outgoing],
+    out: Map[quic.StreamId, Outgoing],
     closing: List[ClosingConnect],
 }
 
@@ -292,6 +297,9 @@ pub opaque type Endpoint {
 
 /// The largest SETTINGS payload read; a larger one is H3_EXCESSIVE_LOAD.
 const SETTINGS_MAX: u64 = 4096
+
+/// What a Map keeps beside each key and value.
+const MAP_SLOT: u64 = 16
 
 // A QPACK instruction for a zero-capacity table fits within this buffer.
 const QPACK_STREAM_BYTES: u64 = 16
@@ -406,10 +414,12 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
     // A pending request can retain both its parsing buffer and its complete field section.
     let request_bytes = bytes[Session] + 2 * request_bound(limits) + 24 + header + CAPSULE_MAX
     // QUIC retains a tight payload copy. 65,536 covers its rounded maximum allocation.
-    let park_bytes = buffered * bytes[Parked] + datagrams * (65536 + 8 + bytes[ParkedDatagram])
+    let park_bytes = buffered * bytes[Parked]
+        + datagrams * (65536 + 8 + bytes[ParkedDatagram])
+        + (buffered + datagrams) * (bytes[u64] + bytes[ParkedSession] + MAP_SLOT)
     let closing_bytes = int.checked_mul(
         shape.bidi,
-        bytes[ClosingConnect] + bytes[Outgoing] + CAPSULE_MAX,
+        bytes[ClosingConnect] + bytes[quic.StreamId] + bytes[Outgoing] + MAP_SLOT + CAPSULE_MAX,
     )?
     let per_connection = shape.receive_bytes
         + shape.window
@@ -424,7 +434,8 @@ fn transport_bytes(limits: Limits, shape: TransportShape, connections: u64) -> O
         int.checked_add(per_connection, closing_bytes)?,
     )?
     let stream_slots = limits.streams_bidi + limits.streams_uni
-    let stream_bytes = int.checked_mul(stream_slots, bytes[Owned])?
+    let waiting_slot = bytes[quic.StreamId] + bytes[u64] + MAP_SLOT
+    let stream_bytes = int.checked_mul(stream_slots, bytes[Owned] + waiting_slot)?
     let session_slot = int.checked_add(request_bytes + shape.stream_window, stream_bytes)?
     let session_bytes = int.checked_mul(sessions, session_slot)?
     int.checked_add(connection_bytes, session_bytes)
@@ -477,6 +488,7 @@ fn add_stream(mut conn: Conn, k: u64, take o: Owned) -> u64 {
 fn remove_stream(mut conn: Conn, k: u64, j: u64) {
     let gone = list.swap_remove(mut conn.sessions[k].streams, j)
     let _ = map.remove(mut conn.sessions[k].stream_slots, gone.id)
+    let _ = map.remove(mut conn.sessions[k].waiting, gone.id)
     let _ = map.remove(mut conn.stream_owners, gone.id)
     if j < list.len(conn.sessions[k].streams) {
         let moved = conn.sessions[k].streams[j].id
@@ -503,14 +515,15 @@ fn new_conn(handle: quic.ConnectionHandle, client: bool) -> Conn {
         encode: take encode,
         encoder_buf: list.with_capacity(QPACK_STREAM_BYTES),
         decoder_buf: list.with_capacity(QPACK_STREAM_BYTES),
-        heads: list.new(),
-        parked: list.new(),
-        parked_datagrams: list.new(),
+        heads: map.new(),
+        parked: map.new(),
+        parked_streams: 0,
+        parked_datagrams: 0,
         peer_bidi_next: 0,
         sessions: list.new(),
         session_slots: map.new(),
         stream_owners: map.new(),
-        out: list.new(),
+        out: map.new(),
         closing: list.new(),
     )
 }
@@ -530,6 +543,7 @@ fn new_session(id: quic.StreamId, take phase: Phase, first: Option[u64]) -> Sess
         drained: false,
         streams: list.new(),
         stream_slots: map.new(),
+        waiting: map.new(),
         rx: credit(0, 0, 0),
         tx: credit(0, 0, 0),
     )
@@ -594,14 +608,6 @@ fn end_session(
             let _ = quic.stop(mut e, c, o.id, wt_wire.WT_SESSION_GONE)
         }
     }
-    let mut j = 0u64
-    while j < list.len(w.conns[i].out) {
-        if owner(w.conns[i], w.conns[i].out[j].id) == Some(k) {
-            let _ = list.remove(mut w.conns[i].out, j)
-        } else {
-            j += 1
-        }
-    }
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
     let _ = quic.drop_owner_datagrams(mut e, c, datagram_owner(sid))
     unpark(mut w, mut e, i, sid)
@@ -611,6 +617,7 @@ fn end_session(
     let gone = list.swap_remove(mut w.conns[i].sessions, k)
     for o in gone.streams {
         let _ = map.remove(mut w.conns[i].stream_owners, o.id)
+        let _ = map.remove(mut w.conns[i].out, o.id)
     }
     let _ = map.remove(mut w.conns[i].session_slots, gone.id)
     if k < list.len(w.conns[i].sessions) {
@@ -641,7 +648,7 @@ fn drop_conn(mut w: Endpoint, i: u64, pin_refused: bool, mut out: List[Event]) {
             }
         }
     }
-    w.dropped += list.len(w.conns[i].parked_datagrams)
+    w.dropped += w.conns[i].parked_datagrams
     let gone = list.swap_remove(mut w.conns, i)
     let _ = map.remove(mut w.conn_slots, gone.handle)
     if i < list.len(w.conns) {
@@ -659,41 +666,56 @@ fn send(
     take data: Bytes,
     fin: bool,
 ) {
-    for k in 0u64 .. list.len(w.conns[i].out) {
-        if w.conns[i].out[k].id == id {
-            list.append(mut w.conns[i].out[k].data, data)
-            w.conns[i].out[k].fin = w.conns[i].out[k].fin || fin
-            return
-        }
+    let held = map.update(
+        mut w.conns[i].out,
+        id,
+        fn(mut o) {
+            if o.sent >= list.len(o.data) - o.sent {
+                list.drop_prefix(mut o.data, o.sent)
+                o.sent = 0
+            }
+            list.append(mut o.data, data)
+            o.fin = o.fin || fin
+        },
+    )
+    if held != None {
+        return
     }
     let n = match quic.write(mut e, w.conns[i].handle, id, data, fin) {
         Ok(n) => n,
         Error(_) => return,
     }
     if n < list.len(data) {
-        let mut rest: Bytes = list.with_capacity(list.len(data) - n)
-        list.append(mut rest, list.slice(data, n, list.len(data)))
-        list.push(mut w.conns[i].out, Outgoing(id: id, data: take rest, fin: fin))
+        map.insert(mut w.conns[i].out, id, Outgoing(data: take data, sent: n, fin: fin))
     }
 }
 
 fn flush(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId) {
-    for k in 0u64 .. list.len(w.conns[i].out) {
-        if w.conns[i].out[k].id == id {
-            let Outgoing(data: data, fin: fin, ..) = list.remove(mut w.conns[i].out, k)
-            send(mut w, mut e, i, id, take data, fin)
+    let c = w.conns[i].handle
+    let (wrote, left) = match map.get(w.conns[i].out, id) {
+        Some(o) => {
+            let end = list.len(o.data)
+            (quic.write(mut e, c, id, list.slice(o.data, o.sent, end), o.fin), end - o.sent)
+        },
+        None => return,
+    }
+    if let Ok(n) = wrote {
+        if n < left {
+            let _ = map.update(
+                mut w.conns[i].out,
+                id,
+                fn(mut o) {
+                    o.sent += n
+                },
+            )
             return
         }
     }
+    discard_outgoing(mut w.conns[i], id)
 }
 
 fn discard_outgoing(mut conn: Conn, id: quic.StreamId) {
-    for j in 0u64 .. list.len(conn.out) {
-        if conn.out[j].id == id {
-            let _ = list.remove(mut conn.out, j)
-            return
-        }
-    }
+    let _ = map.remove(mut conn.out, id)
 }
 
 /// On the QUIC handshake: open the control stream with our SETTINGS and the two QPACK
@@ -853,11 +875,8 @@ fn opened(mut w: Endpoint, mut e: quic.Endpoint, i: u64, id: quic.StreamId, mut 
     if bidi && !w.conns[i].client && n + 4 > w.conns[i].peer_bidi_next {
         w.conns[i].peer_bidi_next = n + 4
     }
-    list.push(
-        mut w.conns[i].heads,
-        Head(id: id, bidi: bidi, buf: list.with_capacity(8), kind: None, kind_len: 0, reset: None),
-    )
-    head_readable(mut w, mut e, i, list.len(w.conns[i].heads) - 1, mut out)
+    let head = Head(bidi: bidi, buf: list.with_capacity(8), kind: None, kind_len: 0, reset: None)
+    head_readable(mut w, mut e, i, id, take head, mut out)
 }
 
 /// The longest HEADERS frame read before it is decoded. HPACK's longest code is 30 bits
@@ -868,15 +887,6 @@ fn request_bound(limits: Limits) -> u64 noalloc {
     4 * header + 64
 }
 
-fn head_index(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
-    for h in 0u64 .. list.len(conn.heads) {
-        if conn.heads[h].id == id {
-            return Some(h)
-        }
-    }
-    None
-}
-
 fn readable(
     mut w: Endpoint,
     mut e: quic.Endpoint,
@@ -884,8 +894,8 @@ fn readable(
     id: quic.StreamId,
     mut out: List[Event],
 ) {
-    if let Some(h) = head_index(w.conns[i], id) {
-        head_readable(mut w, mut e, i, h, mut out)
+    if let Some(take head) = map.remove(mut w.conns[i].heads, id) {
+        head_readable(mut w, mut e, i, id, take head, mut out)
         return
     }
     if let Some(kind) = h3.control.critical(w.conns[i].peer_streams, id) {
@@ -924,19 +934,14 @@ fn writable(
         let j = option.unwrap(stream_index(w.conns[i].sessions[k], id))
         if w.conns[i].sessions[k].streams[j].send
             && !w.conns[i].sessions[k].streams[j].fin_queued
-            && w.conns[i].sessions[k].streams[j].waiting == 0 {
+            && !map.contains(w.conns[i].sessions[k].waiting, id) {
             list.push(mut out, Writable(handle_of(w, i, k), id))
         }
     }
 }
 
 fn queued(conn: Conn, id: quic.StreamId) -> bool noalloc {
-    for o in conn.out {
-        if o.id == id {
-            return true
-        }
-    }
-    false
+    map.contains(conn.out, id)
 }
 
 /// STOP_SENDING on our critical stream is H3_CLOSED_CRITICAL_STREAM; on a WT stream quic
@@ -986,9 +991,10 @@ fn stream_gone(
     }
     let c = w.conns[i].handle
     let info = ResetInfo(code: code, size: final_size)
-    if let Some(h) = head_index(w.conns[i], id) {
-        w.conns[i].heads[h].reset = Some(info)
-        head_readable(mut w, mut e, i, h, mut out)
+    if let Some(take found) = map.remove(mut w.conns[i].heads, id) {
+        let mut head = take found
+        head.reset = Some(info)
+        head_readable(mut w, mut e, i, id, take head, mut out)
         return
     }
     if let Some(k) = session_index(w.conns[i], id) {
@@ -1004,10 +1010,29 @@ fn stream_gone(
         wt_reset(mut w, mut e, i, k, id, info, mut out)
         return
     }
-    for j in 0u64 .. list.len(w.conns[i].parked) {
-        if w.conns[i].parked[j].id == id {
-            w.conns[i].parked[j].reset = Some(info)
-            return
+    if let Some(sid) = parked_for(w.conns[i], id) {
+        let _ = map.update(
+            mut w.conns[i].parked,
+            sid,
+            fn(mut held) {
+                for j in 0u64 .. list.len(held.streams) {
+                    if held.streams[j].id == id {
+                        held.streams[j].reset = Some(info)
+                    }
+                }
+            },
+        )
+    }
+}
+
+/// The session a buffered stream waits for.
+fn parked_for(conn: Conn, id: quic.StreamId) -> Option[u64] noalloc {
+    for (sid, held) in conn.parked {
+        for stream in held.streams {
+            if stream.id == id {
+                return Some(sid)
+            }
         }
     }
+    None
 }

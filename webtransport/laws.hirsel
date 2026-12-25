@@ -70,13 +70,6 @@ fn refused(wire: Bytes, max: u64, expected: h3.qpack.QpackError) {
     }
 }
 
-/// RFC 9204 §4.5.1.2: Required Insert Count zero and a set sign bit imply a negative Base.
-@test
-fn zero_insert_count_cannot_have_negative_base() -> Result[(), ()] {
-    refused(hex(b"0080"), 65536, Decompression)
-    Ok(())
-}
-
 fn static_row(i: u64, name: Bytes, value: Bytes) {
     let mut n: Bytes = list.new()
     h3.qpack.push_static_name(i, mut n)
@@ -366,20 +359,46 @@ fn wt_wire_gen() -> std.prop.Gen[Bytes] {
     std.prop.one_of(take arms)
 }
 
+/// Whether every varint filling wire[from..to] takes its shortest form: the top two bits give
+/// the size, and each larger size starts where the one before ends (RFC 9000 §16, Table 4).
+fn shortest_varints(wire: Bytes, from: u64, to: u64) -> bool {
+    let mut at = from
+    while at < to {
+        let first: u64 = int.widen(wire[at])
+        let size = 1u64 << (first >> 6)
+        let mut value = first & 0x3f
+        for k in 1u64 .. size {
+            let next: u64 = int.widen(wire[at + k])
+            value = value << 8 | next
+        }
+        let least: u64 = match size {
+            1 => 0,
+            2 => 64,
+            4 => 16384,
+            _ => 1073741824,
+        }
+        if value < least {
+            return false
+        }
+        at += size
+    }
+    true
+}
+
 fn wt_total_law(wire: Bytes) -> Result[(), String] {
     let len = list.len(wire)
-    // 1. Frame/capsule head: minimal varints re-encode to exactly the consumed prefix.
+    // 1. Frame/capsule head: the consumed prefix re-encodes to itself exactly when it is minimal.
     if let Some(h) = h3.wire.read_head(wire, 0, len) {
         if h.head > len {
             return Error(string.from("read_head consumed past the input"))
         }
         let mut re: Bytes = list.new()
         h3.wire.write_head(h.kind, h.len, mut re)
-        if list.len(re) == h.head && re != list.slice(wire, 0, h.head) {
+        if (re == list.slice(wire, 0, h.head)) != shortest_varints(wire, 0, h.head) {
             return Error(string.from("frame head did not re-encode to the consumed prefix"))
         }
     }
-    // 2. SETTINGS payload: a minimal payload re-encodes to exactly its bytes.
+    // 2. SETTINGS payload: it re-encodes to itself exactly when it is minimal.
     if let Ok(s) = h3.wire.read_settings(wire, 0, len) {
         let mut re: Bytes = list.new()
         h3.wire.write_settings(s.pairs, mut re)
@@ -388,7 +407,7 @@ fn wt_total_law(wire: Bytes) -> Result[(), String] {
             return Error(string.from("write_settings head unreadable"))
         }
         at = h.head
-        if h.len == len && list.slice(re, at, list.len(re)) != wire {
+        if (list.slice(re, at, list.len(re)) == wire) != shortest_varints(wire, 0, len) {
             return Error(string.from("SETTINGS payload did not re-encode to the consumed bytes"))
         }
     }

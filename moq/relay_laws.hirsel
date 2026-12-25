@@ -339,6 +339,23 @@ fn rig_add_peer(
     lim: moq.Limits,
     now: u64,
 ) -> u64 {
+    let idx = rig_join_peer(mut rig, seed, role, take scope, lim, now)
+    if role == Publisher {
+        moq.relay_mark_publisher(mut rig.r, mut rig.io, now + 4, rig.peer_rids[idx])
+        rig_settle(mut rig, now + 5, false)
+    }
+    idx
+}
+
+/// Joins a peer the relay has not yet asked for anything.
+fn rig_join_peer(
+    mut rig: RelayRig,
+    seed: u64,
+    role: moq.Role,
+    take scope: moq.Scope,
+    lim: moq.Limits,
+    now: u64,
+) -> u64 {
     let idx = list.len(rig.peers)
     let pa = peer_addr(int.narrow(idx))
     let q = result.unwrap(quic.endpoint(provide.random(seed), relay_endpoint_config(4), list.new()))
@@ -393,10 +410,6 @@ fn rig_add_peer(
     let rid = moq.relay_add(mut rig.r, take ss)
     rig.peer_rids[idx] = rid
     rig_settle(mut rig, now + 3, false)
-    if role == Publisher {
-        moq.relay_mark_publisher(mut rig.r, mut rig.io, now + 4, rid)
-        rig_settle(mut rig, now + 5, false)
-    }
     idx
 }
 
@@ -1582,6 +1595,46 @@ fn rig_grant_all(mut rig: RelayRig, now: u64) -> u64 {
     list.len(asked)
 }
 
+/// bug: a publisher that joins after a track's subscribers, or whose request limit was spent when
+/// they came, is never asked for the track, so its objects reach nobody.
+/// oracle: moqt-23 §7.3: a relay holds a subscription to every available publisher of a track with
+/// subscribers. §7.4: a publisher's stream limit delays that until one of its requests ends.
+@test
+fn publishers_are_asked_once_they_can_serve() -> Result[(), ()] {
+    let lim = moq_limits()
+    let bounds = moq.RelayLimits(
+        cache_groups: 2,
+        cache_bytes: 65536,
+        per_track_cache_bytes: 65536,
+        max_objects_per_group: 4,
+        max_object_bytes: 4096,
+    )
+    let mut rig = new_relay_rig(4301, lim, bounds, 4)
+    let scope = moq.default_scope(b"late.test", b"/moq")
+    let first = track(ns1(b"late"), b"first")
+    let second = track(ns1(b"late"), b"second")
+    let _ = rig_add_peer(mut rig, 4302, Publisher, clone(scope), lim, 0)
+    let sub = rig_add_peer(mut rig, 4303, Subscriber, clone(scope), lim, 10)
+    let watching = peer_subscribe(mut rig.peers[sub], 20, clone(first), NoFilter, 10, None)
+    rig_settle(mut rig, 21, true)
+    let mut narrow = moq_limits()
+    narrow.requests = 1
+    let late = rig_join_peer(mut rig, 4304, Publisher, clone(scope), narrow, 30)
+    let _ = peer_subscribe(mut rig.peers[sub], 40, clone(second), NoFilter, 10, None)
+    rig_settle(mut rig, 41, true)
+    if peer_accept_subscribes(mut rig.peers[late]) != 1 {
+        fail("a publisher that joined later was not asked for one track, as many as it allows")
+    }
+    rig_settle(mut rig, 50, true)
+    peer_cancel(mut rig.peers[sub], watching, moq.RESET_CANCELLED)
+    rig_settle(mut rig, 60, true)
+    rig_settle(mut rig, 70, true)
+    if peer_accept_subscribes(mut rig.peers[late]) != 1 {
+        fail("a publisher was not asked for the second track once it had a request free")
+    }
+    Ok(())
+}
+
 /// moqt-23 §9.19.6 and MOQ-6: only an authorized request reaches rendezvous, and a zero
 /// effective timeout in an empty scope ends the request even if somebody publishes later.
 @test
@@ -2301,7 +2354,7 @@ fn cache_fetch_totality_property() -> Result[(), ()] {
         result.unwrap(cache_fetch_total_law(CacheDraw(objects: take objects, from: at, to: at)))
     }
     let mut c = std.prop.config()
-    c.cases = 24
+    c.cases = 128
     // Each case runs a relay and three QUIC peers; the default 256 KiB case budget is smaller than that.
     c.case_bytes = 33554432
     std.prop.check(c, cache_draw_gen(), cache_fetch_total_law)

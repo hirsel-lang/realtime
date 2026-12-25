@@ -1,0 +1,514 @@
+// What a received track has shown of each group, for the moqt-23 §12.1 malformed-track and
+// duplicate checks. A group's objects are held whole until the track needs their room. An older
+// group is then retired to the ranges of the ids it delivered, which still silence a repeat.
+
+// One full record of an object, and what its first object adds for a group and a subgroup.
+// Each reserves up to four slots for the map growth rule.
+const SEEN_RECORD: u64 = 4 * (bytes[SeenObj] + bytes[(u64, u64)] + 16)
+
+const GROUP_RECORD: u64 = 4 * (bytes[GroupEvidence] + 2 * bytes[(u64, u64)] + 16)
+
+const SUBGROUP_RECORD: u64 = 4 * (bytes[SubgroupMeta] + bytes[(u64, u64)] + bytes[u64] + 16)
+
+fn new_guard(take track: codec.TrackName) -> TrackGuard {
+    TrackGuard(
+        track: take track,
+        malformed: false,
+        track_end: None,
+        largest: None,
+        groups: map.new(),
+        order: list.new(),
+        subgroups: map.new(),
+        seen: map.new(),
+        complete: list.new(),
+        retired: 0,
+        charged: 0,
+        non_existent: list.new(),
+        rx_past_header_bytes: 0,
+    )
+}
+
+// ---- Ascending inclusive ranges, merged wherever two of them touch ----
+fn range_before(r: (u64, u64), x: u64) -> bool noalloc {
+    let (_, to) = r
+    to < x
+}
+
+fn in_ranges(ranges: List[(u64, u64)], x: u64) -> bool noalloc {
+    let i = std.list.partition_point(ranges, x, range_before)
+    if i == list.len(ranges) {
+        return false
+    }
+    let (from, _) = ranges[i]
+    from <= x
+}
+
+/// Add `x`, which no range holds yet.
+fn add_to_ranges(mut ranges: List[(u64, u64)], x: u64) {
+    let i = std.list.partition_point(ranges, x, range_before)
+    let mut to = x
+    let mut joins_next = false
+    if i < list.len(ranges) {
+        let (next_from, next_to) = ranges[i]
+        if next_from - 1 == x {
+            joins_next = true
+            to = next_to
+        }
+    }
+    if i > 0 {
+        let (from, last) = ranges[i - 1]
+        if last + 1 == x {
+            ranges[i - 1] = (from, to)
+            if joins_next {
+                let _ = list.remove(mut ranges, i)
+            }
+            return
+        }
+    }
+    if joins_next {
+        ranges[i] = (x, to)
+    } else {
+        list.insert(mut ranges, i, (x, to))
+    }
+}
+
+/// Whether a range ending at `to` neither reaches `from` nor touches it.
+fn leaves_gap(to: codec.Location, from: codec.Location) -> bool noalloc {
+    loc_gt(from, to) && !(to.group == from.group && from.object - to.object == 1)
+}
+
+fn empty_before(r: (codec.Location, codec.Location), from: codec.Location) -> bool noalloc {
+    let (_, to) = r
+    leaves_gap(to, from)
+}
+
+fn add_empty_range(
+    mut ranges: List[(codec.Location, codec.Location)],
+    from: codec.Location,
+    to: codec.Location,
+) {
+    let i = std.list.partition_point(ranges, from, empty_before)
+    let mut lo = from
+    let mut hi = to
+    let mut j = i
+    while j < list.len(ranges) {
+        let (next_from, next_to) = ranges[j]
+        if leaves_gap(hi, next_from) {
+            break
+        }
+        if loc_gt(lo, next_from) {
+            lo = next_from
+        }
+        if loc_gt(next_to, hi) {
+            hi = next_to
+        }
+        j += 1
+    }
+    if i == j {
+        list.insert(mut ranges, i, (lo, hi))
+        return
+    }
+    ranges[i] = (lo, hi)
+    for _ in i + 1 .. j {
+        let _ = list.remove(mut ranges, i + 1)
+    }
+}
+
+fn is_declared_empty(g: TrackGuard, loc: codec.Location) -> bool noalloc {
+    let i = std.list.partition_point(g.non_existent, loc, empty_before)
+    if i == list.len(g.non_existent) {
+        return false
+    }
+    // Ranges that touch are merged, so when this one only touches `loc` none holds it.
+    let (from, to) = g.non_existent[i]
+    loc_in(loc, from, to)
+}
+
+// ---- Groups ----
+fn evidence_entries(g: TrackGuard) -> u64 noalloc {
+    map.len(g.seen) + g.retired
+}
+
+fn is_retired(g: TrackGuard, group: u64) -> bool noalloc {
+    match map.get(g.groups, group) {
+        Some(e) => e.retired,
+        None => false,
+    }
+}
+
+fn note_group(mut g: TrackGuard, group: u64) {
+    if map.contains(g.groups, group) {
+        return
+    }
+    map.insert(
+        mut g.groups,
+        group,
+        GroupEvidence(ids: list.new(), end: None, subgroups: list.new(), retired: false),
+    )
+    if let Error(at) = list.binary_search(g.order, group) {
+        list.insert(mut g.order, at, group)
+    }
+}
+
+/// Replace `from` retained ranges with `to` in the guard's entry count and charge.
+fn recount_retired(mut g: TrackGuard, from: u64, to: u64) noalloc {
+    g.retired = g.retired - from + to
+    g.charged = g.charged - from * GROUP_RECORD + to * GROUP_RECORD
+}
+
+/// A retired group whose every object arrived needs no record but its id.
+fn fold_complete(mut g: TrackGuard, group: u64) {
+    let complete = match map.get(g.groups, group) {
+        Some(e) => match e.end {
+            Some(last) => e.retired && list.len(e.ids) == 1 && e.ids[0] == (0, last),
+            None => false,
+        },
+        None => false,
+    }
+    if !complete {
+        return
+    }
+    let _ = map.remove(mut g.groups, group)
+    if let Ok(at) = list.binary_search(g.order, group) {
+        let _ = list.remove(mut g.order, at)
+    }
+    let before = list.len(g.complete)
+    add_to_ranges(mut g.complete, group)
+    let after = list.len(g.complete)
+    recount_retired(mut g, before + 1, after)
+}
+
+fn retire_group(mut g: TrackGuard, group: u64) {
+    let Some(take evidence) = map.remove(mut g.groups, group) else {
+        return
+    }
+    let mut e = take evidence
+    for (from, to) in e.ids {
+        for k in 0u64 .. to - from + 1 {
+            if let Some(gone) = map.remove(mut g.seen, (group, from + k)) {
+                g.charged -= gone.charge
+            }
+        }
+    }
+    for sg in e.subgroups {
+        let _ = map.remove(mut g.subgroups, (group, sg))
+    }
+    e.subgroups = list.new()
+    e.retired = true
+    recount_retired(mut g, 0, list.len(e.ids))
+    map.insert(mut g.groups, group, take e)
+    fold_complete(mut g, group)
+}
+
+/// Retire track `gi`'s groups from the lowest until it holds at most `entries` and the session
+/// at most `held` bytes. Group `keep`, where the next object belongs, and the largest group with
+/// it stay whole.
+fn retire_groups(mut s: Session, gi: u64, keep: Option[u64], entries: u64, held: u64) {
+    let largest = option.copied(list.last(s.guards[gi].order))
+    let mut k = 0u64
+    while k < list.len(s.guards[gi].order)
+        && (evidence_entries(s.guards[gi]) > entries || s.seen_bytes > held) {
+        let group = s.guards[gi].order[k]
+        let stays = match keep {
+            Some(next) => group == next || (group > next && largest == Some(group)),
+            None => largest == Some(group),
+        }
+        if !stays && !is_retired(s.guards[gi], group) {
+            let before = s.guards[gi].charged
+            retire_group(mut s.guards[gi], group)
+            s.seen_bytes = s.seen_bytes - before + s.guards[gi].charged
+        }
+        if k < list.len(s.guards[gi].order) && s.guards[gi].order[k] == group {
+            k += 1
+        }
+    }
+}
+
+/// Whether track `gi` has an entry left for an object of `group`. A full track retires down to
+/// half, so the scan is paid for by the objects that refill it.
+fn entry_room(mut s: Session, gi: u64, group: u64) -> bool {
+    let limit = s.duplicate_entries
+    if evidence_entries(s.guards[gi]) >= limit {
+        retire_groups(mut s, gi, Some(group), limit / 2, s.limits.max_buffered)
+    }
+    evidence_entries(s.guards[gi]) < limit
+}
+
+/// Whether the session can hold `charge` more bytes of evidence, retiring this track's groups
+/// first and then those of its other tracks.
+fn byte_room(mut s: Session, gi: u64, group: u64, charge: u64) -> bool {
+    let limit = s.limits.max_buffered
+    if charge > limit {
+        return false
+    }
+    if charge > limit - s.seen_bytes {
+        let held = (limit - charge) / 2
+        retire_groups(mut s, gi, Some(group), 0xffffffffffffffff, held)
+        for other in 0u64 .. list.len(s.guards) {
+            if other != gi {
+                retire_groups(mut s, other, None, 0xffffffffffffffff, held)
+            }
+        }
+    }
+    charge <= limit - s.seen_bytes
+}
+
+/// What an object still to be recorded adds to the session's evidence bytes.
+fn evidence_charge(g: TrackGuard, o: Object) -> u64 {
+    if is_retired(g, o.group) {
+        return GROUP_RECORD
+    }
+    let mut charge = SEEN_RECORD
+        + rounded_bytes(list.len(o.properties))
+        + quic.payload_retained_bytes(o.payload)
+    if !map.contains(g.groups, o.group) {
+        charge += GROUP_RECORD
+    }
+    if o.mode == Subgroup && !map.contains(g.subgroups, (o.group, o.subgroup)) {
+        charge += SUBGROUP_RECORD
+    }
+    charge
+}
+
+/// Record an object no earlier evidence covers.
+fn record_seen(mut g: TrackGuard, o: Object, charge: u64) {
+    let loc = codec.Location(group: o.group, object: o.id)
+    let newer = match g.largest {
+        Some(prev) => loc_gt(loc, prev),
+        None => true,
+    }
+    if newer {
+        g.largest = Some(loc)
+    }
+    note_group(mut g, o.group)
+    let id = o.id
+    let ranges = map.update(
+        mut g.groups,
+        o.group,
+        fn(mut e: GroupEvidence) -> (u64, u64) {
+            let before = list.len(e.ids)
+            add_to_ranges(mut e.ids, id)
+            (before, list.len(e.ids))
+        },
+    )
+    if is_retired(g, o.group) {
+        if let Some((before, after)) = ranges {
+            recount_retired(mut g, before, after)
+        }
+        fold_complete(mut g, o.group)
+        return
+    }
+    let sg = o.subgroup
+    if o.mode == Subgroup && !map.contains(g.subgroups, (o.group, sg)) {
+        map.insert(
+            mut g.subgroups,
+            (o.group, sg),
+            SubgroupMeta(priority: o.publisher_priority, final_obj: None),
+        )
+        let _ = map.update(
+            mut g.groups,
+            o.group,
+            fn(mut e) {
+                list.push(mut e.subgroups, sg)
+            },
+        )
+    }
+    map.insert(
+        mut g.seen,
+        (o.group, o.id),
+        SeenObj(
+            mode: o.mode,
+            subgroup: o.subgroup,
+            priority: o.publisher_priority,
+            status: o.status,
+            properties: clone(o.properties),
+            payload: quic.payload_share(o.payload),
+            charge: charge,
+        ),
+    )
+    g.charged += charge
+}
+
+/// What the track's evidence says of an object that just arrived.
+type Verdict: key = Unseen | Repeated | Conflicting
+
+fn judge_object(g: TrackGuard, o: Object) -> Verdict noalloc {
+    let loc = codec.Location(group: o.group, object: o.id)
+    if let Some(end) = g.track_end {
+        if loc_gt(loc, end) {
+            return Conflicting
+        }
+    }
+    if in_ranges(g.complete, o.group) {
+        return Repeated
+    }
+    if is_declared_empty(g, loc) {
+        return Conflicting
+    }
+    let Some(e) = map.get(g.groups, o.group) else {
+        return Unseen
+    }
+    if let Some(last) = e.end {
+        if o.id > last {
+            return Conflicting
+        }
+    }
+    if o.mode == Subgroup {
+        if let Some(sm) = map.get(g.subgroups, (o.group, o.subgroup)) {
+            if !subgroup_allows(sm, o) {
+                return Conflicting
+            }
+        }
+    }
+    if !in_ranges(e.ids, o.id) {
+        return Unseen
+    }
+    match map.get(g.seen, (o.group, o.id)) {
+        Some(prev) => {
+            let same = prev.mode == o.mode
+                && prev.subgroup == o.subgroup
+                && prev.priority == o.publisher_priority
+                && prev.status == o.status
+                && prev.properties == o.properties
+                && payload_eq(prev.payload, o.payload)
+            if same {
+                Repeated
+            } else {
+                Conflicting
+            }
+        },
+        // Retired: the id was delivered and its content is gone.
+        None => Repeated,
+    }
+}
+
+/// §12.1 #1 to #3: a subgroup keeps one priority and carries nothing past its final object.
+fn subgroup_allows(sm: SubgroupMeta, o: Object) -> bool noalloc {
+    if sm.priority != o.publisher_priority {
+        return false
+    }
+    match sm.final_obj {
+        Some(last) => o.id <= last,
+        None => true,
+    }
+}
+
+fn record_group_end(mut g: TrackGuard, group: u64, last_obj: u64) -> bool {
+    if in_ranges(g.complete, group) {
+        return true
+    }
+    note_group(mut g, group)
+    let agrees = map.update(
+        mut g.groups,
+        group,
+        fn(mut e: GroupEvidence) -> bool {
+            let n = list.len(e.ids)
+            if n > 0 {
+                let (_, largest) = e.ids[n - 1]
+                if largest > last_obj {
+                    return false
+                }
+            }
+            if let Some(prev) = e.end {
+                return prev == last_obj
+            }
+            e.end = Some(last_obj)
+            true
+        },
+    )
+    fold_complete(mut g, group)
+    agrees == Some(true)
+}
+
+fn record_track_end(mut g: TrackGuard, loc: codec.Location) -> bool noalloc {
+    if let Some(largest) = g.largest {
+        if loc_gt(largest, loc) {
+            return false
+        }
+    }
+    if let Some(prev) = g.track_end {
+        return prev == loc
+    }
+    g.track_end = Some(loc)
+    true
+}
+
+fn record_subgroup_fin(
+    mut g: TrackGuard,
+    group: u64,
+    sg: u64,
+    last_obj: u64,
+    end_of_group: bool,
+) -> bool {
+    let agrees = map.update(
+        mut g.subgroups,
+        (group, sg),
+        fn(mut sm: SubgroupMeta) -> bool {
+            if let Some(prev) = sm.final_obj {
+                return prev == last_obj
+            }
+            sm.final_obj = Some(last_obj)
+            true
+        },
+    )
+    if agrees == Some(false) {
+        return false
+    }
+    !end_of_group || record_group_end(mut g, group, last_obj)
+}
+
+fn below(x: u64, bound: u64) -> bool noalloc {
+    x < bound
+}
+
+/// Record that no object exists from `from` through `to`. False when one was delivered there.
+fn record_non_existent(mut g: TrackGuard, from: codec.Location, to: codec.Location) -> bool {
+    if loc_gt(from, to) {
+        return true
+    }
+    // A complete group delivered its object 0. How much further it went is no longer known, so
+    // a range starting inside one is not judged.
+    let first = if from.object == 0 {
+        Some(from.group)
+    } else if from.group < to.group {
+        Some(from.group + 1)
+    } else {
+        None
+    }
+    if let Some(low) = first {
+        let i = std.list.partition_point(g.complete, low, range_before)
+        if i < list.len(g.complete) {
+            let (group, _) = g.complete[i]
+            if group <= to.group {
+                return false
+            }
+        }
+    }
+    for k in std.list.partition_point(g.order, from.group, below) .. list.len(g.order) {
+        let group = g.order[k]
+        if group > to.group {
+            break
+        }
+        let lo = if group == from.group {
+            from.object
+        } else {
+            0u64
+        }
+        let hi = if group == to.group {
+            to.object
+        } else {
+            0xffffffffffffffffu64
+        }
+        if let Some(e) = map.get(g.groups, group) {
+            let i = std.list.partition_point(e.ids, lo, range_before)
+            if i < list.len(e.ids) {
+                let (seen_from, _) = e.ids[i]
+                if seen_from <= hi {
+                    return false
+                }
+            }
+        }
+    }
+    add_empty_range(mut g.non_existent, from, to)
+    true
+}

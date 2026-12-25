@@ -61,7 +61,6 @@ type CachedObj {
 /// One cached group of a track, objects sorted ascending by object id. `end` is the group's
 /// final object ID once an end of group was cached; `used` includes its MOQ-10 charge.
 type CacheGroup {
-    group: u64,
     objects: List[CachedObj],
     end: Option[u64],
     used: u64
@@ -71,24 +70,43 @@ type CacheGroup {
 type CacheTrack {
     scope: Scope,
     track: codec.TrackName,
-    groups: List[CacheGroup],
+    groups: Table[u64, CacheGroup],
+    // The held groups, ascending.
+    group_order: Deque[u64],
     used: u64,
     evicted_through: Option[u64],
     malformed: bool,
     track_end: Option[codec.Location],
-    subgroups: List[SubgroupMeta]
+    subgroups: Map[(u64, u64), SubgroupMeta],
+    // The keys of `subgroups` from oldest to newest.
+    subgroup_order: Deque[(u64, u64)]
 }
+
+/// Subgroups whose priority a cached track remembers.
+const CACHE_SUBGROUPS: u64 = 512
 
 type Cache {
     limits: RelayLimits,
     tracks: List[CacheTrack],
+    index: TrackIndex,
+    // (2^64 - 1 - used, track) for every track holding a group, so the heaviest is first and a
+    // tie goes to the lowest index. An entry whose track has changed size since is stale.
+    shares: Heap[(u64, u64)],
     total_bytes: u64,
     evicted_groups: u64,
     evicted_bytes: u64
 }
 
 fn new_cache(limits: RelayLimits) -> Cache {
-    Cache(limits: limits, tracks: list.new(), total_bytes: 0, evicted_groups: 0, evicted_bytes: 0)
+    Cache(
+        limits: limits,
+        tracks: list.new(),
+        index: map.new(),
+        shares: heap.new(),
+        total_bytes: 0,
+        evicted_groups: 0,
+        evicted_bytes: 0,
+    )
 }
 
 /// MEM-24 logical size of one cached object: fixed record overhead + properties + payload.
@@ -123,41 +141,51 @@ fn rounded_bytes(n: u64) -> u64 noalloc {
 }
 
 fn cache_track_index(c: Cache, scope: Scope, tr: codec.TrackName) -> Option[u64] noalloc {
-    for i in 0u64 .. list.len(c.tracks) {
-        if c.tracks[i].scope == scope && c.tracks[i].track == tr {
-            return Some(i)
-        }
-    }
-    None
+    track_slot(c.index, scope, tr)
 }
 
-fn ensure_cache_track(mut c: Cache, take scope: Scope, take tr: codec.TrackName) -> u64 {
+fn ensure_cache_track(mut c: Cache, scope: Scope, tr: codec.TrackName) -> u64 {
     if let Some(i) = cache_track_index(c, scope, tr) {
         return i
     }
+    let i = list.len(c.tracks)
+    add_track_slot(mut c.index, scope, tr, i)
     list.push(
         mut c.tracks,
         CacheTrack(
-            scope: take scope,
-            track: take tr,
-            groups: list.new(),
+            scope: clone(scope),
+            track: clone(tr),
+            groups: new_table(),
+            group_order: deque.new(),
             used: 0,
             evicted_through: None,
             malformed: false,
             track_end: None,
-            subgroups: list.new(),
+            subgroups: map.new(),
+            subgroup_order: deque.new(),
         ),
     )
-    list.len(c.tracks) - 1
+    i
 }
 
-fn cache_group_index(ct: CacheTrack, group: u64) -> Option[u64] noalloc {
-    for i in 0u64 .. list.len(ct.groups) {
-        if ct.groups[i].group == group {
-            return Some(i)
+/// Put track `ti`'s present size among the shares, dropping the stale entries once they
+/// outnumber the tracks.
+fn note_share(mut c: Cache, ti: u64) {
+    if heap.len(c.shares) >= 2 * list.len(c.tracks) + 64 {
+        c.shares = heap.new()
+        for i in 0u64 .. list.len(c.tracks) {
+            if i != ti && list.len(c.tracks[i].groups.rows) > 0 {
+                heap.push(mut c.shares, (0xffffffffffffffff - c.tracks[i].used, i))
+            }
         }
     }
-    None
+    if list.len(c.tracks[ti].groups.rows) > 0 {
+        heap.push(mut c.shares, (0xffffffffffffffff - c.tracks[ti].used, ti))
+    }
+}
+
+fn object_before(co: CachedObj, id: u64) -> bool noalloc {
+    co.obj.id < id
 }
 
 /// Result of checking an incoming object against `(scope, track)`'s cache / dedup state.
@@ -173,41 +201,35 @@ fn cache_check_object(c: Cache, ti: u64, o: Object) -> CacheCheck noalloc {
             return BadTrack
         }
     }
-    if let Some(gi) = cache_group_index(c.tracks[ti], o.group) {
-        if let Some(last_o) = c.tracks[ti].groups[gi].end {
+    if let Some(gi) = row_of(c.tracks[ti].groups, o.group) {
+        if let Some(last_o) = c.tracks[ti].groups.rows[gi].end {
             if o.id > last_o {
                 return BadTrack
             }
         }
     }
     if o.mode == Subgroup {
-        for sm in c.tracks[ti].subgroups {
-            if sm.group == o.group && sm.subgroup == o.subgroup {
-                if sm.priority != o.publisher_priority {
-                    return BadTrack
-                }
-                if let Some(fo) = sm.final_obj {
-                    if o.id > fo {
-                        return BadTrack
-                    }
-                }
+        if let Some(sm) = map.get(c.tracks[ti].subgroups, (o.group, o.subgroup)) {
+            if !subgroup_allows(sm, o) {
+                return BadTrack
             }
         }
     }
-    if let Some(gi) = cache_group_index(c.tracks[ti], o.group) {
-        for co in c.tracks[ti].groups[gi].objects {
-            if co.obj.id == o.id {
-                let same = co.obj.mode == o.mode
-                    && co.obj.subgroup == o.subgroup
-                    && co.obj.publisher_priority == o.publisher_priority
-                    && co.obj.status == o.status
-                    && co.obj.properties == o.properties
-                    && payload_eq(co.obj.payload, o.payload)
-                if same {
-                    return Duplicate
-                }
-                return BadTrack
+    if let Some(gi) = row_of(c.tracks[ti].groups, o.group) {
+        let held = view c.tracks[ti].groups.rows[gi].objects
+        let at = std.list.partition_point(held, o.id, object_before)
+        if at < list.len(held) && held[at].obj.id == o.id {
+            let co = view held[at]
+            let same = co.obj.mode == o.mode
+                && co.obj.subgroup == o.subgroup
+                && co.obj.publisher_priority == o.publisher_priority
+                && co.obj.status == o.status
+                && co.obj.properties == o.properties
+                && payload_eq(co.obj.payload, o.payload)
+            if same {
+                return Duplicate
             }
+            return BadTrack
         }
     }
     Fresh
@@ -215,17 +237,16 @@ fn cache_check_object(c: Cache, ti: u64, o: Object) -> CacheCheck noalloc {
 
 /// Evict the oldest group from track `ti` and report `RelayEvent.Evicted`.
 fn evict_oldest_group(mut c: Cache, ti: u64, mut out: List[RelayEvent]) -> bool {
-    if list.len(c.tracks[ti].groups) == 0 {
+    let Some(gid) = deque.pop_front(mut c.tracks[ti].group_order) else {
         return false
     }
-    let CacheGroup(
-        group: gid,
-        objects: _,
-        end: _,
-        used: sz,
-    ) = list.remove(mut c.tracks[ti].groups, 0)
+    let Some(gi) = row_of(c.tracks[ti].groups, gid) else {
+        return false
+    }
+    let sz = remove_row(mut c.tracks[ti].groups, gi).used
     c.tracks[ti].used -= sz
     c.total_bytes -= sz
+    note_share(mut c, ti)
     c.evicted_groups += 1
     c.evicted_bytes += sz
     let prev = c.tracks[ti].evicted_through
@@ -242,24 +263,24 @@ fn evict_oldest_group(mut c: Cache, ti: u64, mut out: List[RelayEvent]) -> bool 
 /// Pick the cached track furthest over its fair share of `cache_bytes` (MOQ-6 / M9).
 /// Since fair share `cache_bytes / n_tracks` is identical across all cached tracks, the track
 /// furthest above fair share is the non-empty track with the largest `bytes`.
-fn track_furthest_over_share(c: Cache, incoming_track: u64, charge: u64) -> Option[u64] {
-    let mut best: Option[u64] = None
-    let mut best_bytes = 0u64
-    for i in 0u64 .. list.len(c.tracks) {
-        if list.len(c.tracks[i].groups) == 0 {
-            continue
+fn track_furthest_over_share(mut c: Cache, incoming_track: u64, charge: u64) -> Option[u64] {
+    let mut best: Option[(u64, u64)] = None
+    while let Some((unused, i)) = option.copied(heap.peek(c.shares)) {
+        let size = 0xffffffffffffffff - unused
+        if c.tracks[i].used == size && list.len(c.tracks[i].groups.rows) > 0 {
+            best = Some((size, i))
+            break
         }
-        let size = if i == incoming_track {
-            int.saturating_add(c.tracks[i].used, charge)
-        } else {
-            c.tracks[i].used
-        }
-        if best == None || size > best_bytes {
-            best = Some(i)
-            best_bytes = size
+        let _ = heap.pop(mut c.shares)
+    }
+    let (size, i) = best?
+    if list.len(c.tracks[incoming_track].groups.rows) > 0 {
+        let incoming = int.saturating_add(c.tracks[incoming_track].used, charge)
+        if incoming > size || (incoming == size && incoming_track < i) {
+            return Some(incoming_track)
         }
     }
-    best
+    Some(i)
 }
 
 /// Insert a validated fresh object into the tenant-scoped cache, enforcing every bound in
@@ -267,28 +288,18 @@ fn track_furthest_over_share(c: Cache, incoming_track: u64, charge: u64) -> Opti
 /// limits are not cached (the relay still forwards them).
 fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]) {
     // Record subgroup priority and group/track end metadata for §12.1.
-    if o.mode == Subgroup {
-        let mut found = false
-        for sm in c.tracks[ti].subgroups {
-            if sm.group == o.group && sm.subgroup == o.subgroup {
-                found = true
-                break
+    if o.mode == Subgroup && !map.contains(c.tracks[ti].subgroups, (o.group, o.subgroup)) {
+        if deque.len(c.tracks[ti].subgroup_order) >= CACHE_SUBGROUPS {
+            if let Some(oldest) = deque.pop_front(mut c.tracks[ti].subgroup_order) {
+                let _ = map.remove(mut c.tracks[ti].subgroups, oldest)
             }
         }
-        if !found {
-            if list.len(c.tracks[ti].subgroups) >= 512 {
-                let _ = list.remove(mut c.tracks[ti].subgroups, 0)
-            }
-            list.push(
-                mut c.tracks[ti].subgroups,
-                SubgroupMeta(
-                    group: o.group,
-                    subgroup: o.subgroup,
-                    priority: o.publisher_priority,
-                    final_obj: None,
-                ),
-            )
-        }
+        map.insert(
+            mut c.tracks[ti].subgroups,
+            (o.group, o.subgroup),
+            SubgroupMeta(priority: o.publisher_priority, final_obj: None),
+        )
+        deque.push_back(mut c.tracks[ti].subgroup_order, (o.group, o.subgroup))
     }
     if o.status == EndOfTrack {
         c.tracks[ti].track_end = Some(codec.Location(group: o.group, object: o.id))
@@ -308,10 +319,11 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
         || c.limits.max_objects_per_group == 0 {
         return
     }
-    let need_new_group = cache_group_index(c.tracks[ti], o.group) == None
+    let need_new_group = row_of(c.tracks[ti].groups, o.group) == None
     if need_new_group {
         let max_g: u64 = int.widen(c.limits.cache_groups)
-        while list.len(c.tracks[ti].groups) >= max_g && list.len(c.tracks[ti].groups) > 0 {
+        while list.len(c.tracks[ti].groups.rows) >= max_g
+            && list.len(c.tracks[ti].groups.rows) > 0 {
             let _ = evict_oldest_group(mut c, ti, mut out)
         }
     }
@@ -323,7 +335,7 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
     }
     // Enforce relay-wide cache_bytes via fair-share eviction.
     while charge > c.limits.cache_bytes - c.total_bytes {
-        let Some(victim) = track_furthest_over_share(c, ti, charge) else {
+        let Some(victim) = track_furthest_over_share(mut c, ti, charge) else {
             return
         }
         if !evict_oldest_group(mut c, victim, mut out) {
@@ -331,55 +343,49 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
         }
     }
     // Re-locate (or create) the target group sorted by group id.
-    let gi = match cache_group_index(c.tracks[ti], o.group) {
+    let gi = match row_of(c.tracks[ti].groups, o.group) {
         Some(idx) => idx,
         None => {
-            let mut pos = list.len(c.tracks[ti].groups)
-            for k in 0u64 .. list.len(c.tracks[ti].groups) {
-                if c.tracks[ti].groups[k].group > o.group {
-                    pos = k
+            deque.push_back(mut c.tracks[ti].group_order, o.group)
+            let mut k = deque.len(c.tracks[ti].group_order) - 1
+            while k > 0 {
+                let Some(before) = option.copied(deque.get(c.tracks[ti].group_order, k - 1)) else {
                     break
                 }
+                if before < o.group {
+                    break
+                }
+                let _ = deque.set(mut c.tracks[ti].group_order, k, before)
+                let _ = deque.set(mut c.tracks[ti].group_order, k - 1, o.group)
+                k -= 1
             }
-            let cg = CacheGroup(group: o.group, objects: list.new(), end: None, used: 0)
-            list.push(mut c.tracks[ti].groups, take cg)
-            let mut m = list.len(c.tracks[ti].groups) - 1
-            while m > pos {
-                list.swap(mut c.tracks[ti].groups, m - 1, m)
-                m -= 1
-            }
-            pos
+            add_row(
+                mut c.tracks[ti].groups,
+                o.group,
+                CacheGroup(objects: list.new(), end: None, used: 0),
+            )
         },
     }
     // Eviction above may have removed and recreated the group, so the end is re-read here.
-    if o.status == EndOfGroup && c.tracks[ti].groups[gi].end == None {
-        c.tracks[ti].groups[gi].end = Some(o.id)
-        c.tracks[ti].groups[gi].used += group_end_charge()
+    if o.status == EndOfGroup && c.tracks[ti].groups.rows[gi].end == None {
+        c.tracks[ti].groups.rows[gi].end = Some(o.id)
+        c.tracks[ti].groups.rows[gi].used += group_end_charge()
         c.tracks[ti].used += group_end_charge()
         c.total_bytes += group_end_charge()
     }
     let max_objs: u64 = int.widen(c.limits.max_objects_per_group)
-    if list.len(c.tracks[ti].groups[gi].objects) >= max_objs {
-        return
+    if list.len(c.tracks[ti].groups.rows[gi].objects) < max_objs {
+        let at = std.list.partition_point(c.tracks[ti].groups.rows[gi].objects, o.id, object_before)
+        list.insert(
+            mut c.tracks[ti].groups.rows[gi].objects,
+            at,
+            CachedObj(obj: take o, charge: obj_charge),
+        )
+        c.tracks[ti].groups.rows[gi].used += obj_charge
+        c.tracks[ti].used += obj_charge
+        c.total_bytes += obj_charge
     }
-    // Insert object in ascending object id order.
-    let oid = o.id
-    let mut opos = list.len(c.tracks[ti].groups[gi].objects)
-    for k in 0u64 .. list.len(c.tracks[ti].groups[gi].objects) {
-        if c.tracks[ti].groups[gi].objects[k].obj.id > oid {
-            opos = k
-            break
-        }
-    }
-    list.push(mut c.tracks[ti].groups[gi].objects, CachedObj(obj: take o, charge: obj_charge))
-    let mut m = list.len(c.tracks[ti].groups[gi].objects) - 1
-    while m > opos {
-        list.swap(mut c.tracks[ti].groups[gi].objects, m - 1, m)
-        m -= 1
-    }
-    c.tracks[ti].groups[gi].used += obj_charge
-    c.tracks[ti].used += obj_charge
-    c.total_bytes += obj_charge
+    note_share(mut c, ti)
 }
 
 /// Build FETCH reply entries from cache for `(scope, tr)` covering `[from, to]`.
@@ -403,13 +409,18 @@ fn cache_fetch_entries(
     let mut cursor_g = from.group
     let mut cursor_o = from.object
     let mut has_any_held = false
-    for gi in 0u64 .. list.len(c.tracks[ti].groups) {
-        let g = c.tracks[ti].groups[gi].group
+    for k in 0u64 .. deque.len(c.tracks[ti].group_order) {
+        let Some(g) = option.copied(deque.get(c.tracks[ti].group_order, k)) else {
+            break
+        }
         if g < from.group {
             continue
         }
         if g > to.group {
             break
+        }
+        let Some(gi) = row_of(c.tracks[ti].groups, g) else {
+            continue
         }
         if g > cursor_g {
             // Groups [cursor_g .. g - 1] are not in cache -> End of Unknown Range.
@@ -421,11 +432,11 @@ fn cache_fetch_entries(
             cursor_o = 0
         }
         // The last object ID the group can hold, when an end of group was cached for it.
-        let group_last = c.tracks[ti].groups[gi].end
+        let group_last = c.tracks[ti].groups.rows[gi].end
         // `past` is set once the object after 2^64 - 1 would be next: nothing is left unseen.
         let mut past = false
-        for oi in 0u64 .. list.len(c.tracks[ti].groups[gi].objects) {
-            let obj = c.tracks[ti].groups[gi].objects[oi].obj
+        for oi in 0u64 .. list.len(c.tracks[ti].groups.rows[gi].objects) {
+            let obj = c.tracks[ti].groups.rows[gi].objects[oi].obj
             let loc = codec.Location(group: g, object: obj.id)
             if loc_gt(from, loc) || loc_gt(loc, to) {
                 continue

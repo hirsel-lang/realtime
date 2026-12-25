@@ -11,8 +11,15 @@ fn moq_boundary_vi(mut src: std.prop.Source, rem: u64) -> u64 {
     }
 }
 
+// One varint in four takes the nine-byte form, which every value has.
 fn moq_push_vi(mut src: std.prop.Source, rem: u64, mut out: Bytes) {
-    let _ = codec.write_vi64(moq_boundary_vi(mut src, rem), mut out)
+    let value = moq_boundary_vi(mut src, rem)
+    if std.prop.weighted(mut src, 1, 4) {
+        list.push(mut out, 0xffu8)
+        list.put_word_be(mut out, value)
+    } else {
+        let _ = codec.write_vi64(value, mut out)
+    }
 }
 
 // A data stream as a peer may write it: a subgroup or fetch header with boundary fields, then
@@ -78,8 +85,62 @@ fn moq_stream_gen(fetch_id: u64) -> std.prop.Gen[Bytes] {
     std.prop.one_of(take arms)
 }
 
+// Reads one vi64 (moqt-23 §8.1) at `at`: the first byte's leading ones count the bytes that
+// follow it. Clears `shortest` when a shorter form holds the same value.
+fn moq_next_vi(wire: Bytes, mut at: u64, mut shortest: bool) -> u64 {
+    let first: u64 = int.widen(wire[at])
+    let mut more = 0u64
+    while more < 8 && (first & (0x80u64 >> more)) != 0 {
+        more += 1
+    }
+    let mut value = if more < 7 {
+        first & (0x7fu64 >> more)
+    } else {
+        0u64
+    }
+    for i in 0u64 .. more {
+        let next: u64 = int.widen(wire[at + 1 + i])
+        value = (value << 8) | next
+    }
+    at += 1 + more
+    if more > 0 && (value >> (7 * more)) == 0 {
+        shortest = false
+    }
+    value
+}
+
+// Whether the subgroup header at the start of `wire` writes every varint in its shortest form
+// (moqt-23 §11.4.2).
+fn moq_shortest_header(wire: Bytes) -> bool {
+    let mut at = 0u64
+    let mut shortest = true
+    let flags = moq_next_vi(wire, mut at, mut shortest)
+    let _ = moq_next_vi(wire, mut at, mut shortest)
+    let _ = moq_next_vi(wire, mut at, mut shortest)
+    if (flags & 0x06) == 0x04 {
+        let _ = moq_next_vi(wire, mut at, mut shortest)
+    }
+    shortest
+}
+
+// The same for the subgroup object at `from`. A receiver keeps the property bytes as they came,
+// so only their length counts.
+fn moq_shortest_object(wire: Bytes, from: u64, properties: bool) -> bool {
+    let mut at = from
+    let mut shortest = true
+    let _ = moq_next_vi(wire, mut at, mut shortest)
+    if properties {
+        let held = moq_next_vi(wire, mut at, mut shortest)
+        at += held
+    }
+    if moq_next_vi(wire, mut at, mut shortest) == 0 {
+        let _ = moq_next_vi(wire, mut at, mut shortest)
+    }
+    shortest
+}
+
 // The stateless stream decoders: whatever reads Ok re-encodes, through the writers, to the
-// consumed prefix (subgroup) or to an entry that decodes back to the same value (fetch, whose
+// consumed prefix exactly when that prefix used the shortest varints (subgroup), or to an entry that decodes back to the same value (fetch, whose
 // writer picks its own presence flags).
 fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
     let end = list.len(wire)
@@ -94,9 +155,9 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
             if let Error(_) = codec.write_subgroup_header(sh, mut re) {
                 return Error(string.from("write_subgroup_header refused a decoded header"))
             }
-            if list.len(re) == at && re != list.slice(wire, 0, at) {
+            if (re == list.slice(wire, 0, at)) != moq_shortest_header(wire) {
                 return Error(string.from(
-                    "subgroup header did not re-encode to the consumed prefix",
+                    "a subgroup header re-encodes to its bytes only from the shortest varints",
                 ))
             }
             let mut prev: Option[u64] = None
@@ -116,9 +177,10 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                 if let Error(_) = codec.write_subgroup_object(o, sh, prev, mut ro) {
                     return Error(string.from("write_subgroup_object refused a decoded object"))
                 }
-                if list.len(ro) == at - start && ro != list.slice(wire, start, at) {
+                let same = ro == list.slice(wire, start, at)
+                if same != moq_shortest_object(wire, start, sh.properties) {
                     return Error(string.from(
-                        "subgroup object did not re-encode to the consumed bytes",
+                        "a subgroup object re-encodes to its bytes only from the shortest varints",
                     ))
                 }
                 prev = Some(o.id)
@@ -234,7 +296,7 @@ fn data_stream_totality_property() -> Result[(), ()] {
     c.cases = 256
     std.prop.check(c, moq_stream_gen(1), moq_codec_total_law)?
     let mut r = std.prop.config()
-    r.cases = 24
+    r.cases = 128
     // Each case runs two QUIC endpoints; the default 256 KiB case budget is smaller than that.
     r.case_bytes = 16777216
     std.prop.check(r, moq_stream_gen(1), moq_receiver_total_law)

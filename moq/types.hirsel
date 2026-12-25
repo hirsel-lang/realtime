@@ -301,6 +301,7 @@ type ReqStream {
     priority: u8,
     group_order: codec.Direction,
     paused: bool,
+    goaway_received: bool,
     sub_obj_timeout_ms: u64,
     sub_sg_timeout_ms: u64,
     pub_obj_timeout_ms: u64,
@@ -319,6 +320,22 @@ type ReqStream {
     largest_group: Option[u64]
 }
 
+/// Records found and removed by key in constant time. Removal moves the last record into the
+/// gap, so a row index holds only until the next removal.
+type Table[K: key + shareable, T] {
+    keys: List[K],
+    rows: List[T],
+    at: Map[K, u64]
+}
+
+type TrackIndex = Map[Scope, Map[codec.TrackName, u64]]
+
+/// Bytes read from a data stream. Those before `at` are consumed and leave with the next read.
+type RxBuffer {
+    data: Bytes,
+    at: u64
+}
+
 /// Buffered bytes waiting for QUIC/WT stream credit.
 type OutData = Raw(Bytes) | SharedChunk(quic.PayloadSlice)
 
@@ -330,8 +347,9 @@ type OutChunk {
 }
 
 type Outgoing {
-    stream: LinkStream,
-    chunks: List[OutChunk],
+    chunks: Deque[OutChunk],
+    // Ascending deadlines of the queued chunks, without any that a later chunk precedes.
+    deadlines: Deque[u64],
     offset: u64,
     fin: bool,
     // Reliable size for a DELIVERY_TIMEOUT reset: the subgroup header.
@@ -341,7 +359,6 @@ type Outgoing {
 
 /// An incoming unidirectional stream whose StreamHeader has not yet arrived whole.
 type UniHead {
-    stream: LinkStream,
     buf: Bytes,
     fin: bool
 }
@@ -357,13 +374,12 @@ type EarlyStream {
 
 /// An active incoming subgroup data stream.
 type RxSubgroup {
-    stream: LinkStream,
     header: codec.SubgroupHeader,
     track: codec.TrackName,
     default_priority: u8,
     prev_id: Option[u64],
     subgroup_id: Option[u64],
-    buf: Bytes,
+    buf: RxBuffer,
     fin: bool,
     pending_obj: Option[codec.SubgroupObject],
     pending_at: u64,
@@ -372,11 +388,10 @@ type RxSubgroup {
 
 /// An active incoming fetch data stream.
 type RxFetch {
-    stream: LinkStream,
     request_id: u64,
     track: codec.TrackName,
     state: codec.FetchState,
-    buf: Bytes,
+    buf: RxBuffer,
     fin: bool,
     pending_obj: Option[codec.FetchObject],
     pending_at: u64,
@@ -388,7 +403,6 @@ type RxFetch {
 
 /// An active outgoing subgroup stream on a publishing subscription.
 type TxSubgroup {
-    stream: LinkStream,
     req_id: u64,
     track: codec.TrackName,
     group: u64,
@@ -397,7 +411,6 @@ type TxSubgroup {
     header_len: u64,
     prev_id: Option[u64],
     fin_sent: bool,
-    acked: bool,
     obj_timeout_ms: u64,
     sg_timeout_ms: u64,
     sg_deadline: Option[u64]
@@ -405,8 +418,6 @@ type TxSubgroup {
 
 /// One seen object cached for MOQ-3 §12.1 malformed-track and duplicate checks.
 type SeenObj {
-    group: u64,
-    id: u64,
     mode: Mode,
     subgroup: u64,
     priority: u8,
@@ -417,11 +428,20 @@ type SeenObj {
 }
 
 /// Subgroup metadata observed on a track for §12.1 #1, #2, #3.
-type SubgroupMeta {
-    group: u64,
-    subgroup: u64,
+type SubgroupMeta: plain {
     priority: u8,
     final_obj: Option[u64]
+}
+
+/// What a track has shown of one group.
+type GroupEvidence {
+    // Merged ascending ranges of the object ids delivered.
+    ids: List[(u64, u64)],
+    end: Option[u64],
+    // Its keys in the track's `subgroups`.
+    subgroups: List[u64],
+    // Its objects and subgroups have left the track's `seen` and `subgroups`.
+    retired: bool
 }
 
 /// Per-track malformed-track state (MOQ-3 / moqt-23 §12.1).
@@ -429,9 +449,21 @@ type TrackGuard {
     track: codec.TrackName,
     malformed: bool,
     track_end: Option[codec.Location],
-    group_ends: List[(u64, u64)],
-    subgroups: List[SubgroupMeta],
-    seen: List[SeenObj],
+    largest: Option[codec.Location],
+    groups: Map[u64, GroupEvidence],
+    // The ids in `groups`, ascending.
+    order: List[u64],
+    // By (group, subgroup).
+    subgroups: Map[(u64, u64), SubgroupMeta],
+    // By (group, object).
+    seen: Map[(u64, u64), SeenObj],
+    // Merged ascending ranges of groups retired with every object delivered.
+    complete: List[(u64, u64)],
+    // Ranges held in `complete` and by the retired groups of `groups`.
+    retired: u64,
+    // The guard's part of the session's `seen_bytes`.
+    charged: u64,
+    // Merged ascending ranges the publisher declared empty.
     non_existent: List[(codec.Location, codec.Location)],
     rx_past_header_bytes: u64
 }
@@ -473,27 +505,31 @@ pub opaque type Session {
     next_tag: u64,
     peer_watermark: u64,
     peer_seen_ids: std.set.Set[u64],
-    peer_bidi_heads: List[UniHead],
+    peer_bidi_heads: Table[LinkStream, UniHead],
     requests: List[ReqStream],
-    uni_heads: List[UniHead],
+    uni_heads: Table[LinkStream, UniHead],
     early_streams: List[EarlyStream],
     dropped_early_datagrams: u64,
     padding_streams: List[LinkStream],
-    rx_subgroups: List[RxSubgroup],
+    rx_subgroups: Table[LinkStream, RxSubgroup],
     finished_rx_subgroups: List[(codec.TrackName, u64, u64)],
-    rx_fetches: List[RxFetch],
-    tx_subgroups: List[TxSubgroup],
+    rx_fetches: Table[LinkStream, RxFetch],
+    tx_subgroups: Table[LinkStream, TxSubgroup],
+    // The stream of each open (request id, group, subgroup).
+    tx_subgroup_streams: Map[(u64, u64, u64), LinkStream],
     // (request id, data stream) of each FETCH reply this session opened.
     tx_fetches: List[(u64, LinkStream)],
-    dead_subgroups: List[(u64, u64, u64)],
-    // (request id, group): no new stream opens at or below this group once the request's
+    dead_subgroups: std.set.Set[(u64, u64, u64)],
+    // `dead_subgroups` from oldest to newest.
+    dead_order: Deque[(u64, u64, u64)],
+    // Request id to group: no new stream opens at or below this group once the request's
     // oldest entry left `dead_subgroups`.
-    dead_floors: List[(u64, u64)],
+    dead_floors: Map[u64, u64],
     // (request id, LARGEST_OBJECT, Track Properties) of each answered local TRACK_STATUS.
     status_answers: List[(u64, Option[codec.Location], List[codec.KeyValue])],
     pub_tracks: List[PubTrack],
     guards: List[TrackGuard],
-    outgoing: List[Outgoing],
+    outgoing: Table[LinkStream, Outgoing],
     outgoing_bytes: u64,
     seen_bytes: u64,
     timed_out_objects: u64,

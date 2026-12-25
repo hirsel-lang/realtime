@@ -617,26 +617,15 @@ fn malformed_connect_response(case: u64) {
     assert(!ready_session(client.app, s))
 }
 
-/// RFC 9114 §4.3.2 requires exactly one :status pseudo-header.
+/// bug: a malformed CONNECT response makes a session Ready, or closes the whole connection.
+/// oracle: RFC 9114 §4.3.2 requires exactly one :status pseudo-header (case 0); §§4.2–4.3
+/// restrict field names, connection fields and pseudo-header order (cases 1 to 3); a present
+/// WT-Protocol must parse as a Structured Fields String (case 4).
 @test
-fn duplicate_status_resets_connect() -> Result[(), ()] {
-    malformed_connect_response(0)
-    Ok(())
-}
-
-/// RFC 9114 §§4.2–4.3 restrict field names, connection fields and pseudo-header order.
-@test
-fn invalid_response_fields_reset_connect() -> Result[(), ()] {
-    for case in 1u64 .. 4 {
+fn malformed_responses_reset_connect() -> Result[(), ()] {
+    for case in 0u64 .. 5 {
         malformed_connect_response(case)
     }
-    Ok(())
-}
-
-/// A present WT-Protocol must parse as a Structured Fields String.
-@test
-fn malformed_protocol_resets_connect() -> Result[(), ()] {
-    malformed_connect_response(4)
     Ok(())
 }
 

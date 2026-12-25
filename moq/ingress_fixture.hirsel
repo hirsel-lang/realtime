@@ -99,9 +99,9 @@ fn fixture_request(
         2048u64
     }
     // Complete a valid fetch header in the pending stream before running the faulting callback.
-    a.uni_heads[0].buf = b"\x05\x00"
+    a.uni_heads.rows[0].buf = b"\x05\x00"
     let result = bound bytes budget {
-        let input = view a.uni_heads[0].buf
+        let input = view a.uni_heads.rows[0].buf
         bound steps 512 {
             isolate(
                 fn() -> Result[(codec.StreamHeader, u64), codec.WireError] {
@@ -120,7 +120,7 @@ fn fixture_request(
     match take result {
         Ok(Ok(take outcome)) => finish_uni_header(mut a, mut io, 0, true, take outcome, mut out),
         Ok(Error(OutOfTime(steps: 512, ..))) => {
-            if row != NoSteps || list.len(a.uni_heads) != 1 || list.len(out) != 0 {
+            if row != NoSteps || list.len(a.uni_heads.rows) != 1 || list.len(out) != 0 {
                 fail("request scope lost its timeout")
             }
             close(mut a, mut io, ERR_INTERNAL_ERROR, b"")
@@ -194,11 +194,11 @@ pub fn ingress_fixture(
     io.ops.read = read
     io.ops.close = closer
     if !is_closed(a)
-        || list.len(a.uni_heads) != 0
+        || list.len(a.uni_heads.rows) != 0
         || early_stream_count(a) != 0
         || a.peer_control != None
-        || list.len(a.rx_fetches) != 0
-        || list.len(a.rx_subgroups) != 0 {
+        || list.len(a.rx_fetches.rows) != 0
+        || list.len(a.rx_subgroups.rows) != 0 {
         fail("partial decoded state remained on session A")
     }
     if row == NoSteps {

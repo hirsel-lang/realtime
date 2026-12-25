@@ -12,46 +12,47 @@ fn bidi_of(id: quic.StreamId) -> bool noalloc {
 
 /// Read a head's varints: a uni stream's type, a bidi stream's first frame type or WT
 /// signal, then a WT stream's session id.
-fn head_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, h: u64, mut out: List[Event]) {
+fn head_readable(
+    mut w: Endpoint,
+    mut e: quic.Endpoint,
+    i: u64,
+    id: quic.StreamId,
+    take held: Head,
+    mut out: List[Event],
+) {
     let c = w.conns[i].handle
-    let id = w.conns[i].heads[h].id
+    let mut head = take held
+    let bidi = head.bidi
     loop {
-        let v = match h3.stream.pull_varint(mut e, c, id, mut w.conns[i].heads[h].buf) {
+        let v = match h3.stream.pull_varint(mut e, c, id, mut head.buf) {
             Got(v) => v,
-            More => return,
+            More => {
+                map.insert(mut w.conns[i].heads, id, take head)
+                return
+            },
             Ended => {
-                let Head(bidi: bidi, ..) = list.remove(mut w.conns[i].heads, h)
                 if bidi {
                     h3.stream.refuse(mut e, c, id, h3.wire.H3_REQUEST_INCOMPLETE)
                 }
                 return
             },
         }
-        let bidi = w.conns[i].heads[h].bidi
-        if let Some(_) = w.conns[i].heads[h].kind {
-            let Head(
-                buf: buf,
-                kind_len: kind_len,
-                reset: info,
-                ..,
-            ) = list.remove(mut w.conns[i].heads, h)
+        if head.kind != None {
             let stream = Parked(
                 id: id,
-                sid: v,
                 since: w.now,
-                header: kind_len + list.len(buf),
-                reset: info,
+                header: head.kind_len + list.len(head.buf),
+                reset: head.reset,
             )
-            wt_stream(mut w, mut e, i, stream, mut out)
+            wt_stream(mut w, mut e, i, v, stream, mut out)
             return
         }
         if (bidi && v == wt_wire.SIGNAL_WT_BIDI) || (!bidi && v == wt_wire.STREAM_WT) {
-            w.conns[i].heads[h].kind = Some(v)
-            w.conns[i].heads[h].kind_len = list.len(w.conns[i].heads[h].buf)
-            list.clear(mut w.conns[i].heads[h].buf)
+            head.kind = Some(v)
+            head.kind_len = list.len(head.buf)
+            list.clear(mut head.buf)
             continue
         }
-        let Head(..) = list.remove(mut w.conns[i].heads, h)
         if !bidi {
             typed(mut w, mut e, i, id, v, mut out)
         } else if w.conns[i].client {
@@ -106,8 +107,8 @@ fn place(conn: Conn, sid: u64) -> Place noalloc {
         if sid >= conn.peer_bidi_next {
             return Wait
         }
-        if let Some(h) = head_index(conn, target) {
-            if let None = conn.heads[h].kind {
+        if let Some(head) = map.get(conn.heads, target) {
+            if let None = head.kind {
                 return Wait
             }
         }
@@ -120,29 +121,52 @@ fn wt_stream(
     mut w: Endpoint,
     mut e: quic.Endpoint,
     i: u64,
-    take stream: Parked,
+    sid: u64,
+    stream: Parked,
     mut out: List[Event],
 ) {
-    if stream.sid & 3 != 0 {
+    if sid & 3 != 0 {
         // draft-17 §4: a session id is a client-initiated bidirectional stream id.
         fail_conn(mut w, mut e, i, h3.wire.H3_ID_ERROR, mut out)
         return
     }
     let c = w.conns[i].handle
-    match place(w.conns[i], stream.sid) {
+    match place(w.conns[i], sid) {
         At(k) => {
             let _ = attach(mut w, mut e, i, k, stream, mut out)
         },
         Wait => {
             let most: u64 = int.widen(w.limits.buffered)
-            if list.len(w.conns[i].parked) >= most {
+            if w.conns[i].parked_streams >= most {
                 h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
                 return
             }
-            list.push(mut w.conns[i].parked, take stream)
+            w.conns[i].parked_streams += 1
+            map.update_or_insert(
+                mut w.conns[i].parked,
+                sid,
+                nothing_parked(),
+                fn(mut held) {
+                    list.push(mut held.streams, clone(stream))
+                },
+            )
         },
         Gone => h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_SESSION_GONE),
     }
+}
+
+fn nothing_parked() -> ParkedSession noalloc {
+    ParkedSession(streams: list.new(), datagrams: list.new())
+}
+
+/// Take what waits for session sid.
+fn take_parked(mut conn: Conn, sid: u64) -> ParkedSession noalloc {
+    let Some(take held) = map.remove(mut conn.parked, sid) else {
+        return nothing_parked()
+    }
+    conn.parked_streams -= list.len(held.streams)
+    conn.parked_datagrams -= list.len(held.datagrams)
+    take held
 }
 
 fn owned_stream(
@@ -162,7 +186,6 @@ fn owned_stream(
         consumed: 0,
         discarded: false,
         reset: false,
-        waiting: 0,
         recv: recv,
         send: can_send,
     )
@@ -210,26 +233,24 @@ fn attach(
 /// Session k is live: hand over what was buffered for it. False means it closed.
 fn adopt(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Event]) -> bool {
     let quic.StreamId(sid) = w.conns[i].sessions[k].id
-    let mut j = 0u64
-    while j < list.len(w.conns[i].parked) {
-        if w.conns[i].parked[j].sid == sid {
-            let stream = list.remove(mut w.conns[i].parked, j)
-            if !attach(mut w, mut e, i, k, stream, mut out) {
-                return false
-            }
+    let c = w.conns[i].handle
+    let s = handle_of(w, i, k)
+    let ParkedSession(streams: streams, datagrams: datagrams) = take_parked(mut w.conns[i], sid)
+    let mut live = true
+    for stream in streams {
+        if live {
+            live = attach(mut w, mut e, i, k, stream, mut out)
         } else {
-            j += 1
+            h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
         }
     }
-    let s = handle_of(w, i, k)
-    j = 0
-    while j < list.len(w.conns[i].parked_datagrams) {
-        if w.conns[i].parked_datagrams[j].sid == sid {
-            let ParkedDatagram(data: data, ..) = list.remove(mut w.conns[i].parked_datagrams, j)
-            list.push(mut out, Datagram(s, take data))
-        } else {
-            j += 1
-        }
+    if !live {
+        w.dropped += list.len(datagrams)
+        return false
+    }
+    for take datagram in datagrams {
+        let ParkedDatagram(data: data, ..) = take datagram
+        list.push(mut out, Datagram(s, take data))
     }
     true
 }
@@ -238,24 +259,11 @@ fn adopt(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut out: List[Ev
 /// datagrams dropped (WT-4).
 fn unpark(mut w: Endpoint, mut e: quic.Endpoint, i: u64, sid: u64) {
     let c = w.conns[i].handle
-    let mut j = 0u64
-    while j < list.len(w.conns[i].parked) {
-        if w.conns[i].parked[j].sid == sid {
-            let Parked(id: id, ..) = list.remove(mut w.conns[i].parked, j)
-            h3.stream.refuse(mut e, c, id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
-        } else {
-            j += 1
-        }
+    let held = take_parked(mut w.conns[i], sid)
+    for stream in held.streams {
+        h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
     }
-    j = 0
-    while j < list.len(w.conns[i].parked_datagrams) {
-        if w.conns[i].parked_datagrams[j].sid == sid {
-            let _ = list.remove(mut w.conns[i].parked_datagrams, j)
-            w.dropped += 1
-        } else {
-            j += 1
-        }
-    }
+    w.dropped += list.len(held.datagrams)
 }
 
 /// Reject what has waited the configured number of PTOs for its session (WT-4).
@@ -264,31 +272,62 @@ fn expire(mut w: Endpoint, mut e: quic.Endpoint, now: u64) -> Option[u64] {
     for i in 0u64 .. list.len(w.conns) {
         let c = w.conns[i].handle
         let wait = int.saturating_mul(w.early_expiry, quic.pto_ns(e, c))
-        let mut j = 0u64
-        while j < list.len(w.conns[i].parked) {
-            let due = int.saturating_add(w.conns[i].parked[j].since, wait)
-            if due <= now {
-                let Parked(id: id, ..) = list.remove(mut w.conns[i].parked, j)
-                h3.stream.refuse(mut e, c, id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
-            } else {
-                next = Some(earliest(next, due))
-                j += 1
+        let mut overdue: List[u64] = list.new()
+        for (sid, held) in w.conns[i].parked {
+            let mut late = false
+            for stream in held.streams {
+                let due = int.saturating_add(stream.since, wait)
+                if due <= now {
+                    late = true
+                } else {
+                    next = Some(earliest(next, due))
+                }
+            }
+            for datagram in held.datagrams {
+                let due = int.saturating_add(datagram.since, wait)
+                if due <= now {
+                    late = true
+                } else {
+                    next = Some(earliest(next, due))
+                }
+            }
+            if late {
+                list.push(mut overdue, sid)
             }
         }
-        j = 0
-        while j < list.len(w.conns[i].parked_datagrams) {
-            let due = int.saturating_add(w.conns[i].parked_datagrams[j].since, wait)
-            if due <= now {
-                let _ = list.remove(mut w.conns[i].parked_datagrams, j)
-                w.dropped += 1
-            } else {
-                next = Some(earliest(next, due))
-                j += 1
-            }
+        for sid in overdue {
+            expire_parked(mut w, mut e, i, sid, now, wait)
         }
         expire_closing(mut w.conns[i], mut e, now, mut next)
     }
     next
+}
+
+fn expire_parked(mut w: Endpoint, mut e: quic.Endpoint, i: u64, sid: u64, now: u64, wait: u64) {
+    let c = w.conns[i].handle
+    let ParkedSession(streams: streams, datagrams: datagrams) = take_parked(mut w.conns[i], sid)
+    let mut left = nothing_parked()
+    for take stream in streams {
+        if int.saturating_add(stream.since, wait) <= now {
+            h3.stream.refuse(mut e, c, stream.id, wt_wire.WT_BUFFERED_STREAM_REJECTED)
+        } else {
+            list.push(mut left.streams, take stream)
+        }
+    }
+    for take datagram in datagrams {
+        if int.saturating_add(datagram.since, wait) <= now {
+            w.dropped += 1
+        } else {
+            list.push(mut left.datagrams, take datagram)
+        }
+    }
+    let kept_streams = list.len(left.streams)
+    let kept_datagrams = list.len(left.datagrams)
+    if kept_streams + kept_datagrams > 0 {
+        w.conns[i].parked_streams += kept_streams
+        w.conns[i].parked_datagrams += kept_datagrams
+        map.insert(mut w.conns[i].parked, sid, take left)
+    }
 }
 
 fn earliest(a: Option[u64], b: u64) -> u64 noalloc {
@@ -326,13 +365,22 @@ fn on_datagram(
         At(k) => list.push(mut out, Datagram(handle_of(w, i, k), take payload)),
         Wait => {
             let most: u64 = int.widen(w.limits.buffered_datagrams)
-            if list.len(w.conns[i].parked_datagrams) >= most {
+            if w.conns[i].parked_datagrams >= most {
                 w.dropped += 1
                 return
             }
-            list.push(
-                mut w.conns[i].parked_datagrams,
-                ParkedDatagram(sid: sid, data: take payload, since: w.now),
+            let since = w.now
+            w.conns[i].parked_datagrams += 1
+            map.update_or_insert(
+                mut w.conns[i].parked,
+                sid,
+                nothing_parked(),
+                fn(mut held) {
+                    list.push(
+                        mut held.datagrams,
+                        ParkedDatagram(data: quic.payload_share(payload), since: since),
+                    )
+                },
             )
         },
         Gone => {
@@ -367,7 +415,7 @@ fn settle_stream(
         }
         if send_done {
             w.conns[i].sessions[k].streams[j].send = false
-            w.conns[i].sessions[k].streams[j].waiting = 0
+            let _ = map.remove(mut w.conns[i].sessions[k].waiting, id)
         }
         if !w.conns[i].sessions[k].streams[j].recv && !w.conns[i].sessions[k].streams[j].send {
             remove_stream(mut w.conns[i], k, j)

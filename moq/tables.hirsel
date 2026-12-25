@@ -1,0 +1,74 @@
+// Keyed record tables, the (scope, track) index, and the receive buffer of a data stream.
+
+// What a stream adds beside its record: its id, and its map key, row index and slot.
+const STREAM_INDEX: u64 = 2 * bytes[LinkStream] + bytes[u64] + 16
+
+fn new_table[K: key + shareable, T]() -> Table[K, T] noalloc {
+    Table(keys: list.new(), rows: list.new(), at: map.new())
+}
+
+fn row_of[K: key + shareable, T](t: Table[K, T], k: K) -> Option[u64] noalloc {
+    option.copied(map.get(t.at, k))
+}
+
+/// Add a record under `k`, which has none, and return its row.
+fn add_row[K: key + shareable, T](mut t: Table[K, T], k: K, take row: T) -> u64 {
+    let i = list.len(t.rows)
+    map.insert(mut t.at, clone(k), i)
+    list.push(mut t.keys, clone(k))
+    list.push(mut t.rows, take row)
+    i
+}
+
+fn remove_row[K: key + shareable, T](mut t: Table[K, T], i: u64) -> T {
+    let _ = map.remove(mut t.at, t.keys[i])
+    let _ = list.swap_remove(mut t.keys, i)
+    if i < list.len(t.keys) {
+        map.insert(mut t.at, clone(t.keys[i]), i)
+    }
+    list.swap_remove(mut t.rows, i)
+}
+
+fn track_slot(ix: TrackIndex, scope: Scope, tr: codec.TrackName) -> Option[u64] noalloc {
+    match map.get(ix, scope) {
+        Some(tracks) => option.copied(map.get(tracks, tr)),
+        None => None,
+    }
+}
+
+fn add_track_slot(mut ix: TrackIndex, scope: Scope, tr: codec.TrackName, slot: u64) {
+    map.update_or_insert(
+        mut ix,
+        clone(scope),
+        map.new(),
+        fn(mut tracks: Map[codec.TrackName, u64]) {
+            map.insert(mut tracks, clone(tr), slot)
+        },
+    )
+}
+
+fn unread(b: RxBuffer) -> u64 noalloc {
+    list.len(b.data) - b.at
+}
+
+fn consume(mut b: RxBuffer, n: u64) noalloc {
+    b.at += n
+    if b.at == list.len(b.data) {
+        list.clear(mut b.data)
+        b.at = 0
+    }
+}
+
+/// `tx_read_more` for a buffer of at most `max_cap` unread bytes. The consumed prefix leaves
+/// here, once per read, so the bytes that move are one incomplete object's at most.
+fn rx_read_more[D](
+    link: LinkId,
+    mut io: LinkIo[D],
+    stream: LinkStream,
+    mut b: RxBuffer,
+    max_cap: u64,
+) -> (bool, Option[u64]) {
+    list.drop_prefix(mut b.data, b.at)
+    b.at = 0
+    tx_read_more(link, mut io, stream, mut b.data, max_cap)
+}

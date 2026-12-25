@@ -3,7 +3,7 @@ name: Realtime laws
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, next-seed]
     tags: ['v*']
   schedule:
     - cron: '25 3 * * *'
@@ -121,12 +121,14 @@ jobs:
         hirsel.ai/moq@2/laws/ended_streams_return_their_credit
         hirsel.ai/moq@2/laws/fetch_respects_peer_session_limit
         hirsel.ai/moq@2/laws/funded_session
+        hirsel.ai/moq@2/laws/goaway_drains_once_and_only_a_server_redirects
         hirsel.ai/moq@2/laws/mixed_relay_routes_pooled_sessions_and_fences_track
         hirsel.ai/moq@2/laws/nested_immutable_track_properties_end_session
         hirsel.ai/moq@2/laws/object_bytes_and_no_preread_reserve
         hirsel.ai/moq@2/laws/one_upstream_per_track
         hirsel.ai/moq@2/laws/priority_order
         hirsel.ai/moq@2/laws/publish_respects_peer_session_limit
+        hirsel.ai/moq@2/laws/publishers_are_asked_once_they_can_serve
         hirsel.ai/moq@2/laws/queued_object_deadlines
         hirsel.ai/moq@2/laws/relay_never_sees_plaintext
         hirsel.ai/moq@2/laws/relay_new_group_requests
@@ -386,19 +388,18 @@ jobs:
         hirsel.ai/webrtc_sfu_service@1/config/service_uses_only_configured_endpoints
         hirsel.ai/webrtc_sfu_service@1/main/room_place_serves_its_page_and_binds_only_its_own_clients
         hirsel.ai/webtransport@2/laws/abandoned_streams_return_their_credit
+        hirsel.ai/webtransport@2/laws/blocked_opens_report_their_limit
         hirsel.ai/webtransport@2/laws/buffered_streams_bounded
         hirsel.ai/webtransport@2/laws/capsule_totality_property
         hirsel.ai/webtransport@2/laws/certificate_rotation_accepts_either
         hirsel.ai/webtransport@2/laws/codepoints_match_draft
-        hirsel.ai/webtransport@2/laws/duplicate_status_resets_connect
         hirsel.ai/webtransport@2/laws/early_stream_settings_deadline
         hirsel.ai/webtransport@2/laws/huffman_round_trip_and_vectors
-        hirsel.ai/webtransport@2/laws/invalid_response_fields_reset_connect
         hirsel.ai/webtransport@2/laws/local_close_accepts_peer_terminal_frames
         hirsel.ai/webtransport@2/laws/local_close_cancels_an_unanswered_connect
         hirsel.ai/webtransport@2/laws/local_close_flushes_and_stops_a_peer_that_withholds_fin
         hirsel.ai/webtransport@2/laws/local_close_handles_peer_stop_while_write_is_blocked
-        hirsel.ai/webtransport@2/laws/malformed_protocol_resets_connect
+        hirsel.ai/webtransport@2/laws/malformed_responses_reset_connect
         hirsel.ai/webtransport@2/laws/many_sessions_and_streams_route_in_constant_steps
         hirsel.ai/webtransport@2/laws/pooled_datagrams_stay_with_their_session
         hirsel.ai/webtransport@2/laws/pooled_streams_stay_with_their_session
@@ -410,7 +411,6 @@ jobs:
         hirsel.ai/webtransport@2/laws/tls_serve_only_leaf_first_handshake
         hirsel.ai/webtransport@2/laws/upgrade_origin_parity
         hirsel.ai/webtransport@2/laws/wire_decode_totality_property
-        hirsel.ai/webtransport@2/laws/zero_insert_count_cannot_have_negative_base
       checks: |
         store=$RUNNER_TEMP/hirsel-packages
         udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'

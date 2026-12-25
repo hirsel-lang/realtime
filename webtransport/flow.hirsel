@@ -249,7 +249,8 @@ fn stream_send_room(w: Endpoint, i: u64, k: u64) -> u64 noalloc {
 }
 
 fn block_data(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, j: u64, needed: u64) {
-    w.conns[i].sessions[k].streams[j].waiting = needed
+    let id = w.conns[i].sessions[k].streams[j].id
+    map.insert(mut w.conns[i].sessions[k].waiting, id, needed)
     let limit = w.conns[i].sessions[k].tx.data.limit
     if w.conns[i].sessions[k].tx.data.blocked != Some(limit) {
         w.conns[i].sessions[k].tx.data.blocked = Some(limit)
@@ -272,13 +273,17 @@ fn block_open(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, bidi: bool,
 }
 
 fn wake_session_writers(mut w: Endpoint, i: u64, k: u64, mut out: List[Event]) {
+    if map.len(w.conns[i].sessions[k].waiting) == 0 {
+        return
+    }
     let room = stream_send_room(w, i, k)
     let s = handle_of(w, i, k)
-    for j in 0u64 .. list.len(w.conns[i].sessions[k].streams) {
-        let needed = w.conns[i].sessions[k].streams[j].waiting
-        if needed > 0 && needed <= room {
-            w.conns[i].sessions[k].streams[j].waiting = 0
-            list.push(mut out, Writable(s, w.conns[i].sessions[k].streams[j].id))
+    let waiting = replace(mut w.conns[i].sessions[k].waiting, map.new())
+    for (id, needed) in waiting {
+        if needed <= room {
+            list.push(mut out, Writable(s, id))
+        } else {
+            map.insert(mut w.conns[i].sessions[k].waiting, id, needed)
         }
     }
 }
@@ -299,7 +304,7 @@ fn refund_reset(
         let head = w.conns[i].sessions[k].streams[j].header
         let sent = int.saturating_sub(size, head)
         let accepted = w.conns[i].sessions[k].streams[j].written
-        w.conns[i].sessions[k].streams[j].waiting = 0
+        let _ = map.remove(mut w.conns[i].sessions[k].waiting, id)
         w.conns[i].sessions[k].tx.data.used -= accepted - sent
         wake_session_writers(mut w, i, k, mut out)
     }

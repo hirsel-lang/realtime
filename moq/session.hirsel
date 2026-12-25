@@ -39,23 +39,25 @@ fn session(
         next_tag: 1,
         peer_watermark: peer_water,
         peer_seen_ids: std.set.new(),
-        peer_bidi_heads: list.new(),
+        peer_bidi_heads: new_table(),
         requests: list.new(),
-        uni_heads: list.new(),
+        uni_heads: new_table(),
         early_streams: list.new(),
         dropped_early_datagrams: 0,
         padding_streams: list.new(),
-        rx_subgroups: list.new(),
+        rx_subgroups: new_table(),
         finished_rx_subgroups: list.new(),
-        rx_fetches: list.new(),
-        tx_subgroups: list.new(),
+        rx_fetches: new_table(),
+        tx_subgroups: new_table(),
+        tx_subgroup_streams: map.new(),
         tx_fetches: list.new(),
-        dead_subgroups: list.new(),
-        dead_floors: list.new(),
+        dead_subgroups: std.set.new(),
+        dead_order: deque.new(),
+        dead_floors: map.new(),
         status_answers: list.new(),
         pub_tracks: list.new(),
         guards: list.new(),
-        outgoing: list.new(),
+        outgoing: new_table(),
         outgoing_bytes: 0,
         seen_bytes: 0,
         timed_out_objects: 0,
@@ -153,19 +155,21 @@ fn fail_session[D](
 
 fn clear_session_state(mut s: Session) {
     list.clear(mut s.requests)
-    list.clear(mut s.peer_bidi_heads)
-    list.clear(mut s.uni_heads)
+    s.peer_bidi_heads = new_table()
+    s.uni_heads = new_table()
     list.clear(mut s.early_streams)
     list.clear(mut s.padding_streams)
-    list.clear(mut s.rx_subgroups)
+    s.rx_subgroups = new_table()
     list.clear(mut s.finished_rx_subgroups)
-    list.clear(mut s.rx_fetches)
-    list.clear(mut s.tx_subgroups)
+    s.rx_fetches = new_table()
+    s.tx_subgroups = new_table()
+    s.tx_subgroup_streams = map.new()
     list.clear(mut s.tx_fetches)
-    list.clear(mut s.dead_subgroups)
-    list.clear(mut s.dead_floors)
+    s.dead_subgroups = std.set.new()
+    s.dead_order = deque.new()
+    s.dead_floors = map.new()
     list.clear(mut s.status_answers)
-    s.outgoing = list.new()
+    s.outgoing = new_table()
     s.outgoing_bytes = 0
     s.guards = list.new()
     s.seen_bytes = 0
@@ -381,7 +385,7 @@ fn on_live_event[D](mut s: Session, mut io: LinkIo[D], ev: LinkEvent, mut out: L
         Writable(stream) => {
             let _ = flush_outgoing(mut s, mut io, stream)
         },
-        Acked(stream) => on_stream_acked(mut s, stream),
+        Acked(stream) => remove_tx_subgroup(mut s, stream),
         Reset(
             stream: stream,
             code: code,
@@ -404,17 +408,15 @@ fn on_stream_opened[D](
     mut out: List[Event],
 ) {
     if bidi {
-        list.push(
+        let i = add_row(
             mut s.peer_bidi_heads,
-            UniHead(stream: stream, buf: list.with_capacity(128), fin: false),
+            stream,
+            UniHead(buf: list.with_capacity(128), fin: false),
         )
-        bidi_head_readable(mut s, mut io, list.len(s.peer_bidi_heads) - 1, mut out)
+        bidi_head_readable(mut s, mut io, i, mut out)
     } else {
-        list.push(
-            mut s.uni_heads,
-            UniHead(stream: stream, buf: list.with_capacity(128), fin: false),
-        )
-        uni_head_readable(mut s, mut io, list.len(s.uni_heads) - 1, mut out)
+        let i = add_row(mut s.uni_heads, stream, UniHead(buf: list.with_capacity(128), fin: false))
+        uni_head_readable(mut s, mut io, i, mut out)
     }
 }
 
@@ -432,29 +434,21 @@ fn on_stream_readable[D](
         request_readable(mut s, mut io, i, mut out)
         return
     }
-    for i in 0u64 .. list.len(s.peer_bidi_heads) {
-        if s.peer_bidi_heads[i].stream == stream {
-            bidi_head_readable(mut s, mut io, i, mut out)
-            return
-        }
+    if let Some(i) = row_of(s.peer_bidi_heads, stream) {
+        bidi_head_readable(mut s, mut io, i, mut out)
+        return
     }
-    for i in 0u64 .. list.len(s.uni_heads) {
-        if s.uni_heads[i].stream == stream {
-            uni_head_readable(mut s, mut io, i, mut out)
-            return
-        }
+    if let Some(i) = row_of(s.uni_heads, stream) {
+        uni_head_readable(mut s, mut io, i, mut out)
+        return
     }
-    for i in 0u64 .. list.len(s.rx_subgroups) {
-        if s.rx_subgroups[i].stream == stream {
-            rx_subgroup_readable(mut s, mut io, i, mut out)
-            return
-        }
+    if let Some(i) = row_of(s.rx_subgroups, stream) {
+        rx_subgroup_readable(mut s, mut io, i, mut out)
+        return
     }
-    for i in 0u64 .. list.len(s.rx_fetches) {
-        if s.rx_fetches[i].stream == stream {
-            rx_fetch_readable(mut s, mut io, i, mut out)
-            return
-        }
+    if let Some(i) = row_of(s.rx_fetches, stream) {
+        rx_fetch_readable(mut s, mut io, i, mut out)
+        return
     }
     // Padding, or a request that ended here before the peer closed its side. QUIC returns the
     // stream's credit to the peer only once the stream has been read to its end.

@@ -1,7 +1,7 @@
 // T5. From the checkout, with playwright-core 1.63.0 and its Chromium and Firefox installed:
 //
 //   hirsel build webtransport/browser -o /tmp/echo
-//   node webtransport/browser/browser_echo.mjs /tmp/echo
+//   node webtransport/browser/browser_echo.mjs /tmp/echo [chromium] [firefox]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -9,7 +9,10 @@ import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import { chromium, firefox } from 'playwright-core';
 
-const executable = process.argv[2];
+const [executable, ...chosen] = process.argv.slice(2);
+const browsers = { chromium, firefox };
+const names = chosen.length ? chosen : Object.keys(browsers);
+for (const name of names) assert.ok(Object.hasOwn(browsers, name), `unknown browser ${name}`);
 const originServer = createServer((_request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><title>WebTransport browser law</title>');
@@ -142,10 +145,10 @@ async function runBrowser(name, kind) {
 }
 
 try {
-  const rows = await Promise.allSettled([runBrowser('chromium', chromium), runBrowser('firefox', firefox)]);
+  const rows = await Promise.allSettled(names.map((name) => runBrowser(name, browsers[name])));
   for (const [i, row] of rows.entries()) {
     if (row.status === 'rejected') {
-      console.error(`FAIL ${['chromium', 'firefox'][i]} browser_echo: ${row.reason.stack ?? row.reason}`);
+      console.error(`FAIL ${names[i]} browser_echo: ${row.reason.stack ?? row.reason}`);
       process.exitCode = 1;
     }
   }

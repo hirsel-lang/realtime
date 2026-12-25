@@ -163,7 +163,8 @@ fn note_write(
     if flow(w, i) {
         w.conns[i].sessions[k].tx.data.used += n
         w.conns[i].sessions[k].streams[j].written += n
-        w.conns[i].sessions[k].streams[j].waiting = 0
+        let id = w.conns[i].sessions[k].streams[j].id
+        let _ = map.remove(mut w.conns[i].sessions[k].waiting, id)
         if n == offered && offered < len {
             block_data(mut w, mut e, i, k, j, 1)
         }
@@ -196,7 +197,7 @@ pub fn write_shared(
         Ok(taken) => taken,
         Error(err) => return Error(Quic(err)),
     }
-    w.conns[i].sessions[k].streams[j].waiting = 0
+    let _ = map.remove(mut w.conns[i].sessions[k].waiting, stream)
     if taken {
         if flow(w, i) {
             w.conns[i].sessions[k].tx.data.used += n

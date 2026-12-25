@@ -2370,8 +2370,8 @@ fn two_sessions_preserve_peer(tasks: Tasks) -> Result[(), ()] waits {
     Ok(())
 }
 
-/// bug: A smaller duplicate-evidence limit evicts live evidence and accepts another object.
-/// oracle: MOQ-7. Entry and byte exhaustion close the receiving session with INTERNAL_ERROR before delivering the object. An identical duplicate does not consume an entry.
+/// bug: A smaller duplicate-evidence limit evicts live evidence and accepts another object, or an older group holds its entry for good, so a long track ends the session or a repeat from that group is delivered again.
+/// oracle: MOQ-7. Entry and byte exhaustion close the receiving session with INTERNAL_ERROR before delivering the object. An identical duplicate does not consume an entry. A location already received is never delivered again.
 @test
 fn duplicate_evidence_settings() -> Result[(), ()] {
     let decode = std.data.Limits(
@@ -2389,12 +2389,12 @@ fn duplicate_evidence_settings() -> Result[(), ()] {
         Error(Range(key)) if key == "place.moq.duplicate_entries" => {},
         _ => fail("a zero-entry evidence limit was accepted"),
     }
-    let one = result
-        .unwrap(moq.read_limits(b"moq.SessionSettings(duplicate_entries: Some(1))", decode))
+    let three = result
+        .unwrap(moq.read_limits(b"moq.SessionSettings(duplicate_entries: Some(3))", decode))
         .duplicate
     for byte_bound in [false, true] {
         let mut limits = moq_limits()
-        limits.duplicate = one
+        limits.duplicate = three
         if byte_bound {
             limits.max_buffered = 1
         }
@@ -2415,13 +2415,13 @@ fn duplicate_evidence_settings() -> Result[(), ()] {
         }
         settle_pair(mut c, mut s, 12)
         if let Some(mut ss) = s.sess {
-            for _ in 0u64 .. 2 {
+            for id in [0u64, 0u64, 1u64, 2u64] {
                 result
                     .unwrap(moq.publish(
                     mut ss,
                     mut s.io,
                     13,
-                    make_obj(clone(tr), 2, 0, 0, Datagram, 40, b"first"),
+                    make_obj(clone(tr), 2, 0, id, Datagram, 40, b"first"),
                 ))
             }
         }
@@ -2431,20 +2431,37 @@ fn duplicate_evidence_settings() -> Result[(), ()] {
                 fail("an object was delivered without space for its evidence")
             }
         } else {
-            if has_closed(c.events, 1) || list.len(received_objects(c.events)) != 1 {
+            if has_closed(c.events, 1) || list.len(received_objects(c.events)) != 3 {
                 fail("an identical duplicate used the remaining evidence budget")
             }
             if let Some(mut ss) = s.sess {
-                result
-                    .unwrap(moq.publish(
-                    mut ss,
-                    mut s.io,
-                    15,
-                    make_obj(clone(tr), 2, 0, 1, Datagram, 40, b"second"),
-                ))
+                for (group, payload) in [(3u64, b"later"), (2u64, b"first")] {
+                    result
+                        .unwrap(moq.publish(
+                        mut ss,
+                        mut s.io,
+                        15,
+                        make_obj(clone(tr), group, 0, 0, Datagram, 40, clone(payload)),
+                    ))
+                }
             }
             settle_pair(mut c, mut s, 16)
-            if !has_closed(c.events, 1) || list.len(received_objects(c.events)) != 1 {
+            if has_closed(c.events, 1) || list.len(received_objects(c.events)) != 4 {
+                fail("the next group found no entry, or the previous group was delivered twice")
+            }
+            if let Some(mut ss) = s.sess {
+                for id in [1u64, 2u64] {
+                    result
+                        .unwrap(moq.publish(
+                        mut ss,
+                        mut s.io,
+                        17,
+                        make_obj(clone(tr), 3, 0, id, Datagram, 40, b"later"),
+                    ))
+                }
+            }
+            settle_pair(mut c, mut s, 18)
+            if !has_closed(c.events, 1) || list.len(received_objects(c.events)) != 5 {
                 fail("entry exhaustion retired live evidence or delivered another object")
             }
         }
@@ -2548,6 +2565,90 @@ fn funded_session() -> Result[(), ()] {
     let s = result.unwrap(moq.link_session(c.io, link, Client, Subscriber, limits, price))
     if moq.is_closed(s) {
         fail("an exactly funded session opened closed")
+    }
+    Ok(())
+}
+
+fn goaway_uris(events: List[moq.Event]) -> List[Bytes] {
+    let mut uris: List[Bytes] = list.new()
+    for ev in events {
+        if let Goaway(uri: uri) = ev {
+            list.push(mut uris, clone(uri))
+        }
+    }
+    take uris
+}
+
+/// bug: GOAWAY ends a session that should drain, reaches the application twice, moves a request
+/// from the wrong end, or lets a client redirect a server.
+/// oracle: moqt-23 §9.2: one GOAWAY on the control stream and one on each request stream, sent by
+/// the request's receiver, leave the session open. A second on either stream closes it with
+/// UNEXPECTED_MESSAGE (0x303), one from the requester with PROTOCOL_VIOLATION (0x3) and a New
+/// Session URI from a client with ROLE_VIOLATION (0x304).
+@test
+fn goaway_drains_once_and_only_a_server_redirects() -> Result[(), ()] {
+    let lim = moq_limits()
+    let tr = track(ns1(b"go"), b"away")
+    let next = b"moqt://next.test/x"
+    // The client's first unidirectional stream is its control stream.
+    let control = quic.StreamId(2)
+    for requester in [false, true] {
+        let mut c = native_client(5101)
+        let mut s = native_server(5102, lim)
+        establish_native(mut c, mut s, lim, b"moq.test", b"/goaway", None)
+        let code = if requester {
+            let request = raw_open(mut c, Subscribe(id: 0, track: clone(tr), params: list.new()))
+            raw_write(mut c, request, Goaway(uri: b"", timeout: 0))
+            0x3u64
+        } else {
+            raw_write(mut c, control, Goaway(uri: clone(next), timeout: 0))
+            0x304u64
+        }
+        settle_pair(mut c, mut s, 11)
+        if !has_closed(s.events, code) || list.len(goaway_uris(s.events)) != 0 {
+            fail("a server let a client move a request or the session")
+        }
+    }
+    for on_request in [false, true] {
+        let mut c = native_client(5103)
+        let mut s = native_server(5104, lim)
+        establish_native(mut c, mut s, lim, b"moq.test", b"/goaway", None)
+        if let Some(mut cs) = c.sess {
+            match moq.send_goaway(mut cs, mut c.io, next, 0) {
+                Error(InvalidParam) => {},
+                _ => fail("a client sent a New Session URI"),
+            }
+            result.unwrap(moq.send_goaway(mut cs, mut c.io, b"", 1000))
+            match moq.send_goaway(mut cs, mut c.io, b"", 1000) {
+                Error(State) => {},
+                _ => fail("a session sent a second GOAWAY"),
+            }
+            let _ = result
+                .unwrap(moq.subscribe(mut cs, mut c.io, 10, clone(tr), NoFilter, 32, None))
+        }
+        settle_pair(mut c, mut s, 11)
+        let _ = first_subscribe_id(s.events)
+        if goaway_uris(s.events) != [b""] {
+            fail("the server did not learn once that the client is leaving")
+        }
+        // The client's first bidirectional stream carries its SUBSCRIBE, the server's first
+        // unidirectional stream is its control stream.
+        let stream = if on_request {
+            quic.StreamId(0)
+        } else {
+            quic.StreamId(3)
+        }
+        raw_write(mut s, stream, Goaway(uri: clone(next), timeout: 1000))
+        settle_pair(mut c, mut s, 12)
+        let told = goaway_uris(c.events)
+        if list.len(told) != 1 || told[0] != next || has_closed(c.events, 0x303) {
+            fail("the client did not learn the New Session URI once on an open session")
+        }
+        raw_write(mut s, stream, Goaway(uri: b"", timeout: 0))
+        settle_pair(mut c, mut s, 13)
+        if !has_closed(c.events, 0x303) || list.len(goaway_uris(c.events)) != 1 {
+            fail("a second GOAWAY on one stream did not close the session")
+        }
     }
     Ok(())
 }

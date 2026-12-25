@@ -137,12 +137,12 @@ fn session_contains_bytes(s: Session, needle: Bytes) -> bool {
             return true
         }
     }
-    for h in s.peer_bidi_heads {
+    for h in s.peer_bidi_heads.rows {
         if bytes_contain(h.buf, needle) {
             return true
         }
     }
-    for h in s.uni_heads {
+    for h in s.uni_heads.rows {
         if bytes_contain(h.buf, needle) {
             return true
         }
@@ -152,26 +152,29 @@ fn session_contains_bytes(s: Session, needle: Bytes) -> bool {
             return true
         }
     }
-    for sg in s.rx_subgroups {
-        if bytes_contain(sg.buf, needle) {
+    for sg in s.rx_subgroups.rows {
+        if bytes_contain(sg.buf.data, needle) {
             return true
         }
     }
-    for f in s.rx_fetches {
-        if bytes_contain(f.buf, needle) {
+    for f in s.rx_fetches.rows {
+        if bytes_contain(f.buf.data, needle) {
             return true
         }
     }
     for g in s.guards {
-        for so in g.seen {
+        for (_, so) in g.seen {
             if bytes_contain(quic.payload_bytes(so.payload), needle)
                 || bytes_contain(so.properties, needle) {
                 return true
             }
         }
     }
-    for o in s.outgoing {
-        for ch in o.chunks {
+    for o in s.outgoing.rows {
+        for k in 0u64 .. deque.len(o.chunks) {
+            let Some(ch) = deque.get(o.chunks, k) else {
+                break
+            }
             match ch.data {
                 Raw(b) => {
                     if bytes_contain(b, needle) {
@@ -193,7 +196,7 @@ fn session_contains_bytes(s: Session, needle: Bytes) -> bool {
 /// control, request, early, subgroup, fetch, guard, and outgoing buffers) for `needle` (M10).
 pub fn relay_contains_bytes(r: Relay, needle: Bytes) -> bool {
     for tr in r.cache.tracks {
-        for cg in tr.groups {
+        for cg in tr.groups.rows {
             for co in cg.objects {
                 if bytes_contain(quic.payload_bytes(co.obj.payload), needle)
                     || bytes_contain(co.obj.properties, needle) {
@@ -214,7 +217,7 @@ pub fn relay_contains_bytes(r: Relay, needle: Bytes) -> bool {
 pub fn relay_cached_object_count(r: Relay) -> u64 {
     let mut n = 0u64
     for tr in r.cache.tracks {
-        for cg in tr.groups {
+        for cg in tr.groups.rows {
             n += list.len(cg.objects)
         }
     }

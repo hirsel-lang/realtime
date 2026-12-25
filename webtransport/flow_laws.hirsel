@@ -320,6 +320,84 @@ fn session_flow_control() -> Result[(), ()] {
     Ok(())
 }
 
+/// SERVER_CONTROL plus one uni stream, one bidi stream and 16,384 bytes of initial WT credit.
+const SERVER_CONTROL_ONE_STREAM: String =
+    "00 04 15 08 01 33 01 a0b8933b 01 6b64 01 6b65 01 6b61 80004000"
+
+/// A client on a server that grants one stream of each kind. `blocked` and `maximum` are the
+/// capsule types WT_STREAMS_BLOCKED and WT_MAX_STREAMS of the kind under test.
+fn blocked_open(bidi: bool, blocked: String, maximum: String) {
+    let l = small_windows()
+    let mut server = server_side(clone(l), false)
+    let mut client = client_side(clone(l), true)
+    let s = result
+        .unwrap(webtransport.connect(
+        mut client.wt,
+        mut client.q,
+        0,
+        SERVER_ADDR,
+        "https://server/blocked",
+        pins(),
+        list.new(),
+    ))
+    let webtransport.SessionHandle(id: id, ..) = s
+    settle(mut client, mut server, 1)
+    let c = connected(server.raw)
+    let _ = raw_streams(mut server, c, hex_text(SERVER_CONTROL_ONE_STREAM), false)
+    settle(mut client, mut server, 2)
+    let mut fields = h3.qpack.empty_fields()
+    h3.qpack.push(mut fields, b":status", b"200", false)
+    write_headers(mut server, c, id, fields)
+    settle(mut client, mut server, 3)
+    let mut seen: Bytes = list.with_capacity(4096)
+    let _ = result.unwrap(quic.read(mut server.q, c, id, mut seen))
+    list.clear(mut seen)
+    let _ = result.unwrap(webtransport.open(mut client.wt, mut client.q, s, bidi))
+    for _ in 0u64 .. 2 {
+        if let Error(Blocked) = webtransport.open(mut client.wt, mut client.q, s, bidi) {
+            ()
+        } else {
+            fail("the second stream needs credit the peer has not given")
+        }
+    }
+    settle(mut client, mut server, 4)
+    let _ = result.unwrap(quic.read(mut server.q, c, id, mut seen))
+    if seen != hex_text("00 06 \(blocked) 01 01") {
+        fail("a blocked open reports the limit of 1 once")
+    }
+    // The peer's own report asks nothing of us; its WT_MAX_STREAMS of 2 still lets one more open.
+    let report = hex_text("00 0c \(blocked) 01 01 \(maximum) 01 02")
+    write_all(mut server, c, id, report, false)
+    settle(mut client, mut server, 5)
+    let _ = result.unwrap(webtransport.open(mut client.wt, mut client.q, s, bidi))
+    // 2^60 + 1 streams, one past the largest legal count.
+    write_all(mut server, c, id, hex_text("00 0d \(blocked) 08 d000000000000001"), false)
+    settle(mut client, mut server, 6)
+    let mut closed = 0u64
+    for event in client.app {
+        if let Closed(s: gone, code: code, ..) = event {
+            if gone != s || code != FLOW_ERROR {
+                fail("an impossible stream count is WT_FLOW_CONTROL_ERROR")
+            }
+            closed += 1
+        }
+    }
+    expect(closed, 1, "only the impossible count ends the session")
+}
+
+/// bug: an open refused for lack of credit stays silent, names the other stream kind, or
+/// repeats itself per attempt; or the peer's report grants credit, ends the session, or is
+/// accepted with a count no stream id can reach.
+/// oracle: draft-17 §5.6.3 and §5.6.5 laid out by hand: WT_STREAMS_BLOCKED is 0x190B4D43 for
+/// bidirectional and 0x190B4D44 for unidirectional streams, carries the limit reached, and a
+/// count above 2^60 is a flow control error.
+@test
+fn blocked_opens_report_their_limit() -> Result[(), ()] {
+    blocked_open(true, "990b4d43", "990b4d3f")
+    blocked_open(false, "990b4d44", "990b4d40")
+    Ok(())
+}
+
 /// Every (session, stream) a client's Acked events name, in order.
 fn acked(events: List[webtransport.Event]) -> List[(webtransport.SessionHandle, quic.StreamId)] {
     let mut got: List[(webtransport.SessionHandle, quic.StreamId)] = list.new()
@@ -435,7 +513,7 @@ fn capsule_gen() -> std.prop.Gen[Bytes] {
         fn(mut src: std.prop.Source) -> Bytes {
             let mut caps: Bytes = list.new()
             for _ in 0u64 .. 1 + std.prop.below(mut src, 3) {
-                let kind: u64 = match std.prop.below(mut src, 9) {
+                let kind: u64 = match std.prop.below(mut src, 11) {
                     0 => wt_wire.CAPSULE_WT_CLOSE_SESSION,
                     1 => wt_wire.CAPSULE_WT_DRAIN_SESSION,
                     2 => wt_wire.CAPSULE_WT_MAX_DATA,
@@ -444,6 +522,8 @@ fn capsule_gen() -> std.prop.Gen[Bytes] {
                     5 => wt_wire.CAPSULE_WT_DATA_BLOCKED,
                     6 => wt_wire.CAPSULE_DATAGRAM,
                     7 => 0x3fffffffffffffffu64,
+                    8 => wt_wire.CAPSULE_WT_STREAMS_BLOCKED_BIDI,
+                    9 => wt_wire.CAPSULE_WT_STREAMS_BLOCKED_UNI,
                     _ => std.prop.below(mut src, 64),
                 }
                 let value = std.prop.draw(mut src, std.prop.bytes_of(0, 12))

@@ -7,14 +7,14 @@ fn parse_uni_header(input: Bytes) -> Result[(codec.StreamHeader, u64), codec.Wir
 }
 
 fn uni_head_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: List[Event]) {
-    let stream = s.uni_heads[idx].stream
-    let (fin, reset) = tx_read_more(s.link, mut io, stream, mut s.uni_heads[idx].buf, 256)
+    let stream = s.uni_heads.keys[idx]
+    let (fin, reset) = tx_read_more(s.link, mut io, stream, mut s.uni_heads.rows[idx].buf, 256)
     if reset != None {
-        let _ = list.remove(mut s.uni_heads, idx)
+        let _ = remove_row(mut s.uni_heads, idx)
         return
     }
     let decoded = {
-        let input = view s.uni_heads[idx].buf
+        let input = view s.uni_heads.rows[idx].buf
         isolate(
             fn() -> Result[(codec.StreamHeader, u64), codec.WireError] {
                 parse_uni_header(input)
@@ -48,7 +48,7 @@ fn finish_uni_header[D](
         },
         Ok(Ok(Error(Truncated))) => {
             if fin {
-                let _ = list.remove(mut s.uni_heads, idx)
+                let _ = remove_row(mut s.uni_heads, idx)
                 fail_session(
                     mut s,
                     mut io,
@@ -60,12 +60,13 @@ fn finish_uni_header[D](
             return
         },
         Ok(Ok(Error(e))) => {
-            let _ = list.remove(mut s.uni_heads, idx)
+            let _ = remove_row(mut s.uni_heads, idx)
             fail_session(mut s, mut io, refusal_code(e), b"invalid stream header", mut out)
             return
         },
     }
-    let UniHead(stream: stream, buf: take hbuf, fin: _) = list.remove(mut s.uni_heads, idx)
+    let stream = s.uni_heads.keys[idx]
+    let UniHead(buf: take hbuf, fin: _) = remove_row(mut s.uni_heads, idx)
     let mut rest = take hbuf
     list.drop_prefix(mut rest, at)
     match take hdr {
@@ -119,7 +120,7 @@ fn attach_or_park_subgroup[D](
             let init_past = list.len(buf)
             list.append(mut full, buf)
             if init_past > 0 {
-                let gi = ensure_guard(mut s, clone(tr))
+                let gi = ensure_guard(mut s, tr)
                 s.guards[gi].rx_past_header_bytes += init_past
             }
             let sg_id = match sh.subgroup {
@@ -127,23 +128,23 @@ fn attach_or_park_subgroup[D](
                 ExplicitSubgroup(v) => Some(v),
                 FirstObjectSubgroup => None,
             }
-            list.push(
+            let i = add_row(
                 mut s.rx_subgroups,
+                stream,
                 RxSubgroup(
-                    stream: stream,
                     header: sh,
                     track: take tr,
                     default_priority: def_prio,
                     prev_id: None,
                     subgroup_id: sg_id,
-                    buf: take full,
+                    buf: RxBuffer(data: take full, at: 0),
                     fin: fin,
                     pending_obj: None,
                     pending_at: at,
                     seen_at: at,
                 ),
             )
-            rx_subgroup_readable(mut s, mut io, list.len(s.rx_subgroups) - 1, mut out)
+            rx_subgroup_readable(mut s, mut io, i, mut out)
             return
         }
     }
@@ -177,14 +178,14 @@ fn attach_or_park_fetch[D](
                 let mut full: Bytes = list.with_capacity(cap)
                 list.append(mut full, buf)
                 let st = codec.fetch_state(go)
-                list.push(
+                let i = add_row(
                     mut s.rx_fetches,
+                    stream,
                     RxFetch(
-                        stream: stream,
                         request_id: req_id,
                         track: take tr,
                         state: st,
-                        buf: take full,
+                        buf: RxBuffer(data: take full, at: 0),
                         fin: fin,
                         pending_obj: None,
                         pending_at: at,
@@ -194,7 +195,7 @@ fn attach_or_park_fetch[D](
                         has_last: false,
                     ),
                 )
-                rx_fetch_readable(mut s, mut io, list.len(s.rx_fetches) - 1, mut out)
+                rx_fetch_readable(mut s, mut io, i, mut out)
                 return
             }
         }
@@ -259,12 +260,10 @@ fn remove_padding(mut s: Session, stream: LinkStream) noalloc {
     }
 }
 
-fn remove_rx_stream(mut s: Session, stream: LinkStream) noalloc {
-    for i in 0u64 .. list.len(s.uni_heads) {
-        if s.uni_heads[i].stream == stream {
-            let _ = list.remove(mut s.uni_heads, i)
-            return
-        }
+fn remove_rx_stream(mut s: Session, stream: LinkStream) {
+    if let Some(i) = row_of(s.uni_heads, stream) {
+        let _ = remove_row(mut s.uni_heads, i)
+        return
     }
     for i in 0u64 .. list.len(s.early_streams) {
         if s.early_streams[i].stream == stream {
@@ -272,37 +271,15 @@ fn remove_rx_stream(mut s: Session, stream: LinkStream) noalloc {
             return
         }
     }
-    for i in 0u64 .. list.len(s.rx_subgroups) {
-        if s.rx_subgroups[i].stream == stream {
-            let _ = list.remove(mut s.rx_subgroups, i)
-            return
-        }
+    if let Some(i) = row_of(s.rx_subgroups, stream) {
+        let _ = remove_row(mut s.rx_subgroups, i)
+        return
     }
-    for i in 0u64 .. list.len(s.rx_fetches) {
-        if s.rx_fetches[i].stream == stream {
-            let _ = list.remove(mut s.rx_fetches, i)
-            return
-        }
+    if let Some(i) = row_of(s.rx_fetches, stream) {
+        let _ = remove_row(mut s.rx_fetches, i)
+        return
     }
     remove_padding(mut s, stream)
-}
-
-fn rx_sg_index(s: Session, stream: LinkStream) -> Option[u64] noalloc {
-    for i in 0u64 .. list.len(s.rx_subgroups) {
-        if s.rx_subgroups[i].stream == stream {
-            return Some(i)
-        }
-    }
-    None
-}
-
-fn rx_fetch_index(s: Session, stream: LinkStream) -> Option[u64] {
-    for i in 0u64 .. list.len(s.rx_fetches) {
-        if s.rx_fetches[i].stream == stream {
-            return Some(i)
-        }
-    }
-    None
 }
 
 fn encode_props_bytes(kvs: List[codec.KeyValue]) -> Bytes {
@@ -327,68 +304,72 @@ fn rx_pending_cap(object_bytes: u64, length: u64) -> u64 {
 }
 
 fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: List[Event]) {
-    let stream = s.rx_subgroups[idx].stream
+    let stream = s.rx_subgroups.keys[idx]
     // MOQ-13: bytes already buffered arrived by the last call that read this stream; bytes
     // read below arrive now.
-    let old_at = s.rx_subgroups[idx].seen_at
-    let mut old_len = list.len(s.rx_subgroups[idx].buf)
-    s.rx_subgroups[idx].seen_at = s.now
+    let old_at = s.rx_subgroups.rows[idx].seen_at
+    let mut old_len = unread(s.rx_subgroups.rows[idx].buf)
+    s.rx_subgroups.rows[idx].seen_at = s.now
     loop {
-        let Some(cur) = rx_sg_index(s, stream) else {
+        let Some(cur) = row_of(s.rx_subgroups, stream) else {
             return
         }
         let mut reset_code: Option[u64] = None
         let mut hit_cap = false
-        if !s.rx_subgroups[cur].fin {
-            let max_cap: u64 = match s.rx_subgroups[cur].pending_obj {
+        if !s.rx_subgroups.rows[cur].fin {
+            let max_cap: u64 = match s.rx_subgroups.rows[cur].pending_obj {
                 Some(p) => rx_pending_cap(s.limits.object_bytes, p.length),
                 None => SUBGROUP_OBJECT_HEADER_BOUND,
             }
-            let before_len = list.len(s.rx_subgroups[cur].buf)
+            let before_len = unread(s.rx_subgroups.rows[cur].buf)
             let (
                 fin,
                 rc,
-            ) = tx_read_more(s.link, mut io, stream, mut s.rx_subgroups[cur].buf, max_cap)
-            hit_cap = list.len(s.rx_subgroups[cur].buf) >= max_cap
-            let added = list.len(s.rx_subgroups[cur].buf) - before_len
+            ) = rx_read_more(s.link, mut io, stream, mut s.rx_subgroups.rows[cur].buf, max_cap)
+            hit_cap = unread(s.rx_subgroups.rows[cur].buf) >= max_cap
+            let added = unread(s.rx_subgroups.rows[cur].buf) - before_len
             if added > 0 {
-                let tr_copy: codec.TrackName = clone(s.rx_subgroups[cur].track)
-                let gi = ensure_guard(mut s, take tr_copy)
+                let tr_copy: codec.TrackName = clone(s.rx_subgroups.rows[cur].track)
+                let gi = ensure_guard(mut s, tr_copy)
                 s.guards[gi].rx_past_header_bytes += added
             }
             if fin {
-                s.rx_subgroups[cur].fin = true
+                s.rx_subgroups.rows[cur].fin = true
             }
             reset_code = rc
         }
         loop {
-            let Some(i) = rx_sg_index(s, stream) else {
+            let Some(i) = row_of(s.rx_subgroups, stream) else {
                 return
             }
-            let pend_opt: Option[codec.SubgroupObject] = clone(s.rx_subgroups[i].pending_obj)
-            if let Some(pending) = pend_opt {
-                let need = pending.length
-                if list.len(s.rx_subgroups[i].buf) < need {
+            if let Some(waiting) = s.rx_subgroups.rows[i].pending_obj {
+                if unread(s.rx_subgroups.rows[i].buf) < waiting.length {
                     break
                 }
+            }
+            if let Some(take pending) = replace(mut s.rx_subgroups.rows[i].pending_obj, None) {
+                let need = pending.length
+                let from = s.rx_subgroups.rows[i].buf.at
                 let mut payload: Bytes = list.with_capacity(need)
-                list.append(mut payload, list.slice(s.rx_subgroups[i].buf, 0, need))
-                list.drop_prefix(mut s.rx_subgroups[i].buf, need)
+                list.append(
+                    mut payload,
+                    list.slice(s.rx_subgroups.rows[i].buf.data, from, from + need),
+                )
+                consume(mut s.rx_subgroups.rows[i].buf, need)
                 old_len = int.saturating_sub(old_len, need)
-                let header_at = s.rx_subgroups[i].pending_at
-                s.rx_subgroups[i].pending_obj = None
-                let sg = match s.rx_subgroups[i].subgroup_id {
+                let header_at = s.rx_subgroups.rows[i].pending_at
+                let sg = match s.rx_subgroups.rows[i].subgroup_id {
                     Some(v) => v,
                     None => pending.id,
                 }
-                s.rx_subgroups[i].subgroup_id = Some(sg)
-                let prio = match s.rx_subgroups[i].header.priority {
+                s.rx_subgroups.rows[i].subgroup_id = Some(sg)
+                let prio = match s.rx_subgroups.rows[i].header.priority {
                     Some(p) => p,
-                    None => s.rx_subgroups[i].default_priority,
+                    None => s.rx_subgroups.rows[i].default_priority,
                 }
-                let tr: codec.TrackName = clone(s.rx_subgroups[i].track)
-                let group = s.rx_subgroups[i].header.group
-                let props_kvs = pending.properties
+                let tr: codec.TrackName = clone(s.rx_subgroups.rows[i].track)
+                let group = s.rx_subgroups.rows[i].header.group
+                let props_kvs = view pending.properties
                 let obj = Object(
                     track: tr,
                     group: group,
@@ -406,32 +387,34 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                 }
                 continue
             }
-            let len = list.len(s.rx_subgroups[i].buf)
+            let len = unread(s.rx_subgroups.rows[i].buf)
             if len == 0 {
                 break
             }
-            let mut at = 0u64
+            let from = s.rx_subgroups.rows[i].buf.at
+            let mut at = from
             match codec.read_subgroup_object(
-                s.rx_subgroups[i].buf,
+                s.rx_subgroups.rows[i].buf.data,
                 mut at,
-                len,
-                s.rx_subgroups[i].header,
-                s.rx_subgroups[i].prev_id,
+                from + len,
+                s.rx_subgroups.rows[i].header,
+                s.rx_subgroups.rows[i].prev_id,
                 s.limits.object_bytes,
             ) {
                 Ok(take obj_hdr) => {
-                    list.drop_prefix(mut s.rx_subgroups[i].buf, at)
-                    s.rx_subgroups[i].pending_at = if at <= old_len {
+                    let used = at - from
+                    consume(mut s.rx_subgroups.rows[i].buf, used)
+                    s.rx_subgroups.rows[i].pending_at = if used <= old_len {
                         old_at
                     } else {
                         s.now
                     }
-                    old_len = int.saturating_sub(old_len, at)
-                    s.rx_subgroups[i].prev_id = Some(obj_hdr.id)
-                    if s.rx_subgroups[i].subgroup_id == None {
-                        s.rx_subgroups[i].subgroup_id = Some(obj_hdr.id)
+                    old_len = int.saturating_sub(old_len, used)
+                    s.rx_subgroups.rows[i].prev_id = Some(obj_hdr.id)
+                    if s.rx_subgroups.rows[i].subgroup_id == None {
+                        s.rx_subgroups.rows[i].subgroup_id = Some(obj_hdr.id)
                     }
-                    s.rx_subgroups[i].pending_obj = Some(take obj_hdr)
+                    s.rx_subgroups.rows[i].pending_obj = Some(take obj_hdr)
                 },
                 Error(Truncated) => {
                     if len >= SUBGROUP_OBJECT_HEADER_BOUND {
@@ -453,12 +436,12 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                 },
             }
         }
-        let Some(i2) = rx_sg_index(s, stream) else {
+        let Some(i2) = row_of(s.rx_subgroups, stream) else {
             return
         }
-        if s.rx_subgroups[i2].fin {
-            let truncated = s.rx_subgroups[i2].pending_obj != None
-                || list.len(s.rx_subgroups[i2].buf) > 0
+        if s.rx_subgroups.rows[i2].fin {
+            let truncated = s.rx_subgroups.rows[i2].pending_obj != None
+                || unread(s.rx_subgroups.rows[i2].buf) > 0
             if reset_code == None && truncated {
                 fail_session(
                     mut s,
@@ -470,16 +453,17 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                 return
             }
             if reset_code == None {
-                if let Some(last_id) = s.rx_subgroups[i2].prev_id {
-                    let sg = match s.rx_subgroups[i2].subgroup_id {
+                if let Some(last_id) = s.rx_subgroups.rows[i2].prev_id {
+                    let sg = match s.rx_subgroups.rows[i2].subgroup_id {
                         Some(v) => v,
                         None => 0,
                     }
-                    let tr: codec.TrackName = clone(s.rx_subgroups[i2].track)
-                    let group = s.rx_subgroups[i2].header.group
-                    let eog = s.rx_subgroups[i2].header.end_of_group
-                    let _ = list.remove(mut s.rx_subgroups, i2)
-                    if !record_subgroup_fin(mut s, clone(tr), group, sg, last_id, eog) {
+                    let tr: codec.TrackName = clone(s.rx_subgroups.rows[i2].track)
+                    let group = s.rx_subgroups.rows[i2].header.group
+                    let eog = s.rx_subgroups.rows[i2].header.end_of_group
+                    let _ = remove_row(mut s.rx_subgroups, i2)
+                    let gi = ensure_guard(mut s, tr)
+                    if !record_subgroup_fin(mut s.guards[gi], group, sg, last_id, eog) {
                         mark_malformed(mut s, mut io, take tr, mut out)
                     } else {
                         list.push(mut s.finished_rx_subgroups, (take tr, group, sg))
@@ -487,67 +471,74 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                     return
                 }
             }
-            let _ = list.remove(mut s.rx_subgroups, i2)
+            let _ = remove_row(mut s.rx_subgroups, i2)
             return
         }
         if !hit_cap {
             return
         }
-        let next_cap: u64 = match s.rx_subgroups[i2].pending_obj {
+        let next_cap: u64 = match s.rx_subgroups.rows[i2].pending_obj {
             Some(p) => rx_pending_cap(s.limits.object_bytes, p.length),
             None => SUBGROUP_OBJECT_HEADER_BOUND,
         }
-        if list.len(s.rx_subgroups[i2].buf) >= next_cap {
+        if unread(s.rx_subgroups.rows[i2].buf) >= next_cap {
             return
         }
     }
 }
 
 fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: List[Event]) {
-    let stream = s.rx_fetches[idx].stream
-    let old_at = s.rx_fetches[idx].seen_at
-    let mut old_len = list.len(s.rx_fetches[idx].buf)
-    s.rx_fetches[idx].seen_at = s.now
+    let stream = s.rx_fetches.keys[idx]
+    let old_at = s.rx_fetches.rows[idx].seen_at
+    let mut old_len = unread(s.rx_fetches.rows[idx].buf)
+    s.rx_fetches.rows[idx].seen_at = s.now
     loop {
-        let Some(cur) = rx_fetch_index(s, stream) else {
+        let Some(cur) = row_of(s.rx_fetches, stream) else {
             return
         }
         let mut reset_code: Option[u64] = None
         let mut hit_cap = false
-        if !s.rx_fetches[cur].fin {
-            let max_cap: u64 = match s.rx_fetches[cur].pending_obj {
+        if !s.rx_fetches.rows[cur].fin {
+            let max_cap: u64 = match s.rx_fetches.rows[cur].pending_obj {
                 Some(p) => rx_pending_cap(s.limits.object_bytes, p.length),
                 None => FETCH_OBJECT_HEADER_BOUND,
             }
-            let (fin, rc) = tx_read_more(s.link, mut io, stream, mut s.rx_fetches[cur].buf, max_cap)
-            hit_cap = list.len(s.rx_fetches[cur].buf) >= max_cap
+            let (
+                fin,
+                rc,
+            ) = rx_read_more(s.link, mut io, stream, mut s.rx_fetches.rows[cur].buf, max_cap)
+            hit_cap = unread(s.rx_fetches.rows[cur].buf) >= max_cap
             if fin {
-                s.rx_fetches[cur].fin = true
+                s.rx_fetches.rows[cur].fin = true
             }
             reset_code = rc
         }
         loop {
-            let Some(i) = rx_fetch_index(s, stream) else {
+            let Some(i) = row_of(s.rx_fetches, stream) else {
                 return
             }
-            let pend_opt: Option[codec.FetchObject] = clone(s.rx_fetches[i].pending_obj)
-            if let Some(pending) = pend_opt {
-                let need = pending.length
-                if list.len(s.rx_fetches[i].buf) < need {
+            if let Some(waiting) = s.rx_fetches.rows[i].pending_obj {
+                if unread(s.rx_fetches.rows[i].buf) < waiting.length {
                     break
                 }
+            }
+            if let Some(take pending) = replace(mut s.rx_fetches.rows[i].pending_obj, None) {
+                let need = pending.length
+                let from = s.rx_fetches.rows[i].buf.at
                 let mut payload: Bytes = list.with_capacity(need)
-                list.append(mut payload, list.slice(s.rx_fetches[i].buf, 0, need))
-                list.drop_prefix(mut s.rx_fetches[i].buf, need)
+                list.append(
+                    mut payload,
+                    list.slice(s.rx_fetches.rows[i].buf.data, from, from + need),
+                )
+                consume(mut s.rx_fetches.rows[i].buf, need)
                 old_len = int.saturating_sub(old_len, need)
-                let header_at = s.rx_fetches[i].pending_at
-                s.rx_fetches[i].pending_obj = None
+                let header_at = s.rx_fetches.rows[i].pending_at
                 let (mode, sg) = match pending.subgroup {
                     Some(v) => (Subgroup, v),
                     None => (Datagram, 0u64),
                 }
-                let tr: codec.TrackName = clone(s.rx_fetches[i].track)
-                let props_kvs = pending.properties
+                let tr: codec.TrackName = clone(s.rx_fetches.rows[i].track)
+                let props_kvs = view pending.properties
                 let obj = Object(
                     track: tr,
                     group: pending.location.group,
@@ -565,80 +556,91 @@ fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: Li
                 }
                 continue
             }
-            let len = list.len(s.rx_fetches[i].buf)
+            let len = unread(s.rx_fetches.rows[i].buf)
             if len == 0 {
                 break
             }
-            let mut at = 0u64
-            let mut st = s.rx_fetches[i].state
+            let from = s.rx_fetches.rows[i].buf.at
+            let mut at = from
+            let mut st = s.rx_fetches.rows[i].state
             match codec.read_fetch_entry(
-                s.rx_fetches[i].buf,
+                s.rx_fetches.rows[i].buf.data,
                 mut at,
-                len,
+                from + len,
                 mut st,
                 s.limits.object_bytes,
             ) {
                 Ok(take entry) => {
-                    s.rx_fetches[i].state = st
-                    list.drop_prefix(mut s.rx_fetches[i].buf, at)
-                    s.rx_fetches[i].pending_at = if at <= old_len {
+                    s.rx_fetches.rows[i].state = st
+                    let used = at - from
+                    consume(mut s.rx_fetches.rows[i].buf, used)
+                    s.rx_fetches.rows[i].pending_at = if used <= old_len {
                         old_at
                     } else {
                         s.now
                     }
-                    old_len = int.saturating_sub(old_len, at)
+                    old_len = int.saturating_sub(old_len, used)
                     match take entry {
                         FetchedObject(fo) => {
-                            s.rx_fetches[i].last_group = fo.location.group
-                            s.rx_fetches[i].last_object = fo.location.object
-                            s.rx_fetches[i].has_last = true
-                            s.rx_fetches[i].pending_obj = Some(fo)
+                            s.rx_fetches.rows[i].last_group = fo.location.group
+                            s.rx_fetches.rows[i].last_object = fo.location.object
+                            s.rx_fetches.rows[i].has_last = true
+                            s.rx_fetches.rows[i].pending_obj = Some(fo)
                         },
                         EndOfRange(kind: kind, end: end) => {
-                            let from = if s.rx_fetches[i].has_last {
-                                if s.rx_fetches[i].last_group == end.group {
+                            let from = if s.rx_fetches.rows[i].has_last {
+                                if s.rx_fetches.rows[i].last_group == end.group {
                                     codec.Location(
                                         group: end.group,
-                                        object: int.saturating_add(s.rx_fetches[i].last_object, 1),
+                                        object: int.saturating_add(
+                                            s.rx_fetches.rows[i].last_object,
+                                            1,
+                                        ),
                                     )
                                 } else {
                                     codec.Location(
-                                        group: int.saturating_add(s.rx_fetches[i].last_group, 1),
+                                        group: int.saturating_add(
+                                            s.rx_fetches.rows[i].last_group,
+                                            1,
+                                        ),
                                         object: 0,
                                     )
                                 }
                             } else {
                                 codec.Location(group: 0, object: 0)
                             }
-                            s.rx_fetches[i].last_group = end.group
-                            s.rx_fetches[i].last_object = end.object
-                            s.rx_fetches[i].has_last = true
-                            let tr: codec.TrackName = clone(s.rx_fetches[i].track)
+                            s.rx_fetches.rows[i].last_group = end.group
+                            s.rx_fetches.rows[i].last_object = end.object
+                            s.rx_fetches.rows[i].has_last = true
+                            let tr: codec.TrackName = clone(s.rx_fetches.rows[i].track)
                             if kind == UnknownRange {
                                 list.push(mut out, Unknown(track: tr, from: from, to: end))
                             } else if kind == NonExistentRange {
-                                if !record_non_existent(mut s, clone(tr), from, end) {
+                                let gi = ensure_guard(mut s, tr)
+                                if !record_non_existent(mut s.guards[gi], from, end) {
                                     mark_malformed(mut s, mut io, take tr, mut out)
                                     return
                                 }
                             }
                         },
                         FetchGroupEnd => {
-                            let tr: codec.TrackName = clone(s.rx_fetches[i].track)
-                            let g = s.rx_fetches[i].last_group
-                            let o = s.rx_fetches[i].last_object
-                            if !record_group_end(mut s, clone(tr), g, o) {
+                            let tr: codec.TrackName = clone(s.rx_fetches.rows[i].track)
+                            let g = s.rx_fetches.rows[i].last_group
+                            let o = s.rx_fetches.rows[i].last_object
+                            let gi = ensure_guard(mut s, tr)
+                            if !record_group_end(mut s.guards[gi], g, o) {
                                 mark_malformed(mut s, mut io, take tr, mut out)
                                 return
                             }
                         },
                         FetchTrackEnd => {
-                            let tr: codec.TrackName = clone(s.rx_fetches[i].track)
+                            let tr: codec.TrackName = clone(s.rx_fetches.rows[i].track)
                             let loc = codec.Location(
-                                group: s.rx_fetches[i].last_group,
-                                object: s.rx_fetches[i].last_object,
+                                group: s.rx_fetches.rows[i].last_group,
+                                object: s.rx_fetches.rows[i].last_object,
                             )
-                            if !record_track_end(mut s, clone(tr), loc) {
+                            let gi = ensure_guard(mut s, tr)
+                            if !record_track_end(mut s.guards[gi], loc) {
                                 mark_malformed(mut s, mut io, take tr, mut out)
                                 return
                             }
@@ -665,12 +667,12 @@ fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: Li
                 },
             }
         }
-        let Some(i2) = rx_fetch_index(s, stream) else {
+        let Some(i2) = row_of(s.rx_fetches, stream) else {
             return
         }
-        if s.rx_fetches[i2].fin {
-            let truncated = s.rx_fetches[i2].pending_obj != None
-                || list.len(s.rx_fetches[i2].buf) > 0
+        if s.rx_fetches.rows[i2].fin {
+            let truncated = s.rx_fetches.rows[i2].pending_obj != None
+                || unread(s.rx_fetches.rows[i2].buf) > 0
             if reset_code == None && truncated {
                 fail_session(
                     mut s,
@@ -681,17 +683,17 @@ fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: Li
                 )
                 return
             }
-            let _ = list.remove(mut s.rx_fetches, i2)
+            let _ = remove_row(mut s.rx_fetches, i2)
             return
         }
         if !hit_cap {
             return
         }
-        let next_cap: u64 = match s.rx_fetches[i2].pending_obj {
+        let next_cap: u64 = match s.rx_fetches.rows[i2].pending_obj {
             Some(p) => rx_pending_cap(s.limits.object_bytes, p.length),
             None => FETCH_OBJECT_HEADER_BOUND,
         }
-        if list.len(s.rx_fetches[i2].buf) >= next_cap {
+        if unread(s.rx_fetches.rows[i2].buf) >= next_cap {
             return
         }
     }
@@ -752,7 +754,7 @@ fn on_datagram[D](
     let Some(take payload) = quic.payload_trim_front(take data, at) else {
         return
     }
-    let gi = ensure_guard(mut s, clone(tr))
+    let gi = ensure_guard(mut s, tr)
     s.guards[gi].rx_past_header_bytes += end
     let obj = Object(
         track: take tr,
@@ -789,23 +791,11 @@ fn guard_index(s: Session, track: codec.TrackName) -> Option[u64] {
 
 /// The guard of a track this session receives. MOQ-11 reserves it when the request that
 /// carries the track is admitted, so receive paths find it already present.
-fn ensure_guard(mut s: Session, take track: codec.TrackName) -> u64 {
+fn ensure_guard(mut s: Session, track: codec.TrackName) -> u64 {
     if let Some(i) = guard_index(s, track) {
         return i
     }
-    list.push(
-        mut s.guards,
-        TrackGuard(
-            track: take track,
-            malformed: false,
-            track_end: None,
-            group_ends: list.new(),
-            subgroups: list.new(),
-            seen: list.new(),
-            non_existent: list.new(),
-            rx_past_header_bytes: 0,
-        ),
-    )
+    list.push(mut s.guards, new_guard(clone(track)))
     list.len(s.guards) - 1
 }
 
@@ -818,7 +808,7 @@ fn reserve_guard(mut s: Session, track: codec.TrackName) -> Option[u64] {
     if !guard_admits(s, track) {
         return None
     }
-    Some(ensure_guard(mut s, clone(track)))
+    Some(ensure_guard(mut s, track))
 }
 
 /// MOQ-11: a guard reserved for a request that ended without leaving MOQ-3 evidence holds
@@ -831,9 +821,8 @@ fn release_unused_guard(mut s: Session, track: codec.TrackName) {
         let g = s.guards[gi]
         g.malformed
             || g.track_end != None
-            || list.len(g.group_ends) > 0
-            || list.len(g.subgroups) > 0
-            || list.len(g.seen) > 0
+            || list.len(g.order) > 0
+            || list.len(g.complete) > 0
             || list.len(g.non_existent) > 0
             || g.rx_past_header_bytes > 0
     }
@@ -841,16 +830,16 @@ fn release_unused_guard(mut s: Session, track: codec.TrackName) {
         return
     }
     for r in s.requests {
-        if r.track == Some(clone(track)) {
+        if request_is_for(r, track) {
             return
         }
     }
-    for rx in s.rx_subgroups {
+    for rx in s.rx_subgroups.rows {
         if rx.track == track {
             return
         }
     }
-    for rx in s.rx_fetches {
+    for rx in s.rx_fetches.rows {
         if rx.track == track {
             return
         }
@@ -924,7 +913,7 @@ fn deliver_object[D](
     header_at: u64,
     mut out: List[Event],
 ) {
-    let gi = ensure_guard(mut s, clone(obj.track))
+    let gi = ensure_guard(mut s, obj.track)
     if s.guards[gi].malformed {
         return
     }
@@ -932,212 +921,36 @@ fn deliver_object[D](
         mark_malformed(mut s, mut io, clone(obj.track), mut out)
         return
     }
-    let loc = codec.Location(group: obj.group, object: obj.id)
-    if let Some(te) = s.guards[gi].track_end {
-        if loc_gt(loc, te) {
-            mark_malformed(mut s, mut io, clone(obj.track), mut out)
-            return
-        }
+    // §12.1 #6 and #7: a repeat that agrees is dropped, one that does not ends the track.
+    let verdict = judge_object(s.guards[gi], obj)
+    if verdict == Repeated {
+        return
     }
-    let mut past_group_end = false
-    for ge in s.guards[gi].group_ends {
-        let (g, last_o) = ge
-        if g == obj.group && obj.id > last_o {
-            past_group_end = true
-            break
-        }
+    let mut agrees = verdict == Unseen
+    if agrees && (obj.status == EndOfGroup || end_of_group) {
+        agrees = record_group_end(mut s.guards[gi], obj.group, obj.id)
     }
-    if past_group_end {
+    if agrees && obj.status == EndOfTrack {
+        let end = codec.Location(group: obj.group, object: obj.id)
+        agrees = record_track_end(mut s.guards[gi], end)
+    }
+    if !agrees {
         mark_malformed(mut s, mut io, clone(obj.track), mut out)
         return
     }
-    let mut in_non_existent = false
-    for nr in s.guards[gi].non_existent {
-        let (from, to) = nr
-        if loc_in(loc, from, to) {
-            in_non_existent = true
-            break
-        }
-    }
-    if in_non_existent {
-        mark_malformed(mut s, mut io, clone(obj.track), mut out)
-        return
-    }
-    if obj.mode == Subgroup {
-        let mut found_sg = false
-        let mut sg_bad = false
-        for si in 0u64 .. list.len(s.guards[gi].subgroups) {
-            let sm = s.guards[gi].subgroups[si]
-            if sm.group == obj.group && sm.subgroup == obj.subgroup {
-                found_sg = true
-                if sm.priority != obj.publisher_priority {
-                    sg_bad = true
-                }
-                if let Some(fo) = sm.final_obj {
-                    if obj.id > fo {
-                        sg_bad = true
-                    }
-                }
-            }
-        }
-        if sg_bad {
-            mark_malformed(mut s, mut io, clone(obj.track), mut out)
-            return
-        }
-        if !found_sg {
-            list.push(
-                mut s.guards[gi].subgroups,
-                SubgroupMeta(
-                    group: obj.group,
-                    subgroup: obj.subgroup,
-                    priority: obj.publisher_priority,
-                    final_obj: None,
-                ),
-            )
-        }
-    }
-    // §12.1 #6 & #7: duplicate check (agree -> drop silently; disagree -> malformed!).
-    let mut dup_state = 0u8
-    for prev in s.guards[gi].seen {
-        if prev.group == obj.group && prev.id == obj.id {
-            let same = prev.mode == obj.mode
-                && prev.subgroup == obj.subgroup
-                && prev.priority == obj.publisher_priority
-                && prev.status == obj.status
-                && prev.properties == obj.properties
-                && payload_eq(prev.payload, obj.payload)
-            dup_state = if same {
-                1u8
-            } else {
-                2u8
-            }
-            break
-        }
-    }
-    if dup_state == 1 {
-        return
-    }
-    if dup_state == 2 {
-        mark_malformed(mut s, mut io, clone(obj.track), mut out)
-        return
-    }
-    if obj.status == EndOfGroup || end_of_group {
-        if !record_group_end(mut s, clone(obj.track), obj.group, obj.id) {
-            mark_malformed(mut s, mut io, clone(obj.track), mut out)
-            return
-        }
-    }
-    if obj.status == EndOfTrack {
-        if !record_track_end(mut s, clone(obj.track), loc) {
-            mark_malformed(mut s, mut io, clone(obj.track), mut out)
-            return
-        }
-    }
-    if list.len(s.guards[gi].seen) >= s.duplicate_entries {
+    if !entry_room(mut s, gi, obj.group) {
         fail_session(mut s, mut io, ERR_INTERNAL_ERROR, b"duplicate guard entry limit", mut out)
         return
     }
-    let charge = 4 * bytes[SeenObj]
-        + rounded_bytes(list.len(obj.properties))
-        + quic.payload_retained_bytes(obj.payload)
-    if charge > s.limits.max_buffered - s.seen_bytes {
+    let charge = evidence_charge(s.guards[gi], obj)
+    if !byte_room(mut s, gi, obj.group, charge) {
         fail_session(mut s, mut io, ERR_INTERNAL_ERROR, b"duplicate guard byte limit", mut out)
         return
     }
-    list.push(
-        mut s.guards[gi].seen,
-        SeenObj(
-            group: obj.group,
-            id: obj.id,
-            mode: obj.mode,
-            subgroup: obj.subgroup,
-            priority: obj.publisher_priority,
-            status: obj.status,
-            properties: clone(obj.properties),
-            payload: quic.payload_share(obj.payload),
-            charge: charge,
-        ),
-    )
-    s.seen_bytes += charge
+    let before = s.guards[gi].charged
+    record_seen(mut s.guards[gi], obj, charge)
+    s.seen_bytes = s.seen_bytes - before + s.guards[gi].charged
     list.push(mut out, Received(object: take obj, header_at: header_at))
-}
-
-fn record_group_end(
-    mut s: Session,
-    take track: codec.TrackName,
-    group: u64,
-    last_obj: u64,
-) -> bool {
-    let gi = ensure_guard(mut s, take track)
-    for seen in s.guards[gi].seen {
-        if seen.group == group && seen.id > last_obj {
-            return false
-        }
-    }
-    for ge in s.guards[gi].group_ends {
-        let (g, prev) = ge
-        if g == group {
-            return prev == last_obj
-        }
-    }
-    list.push(mut s.guards[gi].group_ends, (group, last_obj))
-    true
-}
-
-fn record_track_end(mut s: Session, take track: codec.TrackName, loc: codec.Location) -> bool {
-    let gi = ensure_guard(mut s, take track)
-    for seen in s.guards[gi].seen {
-        if loc_gt(codec.Location(group: seen.group, object: seen.id), loc) {
-            return false
-        }
-    }
-    if let Some(prev) = s.guards[gi].track_end {
-        return prev == loc
-    }
-    s.guards[gi].track_end = Some(loc)
-    true
-}
-
-fn record_subgroup_fin(
-    mut s: Session,
-    take track: codec.TrackName,
-    group: u64,
-    sg: u64,
-    last_obj: u64,
-    end_of_group: bool,
-) -> bool {
-    let gi = ensure_guard(mut s, clone(track))
-    for si in 0u64 .. list.len(s.guards[gi].subgroups) {
-        if s.guards[gi].subgroups[si].group == group && s.guards[gi].subgroups[si].subgroup == sg {
-            if let Some(prev) = s.guards[gi].subgroups[si].final_obj {
-                if prev != last_obj {
-                    return false
-                }
-            } else {
-                s.guards[gi].subgroups[si].final_obj = Some(last_obj)
-            }
-        }
-    }
-    if end_of_group {
-        return record_group_end(mut s, take track, group, last_obj)
-    }
-    true
-}
-
-fn record_non_existent(
-    mut s: Session,
-    take track: codec.TrackName,
-    from: codec.Location,
-    to: codec.Location,
-) -> bool {
-    let gi = ensure_guard(mut s, take track)
-    for seen in s.guards[gi].seen {
-        if loc_in(codec.Location(group: seen.group, object: seen.id), from, to) {
-            return false
-        }
-    }
-    list.push(mut s.guards[gi].non_existent, (from, to))
-    true
 }
 
 /// MOQ-3: cancel every subscription/fetch for `track` on this session and emit Malformed(track).
@@ -1147,18 +960,18 @@ fn mark_malformed[D](
     take track: codec.TrackName,
     mut out: List[Event],
 ) {
-    let gi = ensure_guard(mut s, clone(track))
+    let gi = ensure_guard(mut s, track)
     if s.guards[gi].malformed {
         return
     }
+    s.seen_bytes -= s.guards[gi].charged
+    let past_header = s.guards[gi].rx_past_header_bytes
+    s.guards[gi] = new_guard(clone(track))
     s.guards[gi].malformed = true
-    for seen in s.guards[gi].seen {
-        s.seen_bytes -= seen.charge
-    }
-    s.guards[gi].seen = list.new()
+    s.guards[gi].rx_past_header_bytes = past_header
     let mut i = 0u64
     while i < list.len(s.requests) {
-        if s.requests[i].track == Some(clone(track)) {
+        if request_is_for(s.requests[i], track) {
             let stream = s.requests[i].stream
             if !s.requests[i].tx_fin {
                 tx_reset(s.link, mut io, stream, RESET_MALFORMED_TRACK, 0)
@@ -1173,19 +986,19 @@ fn mark_malformed[D](
         }
     }
     let mut j = 0u64
-    while j < list.len(s.rx_subgroups) {
-        if s.rx_subgroups[j].track == track {
-            tx_stop(s.link, mut io, s.rx_subgroups[j].stream, RESET_MALFORMED_TRACK)
-            let _ = list.remove(mut s.rx_subgroups, j)
+    while j < list.len(s.rx_subgroups.rows) {
+        if s.rx_subgroups.rows[j].track == track {
+            tx_stop(s.link, mut io, s.rx_subgroups.keys[j], RESET_MALFORMED_TRACK)
+            let _ = remove_row(mut s.rx_subgroups, j)
         } else {
             j += 1
         }
     }
     let mut k = 0u64
-    while k < list.len(s.rx_fetches) {
-        if s.rx_fetches[k].track == track {
-            tx_stop(s.link, mut io, s.rx_fetches[k].stream, RESET_MALFORMED_TRACK)
-            let _ = list.remove(mut s.rx_fetches, k)
+    while k < list.len(s.rx_fetches.rows) {
+        if s.rx_fetches.rows[k].track == track {
+            tx_stop(s.link, mut io, s.rx_fetches.keys[k], RESET_MALFORMED_TRACK)
+            let _ = remove_row(mut s.rx_fetches, k)
         } else {
             k += 1
         }

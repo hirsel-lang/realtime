@@ -27,8 +27,11 @@ pub type SessionSettings {
     /// evidence. The session grant must fund both.
     max_buffered: Option[u64],
     /// Defaults to 1,024 retained entries per track. Refuses zero.
-    /// A new entry beyond this count or the session's evidence byte budget closes
-    /// the session with INTERNAL_ERROR before delivering the object.
+    /// At this count, or at the session's evidence byte budget, older groups are
+    /// reduced to the ranges of object ids they delivered. Each range is one entry,
+    /// and a later repeat in one is dropped without comparing its content. When that
+    /// frees no room, a new object closes the session with INTERNAL_ERROR
+    /// before it is delivered.
     duplicate_entries: Option[u32],
 }
 

@@ -28,6 +28,13 @@ fn reserve_pub_track(mut s: Session, track: codec.TrackName) -> Option[u64] {
     Some(list.len(s.pub_tracks) - 1)
 }
 
+fn request_is_for(r: ReqStream, track: codec.TrackName) -> bool noalloc {
+    match r.track {
+        Some(active) => active == track,
+        None => false,
+    }
+}
+
 fn has_publishing_request(s: Session, track: codec.TrackName) -> bool noalloc {
     for r in s.requests {
         let is_pub = (r.kind == ReqSubscribe && !r.local) || (r.kind == ReqPublish && r.local)
@@ -160,21 +167,21 @@ fn decode_props_bytes(props_bytes: Bytes) -> Result[List[codec.KeyValue], codec.
 }
 
 fn tx_sg_index(s: Session, req_id: u64, group: u64, subgroup: u64) -> Option[u64] noalloc {
-    for i in 0u64 .. list.len(s.tx_subgroups) {
-        let sg = s.tx_subgroups[i]
-        if sg.req_id == req_id && sg.group == group && sg.subgroup == subgroup {
-            return Some(i)
-        }
+    match option.copied(map.get(s.tx_subgroup_streams, (req_id, group, subgroup))) {
+        Some(stream) => row_of(s.tx_subgroups, stream),
+        None => None,
     }
-    None
 }
 
-fn remove_tx_subgroup(mut s: Session, stream: LinkStream) noalloc {
-    for i in 0u64 .. list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].stream == stream {
-            let _ = list.remove(mut s.tx_subgroups, i)
-            return
-        }
+fn remove_tx_subgroup_at(mut s: Session, i: u64) -> TxSubgroup {
+    let gone = remove_row(mut s.tx_subgroups, i)
+    let _ = map.remove(mut s.tx_subgroup_streams, (gone.req_id, gone.group, gone.subgroup))
+    take gone
+}
+
+fn remove_tx_subgroup(mut s: Session, stream: LinkStream) {
+    if let Some(i) = row_of(s.tx_subgroups, stream) {
+        let _ = remove_tx_subgroup_at(mut s, i)
     }
 }
 
@@ -184,85 +191,56 @@ const DEAD_SUBGROUPS: u64 = 512
 /// from the table stays dead through its request's floor, which also closes every subgroup
 /// without an open stream at or below that group.
 fn is_dead_subgroup(s: Session, req_id: u64, group: u64, subgroup: u64) -> bool noalloc {
-    for d in s.dead_subgroups {
-        if d == (req_id, group, subgroup) {
-            return true
-        }
+    if std.set.contains(s.dead_subgroups, (req_id, group, subgroup)) {
+        return true
     }
-    for f in s.dead_floors {
-        let (floor_req, floor_group) = f
-        if floor_req == req_id && group <= floor_group {
-            return tx_sg_index(s, req_id, group, subgroup) == None
-        }
+    match option.copied(map.get(s.dead_floors, req_id)) {
+        Some(floor) => group <= floor && tx_sg_index(s, req_id, group, subgroup) == None,
+        None => false,
     }
-    false
 }
 
 fn record_dead_subgroup(mut s: Session, req_id: u64, group: u64, subgroup: u64) {
     if is_dead_subgroup(s, req_id, group, subgroup) {
         return
     }
-    if list.len(s.dead_subgroups) >= DEAD_SUBGROUPS {
-        let (old_req, old_group, _) = list.remove(mut s.dead_subgroups, 0)
-        let mut found = false
-        for i in 0u64 .. list.len(s.dead_floors) {
-            let (floor_req, floor_group) = s.dead_floors[i]
-            if floor_req == old_req {
-                s.dead_floors[i] = (old_req, order.max(floor_group, old_group))
-                found = true
-                break
-            }
-        }
-        if !found {
-            list.push(mut s.dead_floors, (old_req, old_group))
+    if deque.len(s.dead_order) >= DEAD_SUBGROUPS {
+        if let Some(oldest) = deque.pop_front(mut s.dead_order) {
+            let _ = std.set.remove(mut s.dead_subgroups, oldest)
+            let (old_req, old_group, _) = oldest
+            map.update_or_insert(
+                mut s.dead_floors,
+                old_req,
+                old_group,
+                fn(mut floor) {
+                    floor = order.max(floor, old_group)
+                },
+            )
         }
     }
-    list.push(mut s.dead_subgroups, (req_id, group, subgroup))
+    let _ = std.set.insert(mut s.dead_subgroups, (req_id, group, subgroup))
+    deque.push_back(mut s.dead_order, (req_id, group, subgroup))
 }
 
 /// Forget the dead subgroups of a request that has ended.
-fn drop_dead_subgroups(mut s: Session, req_id: u64) noalloc {
-    let mut i = 0u64
-    while i < list.len(s.dead_subgroups) {
-        let (dead_req, _, _) = s.dead_subgroups[i]
-        if dead_req == req_id {
-            let _ = list.remove(mut s.dead_subgroups, i)
-        } else {
-            i += 1
+fn drop_dead_subgroups(mut s: Session, req_id: u64) {
+    for _ in 0u64 .. deque.len(s.dead_order) {
+        if let Some(dead) = deque.pop_front(mut s.dead_order) {
+            let (dead_req, _, _) = dead
+            if dead_req == req_id {
+                let _ = std.set.remove(mut s.dead_subgroups, dead)
+            } else {
+                deque.push_back(mut s.dead_order, dead)
+            }
         }
     }
-    let mut j = 0u64
-    while j < list.len(s.dead_floors) {
-        let (floor_req, _) = s.dead_floors[j]
-        if floor_req == req_id {
-            let _ = list.remove(mut s.dead_floors, j)
-        } else {
-            j += 1
-        }
-    }
+    let _ = map.remove(mut s.dead_floors, req_id)
 }
 
 fn mark_tx_subgroup_dead(mut s: Session, stream: LinkStream) {
-    for i in 0u64 .. list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].stream == stream {
-            let req_id = s.tx_subgroups[i].req_id
-            let group = s.tx_subgroups[i].group
-            let subgroup = s.tx_subgroups[i].subgroup
-            let _ = list.remove(mut s.tx_subgroups, i)
-            record_dead_subgroup(mut s, req_id, group, subgroup)
-            return
-        }
-    }
-}
-
-fn on_stream_acked(mut s: Session, stream: LinkStream) noalloc {
-    for i in 0u64 .. list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].stream == stream {
-            s.tx_subgroups[i].acked = true
-            s.tx_subgroups[i].sg_deadline = None
-            let _ = list.remove(mut s.tx_subgroups, i)
-            return
-        }
+    if let Some(i) = row_of(s.tx_subgroups, stream) {
+        let gone = remove_tx_subgroup_at(mut s, i)
+        record_dead_subgroup(mut s, gone.req_id, gone.group, gone.subgroup)
     }
 }
 
@@ -270,12 +248,12 @@ fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Opt
     let mut next: Option[u64] = None
     // Check queued outgoing object deadlines first (MOQ-5 object timer).
     let mut j = 0u64
-    while j < list.len(s.outgoing) {
-        match earliest_outgoing_deadline(s.outgoing[j]) {
+    while j < list.len(s.outgoing.rows) {
+        match earliest_outgoing_deadline(s.outgoing.rows[j]) {
             Some(at) => {
                 if now > at {
-                    let st = s.outgoing[j].stream
-                    let reliable = s.outgoing[j].reliable
+                    let st = s.outgoing.keys[j]
+                    let reliable = s.outgoing.rows[j].reliable
                     abort_buffered(mut s, mut io, st, reliable)
                     s.timed_out_objects += 1
                 } else {
@@ -294,20 +272,16 @@ fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Opt
         }
     }
     let mut i = 0u64
-    while i < list.len(s.tx_subgroups) {
-        let dl = s.tx_subgroups[i].sg_deadline
+    while i < list.len(s.tx_subgroups.rows) {
+        let dl = s.tx_subgroups.rows[i].sg_deadline
         match dl {
             Some(at) => {
                 if now >= at {
-                    let st = s.tx_subgroups[i].stream
-                    let rel = s.tx_subgroups[i].header_len
+                    let st = s.tx_subgroups.keys[i]
+                    let rel = s.tx_subgroups.rows[i].header_len
                     tx_reset(s.link, mut io, st, RESET_DELIVERY_TIMEOUT, rel)
                     drop_outgoing(mut s, st)
-                    let req_id = s.tx_subgroups[i].req_id
-                    let group = s.tx_subgroups[i].group
-                    let subgroup = s.tx_subgroups[i].subgroup
-                    let _ = list.remove(mut s.tx_subgroups, i)
-                    record_dead_subgroup(mut s, req_id, group, subgroup)
+                    mark_tx_subgroup_dead(mut s, st)
                     s.timed_out_subgroups += 1
                 } else {
                     next = match next {
@@ -375,7 +349,7 @@ pub fn publish_at[D](
                     && s.requests[ri].local
                     && s.requests[ri].state == Active
             )
-        if !is_pub || s.requests[ri].track != Some(clone(o.track)) || s.requests[ri].paused {
+        if !is_pub || !request_is_for(s.requests[ri], o.track) || s.requests[ri].paused {
             ri += 1
             continue
         }
@@ -446,7 +420,9 @@ pub fn publish_at[D](
         // timeouts; on a new subgroup (or datagram), the first object's property overrides the track's.
         let existing_sg = tx_sg_index(s, req_id, o.group, o.subgroup)
         let (eff_obj_ms, eff_sg_ms) = match existing_sg {
-            Some(si) => (s.tx_subgroups[si].obj_timeout_ms, s.tx_subgroups[si].sg_timeout_ms),
+            Some(
+                si,
+            ) => (s.tx_subgroups.rows[si].obj_timeout_ms, s.tx_subgroups.rows[si].sg_timeout_ms),
             None => {
                 let pub_obj_ms = match obj_prop_ms {
                     Some(ms) => ms,
@@ -513,11 +489,11 @@ pub fn publish_at[D](
             }
             if eff_obj_ms > 0 && elapsed_ns > int.saturating_mul(eff_obj_ms, 1000000) {
                 if let Some(si) = existing_sg {
-                    let st = s.tx_subgroups[si].stream
-                    let rel = s.tx_subgroups[si].header_len
+                    let st = s.tx_subgroups.keys[si]
+                    let rel = s.tx_subgroups.rows[si].header_len
                     tx_reset(s.link, mut io, st, RESET_DELIVERY_TIMEOUT, rel)
                     drop_outgoing(mut s, st)
-                    let _ = list.remove(mut s.tx_subgroups, si)
+                    let _ = remove_tx_subgroup_at(mut s, si)
                 }
                 record_dead_subgroup(mut s, req_id, o.group, o.subgroup)
                 s.timed_out_objects += 1
@@ -597,10 +573,11 @@ fn send_subgroup_object[D](
                 return
             }
             s.requests[ri].streams_sent += 1
-            list.push(
+            map.insert(mut s.tx_subgroup_streams, (req_id, o.group, o.subgroup), st)
+            add_row(
                 mut s.tx_subgroups,
+                st,
                 TxSubgroup(
-                    stream: st,
                     req_id: req_id,
                     track: clone(o.track),
                     group: o.group,
@@ -609,22 +586,20 @@ fn send_subgroup_object[D](
                     header_len: hlen,
                     prev_id: None,
                     fin_sent: false,
-                    acked: false,
                     obj_timeout_ms: eff_obj_ms,
                     sg_timeout_ms: eff_sg_ms,
                     sg_deadline: None,
                 ),
             )
-            list.len(s.tx_subgroups) - 1
         },
     }
-    if s.tx_subgroups[si].fin_sent {
+    if s.tx_subgroups.rows[si].fin_sent {
         return
     }
-    let st = s.tx_subgroups[si].stream
-    let hdr = s.tx_subgroups[si].header
-    let rel = s.tx_subgroups[si].header_len
-    let prev = s.tx_subgroups[si].prev_id
+    let st = s.tx_subgroups.keys[si]
+    let hdr = s.tx_subgroups.rows[si].header
+    let rel = s.tx_subgroups.rows[si].header_len
+    let prev = s.tx_subgroups.rows[si].prev_id
     let plen = if o.status == Normal {
         quic.payload_len(o.payload)
     } else {
@@ -640,7 +615,7 @@ fn send_subgroup_object[D](
     if let Error(_) = codec.write_subgroup_object(sg_obj, hdr, prev, mut obytes) {
         return
     }
-    s.tx_subgroups[si].prev_id = Some(o.id)
+    s.tx_subgroups.rows[si].prev_id = Some(o.id)
     if !enqueue_raw_timed(mut s, mut io, st, take obytes, want_fin && plen == 0, obj_dl, rel) {
         return
     }
@@ -657,12 +632,12 @@ fn send_subgroup_object[D](
         return
     }
     if want_fin {
-        s.tx_subgroups[si].fin_sent = true
-        if s.tx_subgroups[si].sg_timeout_ms > 0 {
-            s.tx_subgroups[si]
+        s.tx_subgroups.rows[si].fin_sent = true
+        if s.tx_subgroups.rows[si].sg_timeout_ms > 0 {
+            s.tx_subgroups.rows[si]
                 .sg_deadline = Some(int.saturating_add(
                 now,
-                int.saturating_mul(s.tx_subgroups[si].sg_timeout_ms, 1000000),
+                int.saturating_mul(s.tx_subgroups.rows[si].sg_timeout_ms, 1000000),
             ))
         }
     }
@@ -678,23 +653,27 @@ pub fn finish_subgroup[D](
     subgroup: u64,
 ) {
     s.now = now
-    for i in 0u64 .. list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].track == track
-            && s.tx_subgroups[i].group == group
-            && s.tx_subgroups[i].subgroup == subgroup
-            && !s.tx_subgroups[i].fin_sent {
-            let st = s.tx_subgroups[i].stream
-            if !enqueue_raw_timed(mut s, mut io, st, b"", true, None, 0) {
-                return
-            }
-            s.tx_subgroups[i].fin_sent = true
-            if s.tx_subgroups[i].sg_timeout_ms > 0 {
-                s.tx_subgroups[i]
-                    .sg_deadline = Some(int.saturating_add(
-                    now,
-                    int.saturating_mul(s.tx_subgroups[i].sg_timeout_ms, 1000000),
-                ))
-            }
+    for ri in 0u64 .. list.len(s.requests) {
+        if !request_is_for(s.requests[ri], track) {
+            continue
+        }
+        let Some(i) = tx_sg_index(s, s.requests[ri].id, group, subgroup) else {
+            continue
+        }
+        if s.tx_subgroups.rows[i].fin_sent {
+            continue
+        }
+        let st = s.tx_subgroups.keys[i]
+        if !enqueue_raw_timed(mut s, mut io, st, b"", true, None, 0) {
+            return
+        }
+        s.tx_subgroups.rows[i].fin_sent = true
+        if s.tx_subgroups.rows[i].sg_timeout_ms > 0 {
+            s.tx_subgroups.rows[i]
+                .sg_deadline = Some(int.saturating_add(
+                now,
+                int.saturating_mul(s.tx_subgroups.rows[i].sg_timeout_ms, 1000000),
+            ))
         }
     }
 }
@@ -731,10 +710,10 @@ fn purge_track[D](
     }
     let mut reset_streams = 0u64
     let mut i = 0u64
-    while i < list.len(s.tx_subgroups) {
-        if s.tx_subgroups[i].track == track {
-            let st = s.tx_subgroups[i].stream
-            let rel = s.tx_subgroups[i].header_len
+    while i < list.len(s.tx_subgroups.rows) {
+        if s.tx_subgroups.rows[i].track == track {
+            let st = s.tx_subgroups.keys[i]
+            let rel = s.tx_subgroups.rows[i].header_len
             let reset = io.ops.reset
             let link = s.link
             if let Ok(()) = reset(mut io.driver, link, st, code, rel) {
@@ -746,7 +725,7 @@ fn purge_track[D](
             // WT can also refuse a queued WT header. While that header is
             // queued, WT has accepted no application bytes for the stream.
             drop_outgoing(mut s, st)
-            let _ = list.remove(mut s.tx_subgroups, i)
+            let _ = remove_tx_subgroup_at(mut s, i)
         } else {
             i += 1
         }
@@ -768,7 +747,7 @@ pub fn reset_fetch_streams[D](mut s: Session, mut io: LinkIo[D], track: codec.Tr
             let _ = list.remove(mut s.tx_fetches, i)
             continue
         }
-        if s.requests[ri].track != Some(clone(track)) {
+        if !request_is_for(s.requests[ri], track) {
             i += 1
             continue
         }

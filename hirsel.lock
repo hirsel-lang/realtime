@@ -98,7 +98,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/moq@2", LockRow(
             kind: Member(
-                version: "2.0.1",
+                version: "2.0.2",
                 dir: "moq",
             ),
             edges: ["hirsel.ai/quic@3", "hirsel.ai/sframe@1", "hirsel.ai/webtransport@2", "std@1"],
@@ -207,7 +207,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/webtransport@2", LockRow(
             kind: Member(
-                version: "2.0.1",
+                version: "2.0.2",
                 dir: "webtransport",
             ),
             edges: ["hirsel.ai/h3@6", "hirsel.ai/quic@3", "std@1"],

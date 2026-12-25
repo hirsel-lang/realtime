@@ -52,55 +52,55 @@ fn discard_stream[D](link: LinkId, mut io: LinkIo[D], stream: LinkStream) -> boo
 }
 
 // ---- Outgoing stream queue (flushed on Writable) ----
-fn out_index(s: Session, stream: LinkStream) -> Option[u64] noalloc {
-    for i in 0u64 .. list.len(s.outgoing) {
-        if s.outgoing[i].stream == stream {
-            return Some(i)
-        }
-    }
-    None
-}
+// Reserve up to four slots per active record for the list and map growth rules.
+const OUTGOING_RECORD: u64 = 4 * (bytes[Outgoing] + STREAM_INDEX)
 
-// Reserve up to four slots per active record for the list growth rule.
-const OUTGOING_RECORD: u64 = 4 * bytes[Outgoing]
-
-const CHUNK_RECORD: u64 = 4 * bytes[OutChunk]
+// A chunk may also hold one queued deadline.
+const CHUNK_RECORD: u64 = 4 * (bytes[OutChunk] + bytes[u64])
 
 pub fn pending_send_bytes(s: Session) -> u64 noalloc {
     s.outgoing_bytes
 }
 
-fn drop_outgoing_at(mut s: Session, i: u64) noalloc {
-    s.outgoing_bytes -= s.outgoing[i].charge
-    let _ = list.remove(mut s.outgoing, i)
+fn drop_outgoing_at(mut s: Session, i: u64) {
+    let gone = remove_row(mut s.outgoing, i)
+    s.outgoing_bytes -= gone.charge
 }
 
-fn drop_outgoing(mut s: Session, stream: LinkStream) noalloc {
-    if let Some(i) = out_index(s, stream) {
+fn drop_outgoing(mut s: Session, stream: LinkStream) {
+    if let Some(i) = row_of(s.outgoing, stream) {
         drop_outgoing_at(mut s, i)
     }
 }
 
 fn drop_front_chunk(mut s: Session, i: u64) noalloc {
-    let chunk = list.remove(mut s.outgoing[i].chunks, 0)
+    let Some(chunk) = deque.pop_front(mut s.outgoing.rows[i].chunks) else {
+        return
+    }
+    if chunk.deadline != None && chunk.deadline == earliest_outgoing_deadline(s.outgoing.rows[i]) {
+        let _ = deque.pop_front(mut s.outgoing.rows[i].deadlines)
+    }
     s.outgoing_bytes -= chunk.charge
-    s.outgoing[i].charge -= chunk.charge
-    s.outgoing[i].offset = 0
+    s.outgoing.rows[i].charge -= chunk.charge
+    s.outgoing.rows[i].offset = 0
 }
 
 // Every queued chunk of an object carries that object's deadline, so the deadline lives until
 // the object's last chunk leaves the queue and no other object's chunk can replace it.
 fn earliest_outgoing_deadline(o: Outgoing) -> Option[u64] noalloc {
-    let mut earliest: Option[u64] = None
-    for chunk in o.chunks {
-        if let Some(at) = chunk.deadline {
-            earliest = match earliest {
-                Some(before) => Some(order.min(before, at)),
-                None => Some(at),
-            }
+    option.copied(deque.front(o.deadlines))
+}
+
+/// Queue `at` behind the deadlines due no later. A later deadline queued before it can never be
+/// the earliest again, because its chunk leaves first.
+fn add_outgoing_deadline(mut o: Outgoing, at: u64) {
+    while let Some(last) = option.copied(deque.back(o.deadlines)) {
+        if last <= at {
+            break
         }
+        let _ = deque.pop_back(mut o.deadlines)
     }
-    earliest
+    deque.push_back(mut o.deadlines, at)
 }
 
 fn abort_buffered[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, reliable: u64) {
@@ -118,7 +118,7 @@ fn hold_outgoing[D](
     deadline: Option[u64],
     reliable: u64,
 ) -> bool {
-    let idx = out_index(s, stream)
+    let idx = row_of(s.outgoing, stream)
     let payload_charge = match data {
         Some(Raw(b)) => rounded_bytes(list.capacity(b)) + CHUNK_RECORD,
         Some(SharedChunk(p)) => quic.payload_retained_bytes(p) + CHUNK_RECORD,
@@ -137,32 +137,35 @@ fn hold_outgoing[D](
     let i = match idx {
         Some(n) => n,
         None => {
-            list.push(
+            add_row(
                 mut s.outgoing,
+                stream,
                 Outgoing(
-                    stream: stream,
-                    chunks: list.new(),
+                    chunks: deque.new(),
+                    deadlines: deque.new(),
                     offset: 0,
                     fin: false,
                     reliable: 0,
                     charge: 0,
                 ),
             )
-            list.len(s.outgoing) - 1
         },
     }
     if let Some(take chunk) = take data {
-        list.push(
-            mut s.outgoing[i].chunks,
+        deque.push_back(
+            mut s.outgoing.rows[i].chunks,
             OutChunk(data: take chunk, deadline: deadline, charge: payload_charge),
         )
+        if let Some(at) = deadline {
+            add_outgoing_deadline(mut s.outgoing.rows[i], at)
+        }
     }
     if deadline != None {
-        s.outgoing[i].reliable = reliable
+        s.outgoing.rows[i].reliable = reliable
     }
     s.outgoing_bytes += charge
-    s.outgoing[i].charge += charge
-    s.outgoing[i].fin = s.outgoing[i].fin || fin
+    s.outgoing.rows[i].charge += charge
+    s.outgoing.rows[i].fin = s.outgoing.rows[i].fin || fin
     true
 }
 
@@ -185,7 +188,7 @@ fn enqueue_raw_timed[D](
     obj_deadline: Option[u64],
     reliable: u64,
 ) -> bool {
-    if out_index(s, stream) != None {
+    if row_of(s.outgoing, stream) != None {
         let chunk: Option[OutData] = if list.len(data) == 0 {
             None
         } else {
@@ -222,7 +225,7 @@ fn enqueue_shared_timed[D](
     obj_deadline: Option[u64],
     reliable: u64,
 ) -> bool {
-    if out_index(s, stream) != None {
+    if row_of(s.outgoing, stream) != None {
         let chunk: Option[OutData] = if quic.payload_len(data) == 0 {
             None
         } else {
@@ -253,29 +256,29 @@ fn enqueue_shared_timed[D](
 }
 
 fn flush_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> bool {
-    let Some(i) = out_index(s, stream) else {
+    let Some(i) = row_of(s.outgoing, stream) else {
         return true
     }
-    if let Some(dl) = earliest_outgoing_deadline(s.outgoing[i]) {
+    if let Some(dl) = earliest_outgoing_deadline(s.outgoing.rows[i]) {
         if s.now > dl {
-            let reliable = s.outgoing[i].reliable
+            let reliable = s.outgoing.rows[i].reliable
             abort_buffered(mut s, mut io, stream, reliable)
             s.timed_out_objects += 1
             return false
         }
     }
     loop {
-        if list.len(s.outgoing[i].chunks) == 0 {
-            if s.outgoing[i].fin {
+        let Some(front) = deque.front(s.outgoing.rows[i].chunks) else {
+            if s.outgoing.rows[i].fin {
                 let _ = tx_write(s.link, mut io, stream, b"", true)
             }
             drop_outgoing_at(mut s, i)
             return true
         }
-        let last = list.len(s.outgoing[i].chunks) == 1
-        let fin = last && s.outgoing[i].fin
-        let off = s.outgoing[i].offset
-        let wrote: Result[(bool, u64), ()] = match s.outgoing[i].chunks[0].data {
+        let last = deque.len(s.outgoing.rows[i].chunks) == 1
+        let fin = last && s.outgoing.rows[i].fin
+        let off = s.outgoing.rows[i].offset
+        let wrote: Result[(bool, u64), ()] = match front.data {
             Raw(b) => {
                 let slice_len = list.len(b) - off
                 match tx_write(s.link, mut io, stream, list.slice(b, off, list.len(b)), fin) {
@@ -302,7 +305,7 @@ fn flush_outgoing[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream) -> b
                 }
             },
             Ok((false, n)) => {
-                s.outgoing[i].offset = n
+                s.outgoing.rows[i].offset = n
                 return true
             },
             Error(()) => {
