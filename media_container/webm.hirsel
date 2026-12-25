@@ -49,23 +49,16 @@ fn read_vint(input: Bytes, at: u64, limit: u64, max_width: u64) -> Result[Vint, 
     if first == 0 {
         return Error(InvalidVint)
     }
-    let mut marker = 128u8
-    let mut width = 1u64
-    while (first & marker) == 0 {
-        marker >>= 1
-        width += 1
-    }
+    let width: u64 = int.widen(int.leading_zeros(first)) + 1
     if width > max_width {
         return Error(InvalidVint)
     }
-    if width > limit - at {
-        return Error(Truncated)
-    }
-    let mut value: u64 = int.widen(first & (marker - 1))
-    for i in 1u64 .. width {
-        let byte: u64 = int.widen(input[at + i])
-        value = (value << 8) | byte
-    }
+    let mut c = std.cursor.over(input, at, limit) ?=> |_| Truncated
+    let value = std.cursor.ebml_vint(mut c)
+        ?=> |e| match e {
+            Short => Truncated,
+            _ => InvalidVint,
+        }
     Ok(Vint(value: value, width: width, unknown: value == (1u64 << (7 * width)) - 1))
 }
 

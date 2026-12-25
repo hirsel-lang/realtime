@@ -23,14 +23,7 @@ fn drawn(r: Random, n: u64) -> Bytes {
 }
 
 fn hex_of(r: Random, n: u64) -> Bytes {
-    let raw = drawn(r, n)
-    let mut out: Bytes = list.with_capacity(2 * n)
-    for b in raw {
-        let (hi, lo) = std.hex.encode_byte(b, false)
-        list.push(mut out, hi)
-        list.push(mut out, lo)
-    }
-    out
+    string.into_bytes(std.hex.encode(drawn(r, n)))
 }
 
 // RFC 8839 section 5.1: the unit's advertised host candidate.
@@ -56,10 +49,7 @@ pub fn build(
         fingerprint[i] = print.digest[i]
     }
     // RFC 8866 section 5.2: a random origin session id, below 2^62.
-    let mut origin = 0u64
-    for x in drawn(r, 8) {
-        origin = (origin << 8) | int.widen(x)
-    }
+    let origin: u64 = list.word_be(drawn(r, 8), 0)
     // The ICE credentials minted with the peer's TURN ones (TURN-5), or fresh ones.
     let (ufrag, pwd) = if list.len(b.ice_ufrag) != 0 {
         (copied(b.ice_ufrag), copied(b.ice_pwd))

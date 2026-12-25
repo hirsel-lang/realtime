@@ -66,17 +66,6 @@ pub fn canonical(layout: Layout, n: u64, most: u64) -> bool noalloc {
     true
 }
 
-fn put_uleb(mut out: Bytes, v: u64) {
-    let mut x = v
-    while x >= 128 {
-        let b: u8 = int.truncate((x & 127) | 128)
-        list.push(mut out, b)
-        x = x >> 7
-    }
-    let last: u8 = int.truncate(x)
-    list.push(mut out, last)
-}
-
 fn uleb_len(v: u64) -> u64 noalloc {
     let mut n: u64 = 1
     let mut x = v
@@ -99,34 +88,28 @@ pub fn layout_len(layout: Layout) -> u64 noalloc {
 
 // enc(layout): the count, then each range's gap and length, all minimal ULEB128.
 pub fn encode_layout(layout: Layout, mut out: Bytes) {
-    put_uleb(mut out, list.len(layout.ranges))
+    bytebuf.append_uleb(mut out, list.len(layout.ranges))
     let mut end: u64 = 0
     for r in layout.ranges {
-        put_uleb(mut out, r.at - end)
-        put_uleb(mut out, r.len)
+        bytebuf.append_uleb(mut out, r.at - end)
+        bytebuf.append_uleb(mut out, r.len)
         end = r.at + r.len
     }
 }
 
 fn get_uleb(b: Bytes, mut at: u64, end: u64) -> Option[u64] noalloc {
-    let mut v: u64 = 0
-    let mut shift: u64 = 0
-    while at < end && shift < 35 {
-        let x: u64 = int.widen(b[at])
-        at += 1
-        v = v | ((x & 127) << shift)
-        if x & 128 == 0 {
-            if x == 0 && shift > 0 {
-                return None
-            }
-            if v >= LIMB {
-                return None
-            }
-            return Some(v)
-        }
-        shift += 7
+    if at > end || end > list.len(b) {
+        return None
     }
-    None
+    let mut c = std.cursor.new(list.slice(b, at, end))
+    let Ok(v) = std.cursor.uleb(mut c) else {
+        return None
+    }
+    if v >= LIMB {
+        return None
+    }
+    at = end - std.cursor.remaining(c)
+    Some(v)
 }
 
 // Validates the layout and its start-code coverage without allocating a range list.
@@ -402,10 +385,10 @@ pub fn starts_len(nals: Nals) -> u64 noalloc {
 }
 
 pub fn encode_starts(nals: Nals, mut out: Bytes) {
-    put_uleb(mut out, list.len(nals.starts))
+    bytebuf.append_uleb(mut out, list.len(nals.starts))
     let mut end: u64 = 0
     for p in nals.starts {
-        put_uleb(mut out, p - end)
+        bytebuf.append_uleb(mut out, p - end)
         end = p + 4
     }
 }

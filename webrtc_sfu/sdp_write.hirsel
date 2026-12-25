@@ -54,14 +54,6 @@ fn line(mut out: Bytes, prefix: Bytes, value: Bytes) {
     append(mut out, b"\r\n")
 }
 
-fn hex(c: u8) -> u8 {
-    if c < 10 {
-        b'0' + c
-    } else {
-        b'A' + c - 10
-    }
-}
-
 fn put_transport(mut out: Bytes, d: Description) {
     line(mut out, b"a=ice-ufrag:", d.ice_ufrag)
     line(mut out, b"a=ice-pwd:", d.ice_pwd)
@@ -73,8 +65,9 @@ fn put_transport(mut out: Bytes, d: Description) {
         if i != 0 {
             list.push(mut out, b':')
         }
-        list.push(mut out, hex(d.fingerprint[i] >> 4))
-        list.push(mut out, hex(d.fingerprint[i] & 15))
+        let (hi, lo) = std.hex.encode_byte(d.fingerprint[i], true)
+        list.push(mut out, hi)
+        list.push(mut out, lo)
     }
     append(mut out, b"\r\n")
     line(mut out, b"a=setup:", setup_name(d.setup))

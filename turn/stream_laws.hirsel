@@ -75,16 +75,8 @@ type Relayed: send {
 }
 
 fn send_all(mut writer: WriteHalf, data: Bytes, who: String) waits {
-    let end = list.len(data)
-    let mut pos = 0u64
-    while pos < end {
-        let Ok(count) = host.send_pair(mut writer, list.slice(data, pos, end), b"", Never) else {
-            fail(clone(who))
-        }
-        if count == 0 {
-            fail("a stream send committed nothing")
-        }
-        pos += count
+    let Ok(()) = std.net.send_all(mut writer, data, b"", Never) else {
+        fail(clone(who))
     }
 }
 
