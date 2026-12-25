@@ -360,6 +360,7 @@ fn local_mask(r: Router, pi: u64) -> u8 {
 
 // Recompute publication `pi`'s local mask and tell its home unit when it changed.
 fn want(mut r: Router, pi: u64, now: u64) {
+    unlink_dirty_want(mut r, pi)
     r.route_work += list.len(r.publications[pi].encodings)
     let mask = local_mask(r, pi)
     if mask == r.publications[pi].local {
@@ -379,12 +380,6 @@ fn want(mut r: Router, pi: u64, now: u64) {
             home,
             Wanted(room: room, publication: id, src: owner, unit: unit, mask: mask),
         )
-    }
-}
-
-fn wants(mut r: Router, now: u64) {
-    for pi in 0u64 .. list.len(r.publications) {
-        want(mut r, pi, now)
     }
 }
 
@@ -534,6 +529,9 @@ fn published(mut r: Router, pi: u64, now: u64) -> Option[u64] {
         // the router, not stopped by the publisher: it leaves the dropped mask, and
         // no target was at or above it (its bit was unwanted), so none moves.
         r.publications[pi].dropped = r.publications[pi].dropped & stopped(r, pi)
+    }
+    if next != None {
+        link_timer_pub(mut r, pi)
     }
     next
 }
@@ -749,16 +747,29 @@ fn allocate(
     } else {
         0
     }
+    if r.members[mi].want > r.members[mi].estimate {
+        mark_member_dirty(mut r, mi, false)
+    }
     let mut next = r.members[mi].tracks
     while let Some(d) = next {
         next = r.downs[d].member_next
         let effective = r.legs[option.unwrap(r.downs[d].leg)].allocation.selected
         if effective != r.downs[d].effective || force == Some(d) {
-            r.moved = r.moved || effective != r.downs[d].effective
+            let changed = effective != r.downs[d].effective
             r.downs[d].effective = effective
+            if changed {
+                for id in [Some(r.downs[d].publication), r.downs[d].previous] {
+                    if let Some(p) = id {
+                        if let Some(pi) = publication_at(r, room, p) {
+                            link_dirty_want(mut r, pi)
+                        }
+                    }
+                }
+            }
             point(mut r, d, now, mut out)?
         }
     }
+    r.members[mi].needs_alloc = false
     Ok(())
 }
 
@@ -767,7 +778,7 @@ fn allocate(
 // Opus needs none.
 fn point(mut r: Router, d: u64, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
     let room = r.downs[d].room
-    let Some(mi) = member_at(r, room, r.downs[d].sub) else {
+    let Some(mi) = r.downs[d].member else {
         return Ok(())
     }
     let Some(pi) = publication_at(r, room, r.downs[d].publication) else {
@@ -931,7 +942,6 @@ fn repoint(
 
 // Every local subscriber of publication `pi` again, after its rates changed.
 fn reallocate(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
-    let room = r.publications[pi].room
     let mut routes = r.publications[pi].routes
     while let Some(link) = routes {
         routes = route_links(r, link).after
@@ -939,7 +949,7 @@ fn reallocate(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[
         if link.previous || r.downs[d].home != r.unit {
             continue
         }
-        if let Some(mi) = member_at(r, room, r.downs[d].sub) {
+        if let Some(mi) = r.downs[d].member {
             allocate(mut r, mi, None, now, mut out)?
             member_wants(mut r, mi, now)
         }
@@ -947,18 +957,179 @@ fn reallocate(mut r: Router, pi: u64, now: u64, mut out: peer.Outbox) -> Result[
     Ok(())
 }
 
-// After a control change: every local subscriber's allocation, every room's audio
-// gate and every local mask. The change itself is applied; what this answers is
-// a refused rewrite target or keyframe request, which the next change retries.
-fn rebalance(mut r: Router, now: u64, mut out: peer.Outbox) -> Result[(), RouterError] {
-    for mi in 0u64 .. list.len(r.members) {
-        allocate(mut r, mi, None, now, mut out)?
+type RebalanceScope =
+    NoRebalance
+    | RebalanceRoom(room: peer.RoomId)
+    | RebalanceMember(
+        room: peer.RoomId,
+        who: peer.Gen,
+        pub1: Option[PublicationId],
+        pub2: Option[PublicationId],
+        pub3: Option[PublicationId],
+        check_gate: bool,
+    )
+
+fn rebalance_scope(r: Router, c: Change) -> RebalanceScope {
+    match c {
+        Subscribe(
+            room: room,
+            who: who,
+            p: p,
+            ..,
+        ) => RebalanceMember(
+            room: room,
+            who: who,
+            pub1: Some(p),
+            pub2: None,
+            pub3: None,
+            check_gate: true,
+        ),
+        Retarget(
+            room: room,
+            who: who,
+            p: p,
+            ..,
+        ) => RebalanceMember(
+            room: room,
+            who: who,
+            pub1: Some(p),
+            pub2: None,
+            pub3: None,
+            check_gate: false,
+        ),
+        Rebind(room: room, who: who, from: from, to: to, ..) => {
+            let old_prev = match down_at(r, room, who, from) {
+                Some(di) => r.downs[di].previous,
+                None => None,
+            }
+            RebalanceMember(
+                room: room,
+                who: who,
+                pub1: Some(to),
+                pub2: Some(from),
+                pub3: old_prev,
+                check_gate: true,
+            )
+        },
+        Unsubscribe(room: room, who: who, p: p) => {
+            let old_prev = match down_at(r, room, who, p) {
+                Some(di) => r.downs[di].previous,
+                None => None,
+            }
+            RebalanceMember(
+                room: room,
+                who: who,
+                pub1: Some(p),
+                pub2: old_prev,
+                pub3: None,
+                check_gate: false,
+            )
+        },
+        Leave(room: room, ..) => RebalanceRoom(room: room),
+        Revoke(room: room, ..) => RebalanceRoom(room: room),
+        _ => NoRebalance,
     }
-    for ri in 0u64 .. list.len(r.rooms) {
-        let room = r.rooms[ri].id
+}
+
+fn rebalance_scoped(
+    mut r: Router,
+    scope: RebalanceScope,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
+    match scope {
+        NoRebalance => Ok(()),
+        RebalanceRoom(room: room) => rebalance_room(mut r, room, now, mut out),
+        RebalanceMember(
+            room: room,
+            who: who,
+            pub1: pub1,
+            pub2: pub2,
+            pub3: pub3,
+            check_gate: check_gate,
+        ) => rebalance_member(mut r, room, who, pub1, pub2, pub3, check_gate, now, mut out),
+    }
+}
+
+// After a single-subscriber control change: allocate that subscriber when needed,
+// refresh the room's audio gate when an Opus track was touched, and flush the
+// local wanted masks of the subscriber's tracks and touched publications.
+fn rebalance_member(
+    mut r: Router,
+    room: peer.RoomId,
+    who: peer.Gen,
+    pub1: Option[PublicationId],
+    pub2: Option[PublicationId],
+    pub3: Option[PublicationId],
+    check_gate: bool,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
+    if let Some(mi) = member_at(r, room, who) {
+        if r.members[mi].needs_alloc
+            || peer.target_bps(r.members[mi].session) != r.members[mi].estimate {
+            allocate(mut r, mi, None, now, mut out)?
+        }
+    }
+    if check_gate {
+        if let Some(ri) = room_at(r, room) {
+            if r.rooms[ri].limits.audio_forward != 0 {
+                let mut touches_audio = false
+                for id in [pub1, pub2, pub3] {
+                    if let Some(p) = id {
+                        if let Some(pi) = publication_at(r, room, p) {
+                            if r.publications[pi].codec == Opus {
+                                touches_audio = true
+                            }
+                        }
+                    }
+                }
+                if touches_audio {
+                    gate(mut r, room, now, mut out)?
+                }
+            }
+        }
+    }
+    if let Some(mi) = member_at(r, room, who) {
+        member_wants(mut r, mi, now)
+    }
+    for id in [pub1, pub2, pub3] {
+        if let Some(p) = id {
+            if let Some(pi) = publication_at(r, room, p) {
+                want(mut r, pi, now)
+            }
+        }
+    }
+    Ok(())
+}
+
+// After a room-wide departure or fence: reallocate affected local members in that
+// room, update that room's audio gate, and refresh that room's publication masks.
+fn rebalance_room(
+    mut r: Router,
+    room: peer.RoomId,
+    now: u64,
+    mut out: peer.Outbox,
+) -> Result[(), RouterError] {
+    let Some(ri) = room_at(r, room) else {
+        return Ok(())
+    }
+    let mut mi_opt = r.rooms[ri].members
+    while let Some(mi) = mi_opt {
+        mi_opt = r.members[mi].room_next
+        if r.members[mi].needs_alloc
+            || peer.target_bps(r.members[mi].session) != r.members[mi].estimate {
+            allocate(mut r, mi, None, now, mut out)?
+        }
+    }
+    if r.rooms[ri].limits.audio_forward != 0 {
         gate(mut r, room, now, mut out)?
     }
-    wants(mut r, now)
+    let mut pi_opt = r.rooms[ri].publications
+    while let Some(pi) = pi_opt {
+        pi_opt = r.publications[pi].room_next
+        want(mut r, pi, now)
+    }
     Ok(())
 }
 
@@ -1036,6 +1207,7 @@ fn observe(
         },
     }
     r.publications[pi].voice.highest = Some(m.wide)
+    link_timer_pub(mut r, pi)
     r.publications[pi].voice.observed += d
     let l = match m.audio_level {
         Some(x) => x,
@@ -1136,6 +1308,7 @@ fn heard(mut r: Router, room: peer.RoomId, now: u64) {
     if !r.rooms[ri].heard {
         r.rooms[ri].heard = true
         r.rooms[ri].tick = (now / TICK_NS + 1) * TICK_NS
+        link_heard_room(mut r, ri)
     }
 }
 
@@ -1158,74 +1331,79 @@ fn above(r: Router, a: u64, b: u64, faint: bool) -> bool {
     id_of(r.publications[a].id) < id_of(r.publications[b].id)
 }
 
-// The `n`-th best speaking publication of `room` (from 0), leaving out `skip`'s; with
-// `faint`, the `n`-th best by `murmur` of those audible but not speaking.
-fn ranked(
-    r: Router,
-    room: peer.RoomId,
-    skip: Option[peer.Gen],
-    n: u64,
-    faint: bool,
-) -> Option[u64] {
-    let ri = room_at(r, room)?
-    let mut last: Option[u64] = None
-    for _ in 0u64 .. n + 1 {
-        let mut best: Option[u64] = None
-        let mut next = r.rooms[ri].publications
-        while let Some(pi) = next {
-            let p = r.publications[pi]
-            next = p.room_next
-            if p.codec != Opus || skip == Some(p.owner) {
-                continue
-            }
-            let fits = if faint {
-                !speaking(r, p.voice) && p.voice.murmur > 0
-            } else {
-                speaking(r, p.voice)
-            }
-            if !fits {
-                continue
-            }
-            if let Some(l) = last {
-                if !above(r, l, pi, faint) {
-                    continue
-                }
-            }
-            best = match best {
-                Some(b) if above(r, b, pi, faint) => Some(b),
-                _ => Some(pi),
-            }
+// Single-pass selection of up to TOP (8) best speaking publications in room `ri`,
+// ordered by `above(..., false)`.
+fn top_speakers(r: Router, ri: u64) -> (Inline[u64, 8], u64) {
+    let mut best: Inline[u64, 8] = [0u64; 8]
+    let mut count = 0u64
+    let mut next = r.rooms[ri].publications
+    while let Some(pi) = next {
+        let p = r.publications[pi]
+        next = p.room_next
+        if p.codec != Opus || !speaking(r, p.voice) {
+            continue
         }
-        last = best
-        if last == None {
-            return None
+        let mut pos = count
+        while pos > 0 && above(r, pi, best[pos - 1], false) {
+            pos -= 1
+        }
+        if pos < TOP {
+            let limit = if count < TOP {
+                count
+            } else {
+                TOP - 1
+            }
+            let mut j = limit
+            while j > pos {
+                best[j] = best[j - 1]
+                j -= 1
+            }
+            best[pos] = pi
+            if count < TOP {
+                count += 1
+            }
         }
     }
-    last
+    (best, count)
 }
 
-// Whether publication `pi` takes one of the `n` slots of its subscriber `sub`: the
-// best speakers other than `sub`'s own take them first, and the slots they leave
-// free go to the publications that are audible but not speaking, by `murmur`.
-fn forwarded(r: Router, room: peer.RoomId, sub: peer.Gen, pi: u64, n: u64) -> bool {
-    let mut taken = 0u64
-    while taken < n {
-        match ranked(r, room, Some(sub), taken, false) {
-            Some(x) if x == pi => return true,
-            Some(_) => {
-                taken += 1
-            },
-            None => break,
+// Whether publication `pi` takes one of the `n` slots of its subscriber `sub` in
+// a single pass: the best speakers other than `sub`'s own take slots first, and
+// any remaining slots go to audible non-speaking publications by `murmur`.
+fn forwarded(r: Router, ri: u64, sub: peer.Gen, pi: u64, n: u64) -> bool {
+    let target = r.publications[pi]
+    if target.codec != Opus || target.owner == sub {
+        return false
+    }
+    let is_speaking = speaking(r, target.voice)
+    if !is_speaking && target.voice.murmur <= 0 {
+        return false
+    }
+    let mut better = 0u64
+    let mut next = r.rooms[ri].publications
+    while let Some(other) = next {
+        let p = r.publications[other]
+        next = p.room_next
+        if other == pi || p.codec != Opus || p.owner == sub {
+            continue
+        }
+        if is_speaking {
+            if speaking(r, p.voice) && above(r, other, pi, false) {
+                better += 1
+                if better >= n {
+                    return false
+                }
+            }
+        } else {
+            if speaking(r, p.voice) || (p.voice.murmur > 0 && above(r, other, pi, true)) {
+                better += 1
+                if better >= n {
+                    return false
+                }
+            }
         }
     }
-    for k in 0u64 .. n - taken {
-        match ranked(r, room, Some(sub), k, true) {
-            Some(x) if x == pi => return true,
-            Some(_) => (),
-            None => return false,
-        }
-    }
-    false
+    better < n
 }
 
 // RTC-6's `audio_forward = n`: each local audio down-track of the room forwards only
@@ -1258,7 +1436,7 @@ fn gate(
             if link.previous || r.downs[d].home != r.unit {
                 continue
             }
-            let barred = !forwarded(r, room, r.downs[d].sub, pi, n)
+            let barred = !forwarded(r, ri, r.downs[d].sub, pi, n)
             if barred != r.downs[d].held {
                 r.downs[d].held = barred
                 point(mut r, d, now, mut out)?
@@ -1270,49 +1448,69 @@ fn gate(
 }
 
 // ---- Timers ----
-// RTC-6's deadlines: each home publication's mask turn-offs and 800 ms silence, each
-// member's allocation, and on the control unit each room's 400 ms speaker tick.
+// RTC-6's deadlines: active SVC structures, home publication mask turn-offs and
+// 800 ms silence timers, dirty member allocations/probes, dirty local masks, and
+// on the control unit each heard room's 400 ms speaker tick.
 fn dynamics(mut r: Router, now: u64, mut out: peer.Outbox) -> Result[Option[u64], RouterError] {
     let mut wake: Option[u64] = None
-    for pi in 0u64 .. list.len(r.publications) {
+    let mut svc_opt = r.svc_pubs
+    while let Some(pi) = svc_opt {
+        svc_opt = r.publications[pi].svc_link.after
         let mut expired = false
+        let mut has_svc = false
         for e in 0u64 .. list.len(r.publications[pi].encodings) {
             if expire_svc(mut r.publications[pi].encodings[e].svc, now) {
                 expired = true
             }
             if r.publications[pi].encodings[e].svc.count != 0 {
+                has_svc = true
                 wake = earliest(wake, Some(r.publications[pi].encodings[e].svc.until))
                 if r.publications[pi].encodings[e].svc.sampled_until != 0 {
                     wake = earliest(wake, Some(r.publications[pi].encodings[e].svc.sampled_until))
                 }
             }
         }
+        if !has_svc {
+            unlink_svc_pub(mut r, pi)
+        }
         if expired {
             reallocate(mut r, pi, now, mut out)?
         }
+    }
+    let mut timer_opt = r.timer_pubs
+    while let Some(pi) = timer_opt {
+        timer_opt = r.publications[pi].timer_link.after
         if r.publications[pi].home != r.unit {
+            unlink_timer_pub(mut r, pi)
             continue
         }
-        wake = earliest(wake, published(mut r, pi, now))
-        let Some(_) = r.publications[pi].voice.highest else {
-            continue
+        let pub_wake = published(mut r, pi, now)
+        wake = earliest(wake, pub_wake)
+        let mut voice_active = false
+        if let Some(_) = r.publications[pi].voice.highest {
+            let quiet_at = int.saturating_add(r.publications[pi].voice.last, r.speaker.silent_ns)
+            if now < quiet_at {
+                wake = earliest(wake, Some(quiet_at))
+                voice_active = true
+            } else {
+                let before = r.publications[pi].voice
+                r.publications[pi].voice = quiet()
+                if before.score != 0 || before.murmur != 0 {
+                    scored(mut r, pi, now, mut out)?
+                }
+            }
         }
-        let quiet_at = int.saturating_add(r.publications[pi].voice.last, r.speaker.silent_ns)
-        if now < quiet_at {
-            wake = earliest(wake, Some(quiet_at))
-            continue
-        }
-        let before = r.publications[pi].voice
-        r.publications[pi].voice = quiet()
-        if before.score != 0 || before.murmur != 0 {
-            scored(mut r, pi, now, mut out)?
+        if pub_wake == None && !voice_active {
+            unlink_timer_pub(mut r, pi)
         }
     }
     // A single unit's unsubscribe, leave and revoke take no clock: what they freed is
     // allocated here, as is a moved estimate, and the local masks follow.
-    let freed = r.moved
-    for mi in 0u64 .. list.len(r.members) {
-        if freed || peer.target_bps(r.members[mi].session) != r.members[mi].estimate {
+    let mut mi_opt = r.dirty_members
+    while let Some(mi) = mi_opt {
+        mi_opt = r.members[mi].dirty_link.after
+        if r.members[mi].needs_alloc
+            || peer.target_bps(r.members[mi].session) != r.members[mi].estimate {
             allocate(mut r, mi, None, now, mut out)?
         }
         // A member the estimate leaves short of a target probes toward what carries
@@ -1321,13 +1519,18 @@ fn dynamics(mut r: Router, now: u64, mut out: peer.Outbox) -> Result[Option[u64]
         if asked > r.members[mi].estimate {
             wake = earliest(wake, peer.probe(mut r.members[mi].session, asked, now, mut out))
         }
+        if !r.members[mi].needs_alloc && r.members[mi].want <= r.members[mi].estimate {
+            unlink_dirty_member(mut r, mi)
+        }
     }
-    if r.moved {
-        r.moved = false
-        wants(mut r, now)
+    while let Some(pi) = r.dirty_wants {
+        want(mut r, pi, now)
     }
-    for ri in 0u64 .. list.len(r.rooms) {
+    let mut ri_opt = r.heard_rooms
+    while let Some(ri) = ri_opt {
+        ri_opt = r.rooms[ri].heard_link.after
         if !r.rooms[ri].heard {
+            unlink_heard_room(mut r, ri)
             continue
         }
         if now < r.rooms[ri].tick {
@@ -1335,20 +1538,17 @@ fn dynamics(mut r: Router, now: u64, mut out: peer.Outbox) -> Result[Option[u64]
             continue
         }
         r.rooms[ri].heard = false
+        unlink_heard_room(mut r, ri)
         let room = r.rooms[ri].id
+        let (ranked_pubs, count) = top_speakers(r, ri)
         let mut top: Inline[u64, 8] = [0u64; 8]
-        let mut count = 0u64
         let mut same = true
-        for k in 0u64 .. TOP {
-            let Some(pi) = ranked(r, room, None, k, false) else {
-                break
-            }
-            let Gen(id: id, epoch: _) = r.publications[pi].owner
+        for k in 0u64 .. count {
+            let Gen(id: id, epoch: _) = r.publications[ranked_pubs[k]].owner
             top[k] = id
             if k >= list.len(r.rooms[ri].top) || r.rooms[ri].top[k] != id {
                 same = false
             }
-            count += 1
         }
         if same && count == list.len(r.rooms[ri].top) {
             continue

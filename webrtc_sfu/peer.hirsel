@@ -909,6 +909,11 @@ pub fn named(p: PeerSession, ufrag: Bytes) -> bool {
     }
 }
 
+/// The session's local ICE username fragment.
+pub fn ice_ufrag(p: PeerSession) -> View[Bytes] in p {
+    view p.agreed.local.ice_ufrag
+}
+
 /// Fence publisher `id` at `epoch` and below in this session (RTC-7 step 2): every
 /// entry of its media the pacer still holds is dropped when it is let out.
 pub fn bar(mut p: PeerSession, g: Gen) {

@@ -630,32 +630,31 @@ fn drain(mut p: PeerSession, now: u64, mut out: Outbox) -> Option[u64] {
     }
 }
 
-// The down-tracks padding may go on (RTC-6 probing): live video tracks whose section
-// numbers its packets for feedback (TWCC). Those with agreed RTX pad on their RTX
-// SSRC (RFC 4588) whatever their target, so a leg the budget paused can be probed;
-// the others pad on their media SSRC, when their last packet ended a frame (RTP-11
-// `pad`). Each is `(track, RTX payload type)`, RTX ones first.
-fn pad_tracks(p: PeerSession) -> List[(u64, Option[u8])] {
-    let mut rtx: List[(u64, Option[u8])] = list.new()
-    let mut media: List[(u64, Option[u8])] = list.new()
+// The first down-track padding may go on (RTC-6 probing): live video tracks whose
+// section numbers its packets for feedback (TWCC). Those with agreed RTX pad on their
+// RTX SSRC (RFC 4588) whatever their target, so a leg the budget paused can be probed;
+// otherwise fall back to the first paddable media track (RTP-11 `pad`).
+fn pad_track(p: PeerSession) -> Option[(u64, Option[u8])] {
+    let mut media: Option[u64] = None
     for t in 0u64 .. list.len(p.tracks) {
         let track = p.tracks[t]
         let si: u64 = int.widen(track.section)
         if !track.video || !p.sections[si].twcc {
             continue
         }
-        let pt: Option[u8] = match track.rtx {
-            Some(_) => any_rtx_pt(p.sections[si].agreed),
-            None => None,
+        if let Some(_) = track.rtx {
+            if let Some(pt) = any_rtx_pt(p.sections[si].agreed) {
+                return Some((t, Some(pt)))
+            }
         }
-        match pt {
-            Some(_) => list.push(mut rtx, (t, pt)),
-            None if rtp.rewrite.paddable(track.rewrite) => list.push(mut media, (t, None)),
-            None => (),
+        if media == None && rtp.rewrite.paddable(track.rewrite) {
+            media = Some(t)
         }
     }
-    list.append(mut rtx, media)
-    rtx
+    match media {
+        Some(t) => Some((t, None)),
+        None => None,
+    }
 }
 
 fn any_rtx_pt(a: sdp.Agreed) -> Option[u8] {
@@ -679,64 +678,64 @@ fn pad_out(mut p: PeerSession, now: u64, pad: u8, mut out: Outbox) -> Result[(),
     let Some(to) = p.path else {
         return Ok(())
     }
-    for (t, repair) in pad_tracks(p) {
-        let f = if let Some(rtx_payload) = repair {
-            let Some(rtx) = p.tracks[t].rtx else {
-                continue
-            }
-            let f = rtp.header.Fields(
-                marker: false,
-                pt: rtx_payload,
-                seq: rtx.seq,
-                ts: p.tracks[t].last_ts,
-                ssrc: rtx.ssrc,
-            )
-            if let Some(mut current) = p.tracks[t].rtx {
-                current.seq = int.wrapping_add(current.seq, 1u16)
-            }
-            f
-        } else {
-            let Some((index, ts)) = rtp.rewrite.pad(mut p.tracks[t].rewrite) else {
-                continue
-            }
-            p.tracks[t].highest = index
-            rtp.stats.on_sent(mut p.tracks[t].sent, 0)
-            rtp.header.Fields(
-                marker: false,
-                pt: p.tracks[t].last_pt,
-                seq: int.truncate(index),
-                ts: ts,
-                ssrc: p.tracks[t].ssrc,
-            )
-        }
-        let si: u64 = int.widen(p.tracks[t].section)
-        let wide: u32 = int.widen(pad)
-        let q = Paced(
-            slot: 0,
-            track: p.tracks[t].id,
-            stream: Padding,
-            fields: f,
-            level: None,
-            voice: false,
-            src: p.who.gen,
-            dd: 0,
-            cvo: None,
-            capture: None,
-        )
-        leg_ext(mut p, now, t, si, RTP_HEADER + wide, q)?
-        let _ = rtp.rtx.write_probe(mut p.pkt, f, view p.ext, pad) ?=> |take x| Rtp(x)
-        let tag = own_tag(p)
-        let mut b = replace(mut p.pkt, list.new())
-        let sealed = seal(mut p, false, mut b)
-        let queued = match sealed {
-            Ok(_) => queue(mut out, to, b, tag),
-            Error(take e) => Error(take e),
-        }
-        list.clear(mut b)
-        p.pkt = take b
-        return queued
+    let Some((t, repair)) = pad_track(p) else {
+        return Ok(())
     }
-    Ok(())
+    let f = if let Some(rtx_payload) = repair {
+        let Some(rtx) = p.tracks[t].rtx else {
+            return Ok(())
+        }
+        let f = rtp.header.Fields(
+            marker: false,
+            pt: rtx_payload,
+            seq: rtx.seq,
+            ts: p.tracks[t].last_ts,
+            ssrc: rtx.ssrc,
+        )
+        if let Some(mut current) = p.tracks[t].rtx {
+            current.seq = int.wrapping_add(current.seq, 1u16)
+        }
+        f
+    } else {
+        let Some((index, ts)) = rtp.rewrite.pad(mut p.tracks[t].rewrite) else {
+            return Ok(())
+        }
+        p.tracks[t].highest = index
+        rtp.stats.on_sent(mut p.tracks[t].sent, 0)
+        rtp.header.Fields(
+            marker: false,
+            pt: p.tracks[t].last_pt,
+            seq: int.truncate(index),
+            ts: ts,
+            ssrc: p.tracks[t].ssrc,
+        )
+    }
+    let si: u64 = int.widen(p.tracks[t].section)
+    let wide: u32 = int.widen(pad)
+    let q = Paced(
+        slot: 0,
+        track: p.tracks[t].id,
+        stream: Padding,
+        fields: f,
+        level: None,
+        voice: false,
+        src: p.who.gen,
+        dd: 0,
+        cvo: None,
+        capture: None,
+    )
+    leg_ext(mut p, now, t, si, RTP_HEADER + wide, q)?
+    let _ = rtp.rtx.write_probe(mut p.pkt, f, view p.ext, pad) ?=> |take x| Rtp(x)
+    let tag = own_tag(p)
+    let mut b = replace(mut p.pkt, list.new())
+    let sealed = seal(mut p, false, mut b)
+    let queued = match sealed {
+        Ok(_) => queue(mut out, to, b, tag),
+        Error(take e) => Error(take e),
+    }
+    list.clear(mut b)
+    p.pkt = take b
+    queued
 }
 
 /// RTC-6 probing: ask the estimate for a cluster toward `want_bps` (rtp RTP-9 `probe`)
@@ -745,7 +744,7 @@ fn pad_out(mut p: PeerSession, now: u64, pad: u8, mut out: Outbox) -> Result[(),
 /// after a cluster that left the target where it was, the next waits 5 s, or 1 s within
 /// 5 s of the session's first cluster. It answers the pacer's next send, as `poll` would.
 pub fn probe(mut p: PeerSession, want_bps: u64, now: u64, mut out: Outbox) -> Option[u64] {
-    if !connected(p) || list.len(pad_tracks(p)) == 0 {
+    if !connected(p) || pad_track(p) == None {
         return None
     }
     let target = rtp.bwe.target(p.bwe)

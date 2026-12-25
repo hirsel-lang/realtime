@@ -79,7 +79,8 @@ type Done {
 // The media messages of one room a unit has taken and not yet routed.
 type Held {
     room: peer.RoomId,
-    msgs: List[router.Carried]
+    head: u64,
+    msgs: List[Option[router.Carried]]
 }
 
 pub type Event =
@@ -126,8 +127,10 @@ pub opaque type Unit {
     calls: List[Calls],
     cursor: Option[peer.RoomId],
     ordinary: u64,
-    // Media taken and carried to the next turn, per room.
+    // Media taken and carried to the next turn, per room, indexed by RoomId.
     held: List[Held],
+    held_index: Map[peer.RoomId, u64],
+    held_pool: List[List[Option[router.Carried]]],
     events: List[Event]
 }
 
@@ -400,6 +403,8 @@ pub fn unit_with(
         cursor: None,
         ordinary: 0,
         held: list.new(),
+        held_index: map.new(),
+        held_pool: list.new(),
         events: list.new(),
     ))
 }
@@ -1065,47 +1070,84 @@ fn share(budget: u64, rooms: u64) -> u64 {
 }
 
 fn hold(mut u: Unit, room: peer.RoomId, take m: router.Carried) {
-    let mut at: Option[u64] = None
-    for q in 0u64 .. list.len(u.held) {
-        if u.held[q].room == room {
-            at = Some(q)
-        }
-    }
-    let q = match at {
+    let q = match map.get(u.held_index, room) {
         Some(q) => q,
         None => {
-            list.push(mut u.held, Held(room: room, msgs: list.new()))
-            list.len(u.held) - 1
+            let mut buf = match list.pop(mut u.held_pool) {
+                Some(take recycled) => take recycled,
+                None => list.new(),
+            }
+            list.clear(mut buf)
+            let idx = list.len(u.held)
+            list.push(mut u.held, Held(room: room, head: 0, msgs: take buf))
+            map.insert(mut u.held_index, room, idx)
+            idx
         },
     }
     let cap = share(int.widen(u.plane.media_take), list.len(u.held))
-    if list.len(u.held[q].msgs) >= cap {
+    let pending = list.len(u.held[q].msgs) - u.held[q].head
+    if pending >= cap {
         u.counts.full += 1
         router.count_full(mut u.r, room)
         return
     }
-    list.push(mut u.held[q].msgs, take m)
+    list.push(mut u.held[q].msgs, Some(take m))
 }
 
 // Route each waiting room's share, in room order, and keep the rest.
 fn route_held(mut u: Unit, now: u64) {
-    let quota = share(int.widen(u.plane.media_take), list.len(u.held))
-    for q in 0u64 .. list.len(u.held) {
+    let total = list.len(u.held)
+    if total == 0 {
+        return
+    }
+    let quota = share(int.widen(u.plane.media_take), total)
+    for q in 0u64 .. total {
+        let room = u.held[q].room
+        let mut head = u.held[q].head
+        let len = list.len(u.held[q].msgs)
         let mut k = 0u64
-        while k < quota && list.len(u.held[q].msgs) != 0 {
-            let m = list.remove(mut u.held[q].msgs, 0)
-            let room = u.held[q].room
-            let got = router.accept(mut u.r, now, take m, mut u.out)
-            routed(mut u, room, take got)
-            k += 1
+        while k < quota && head < len {
+            let slot = replace(mut u.held[q].msgs[head], None)
+            head += 1
+            if let Some(take m) = take slot {
+                let got = router.accept(mut u.r, now, take m, mut u.out)
+                routed(mut u, room, take got)
+                k += 1
+            }
+        }
+        if head >= len {
+            list.clear(mut u.held[q].msgs)
+            u.held[q].head = 0
+        } else if head > 0 {
+            let rem = len - head
+            for j in 0u64 .. rem {
+                let moved = replace(mut u.held[q].msgs[head + j], None)
+                u.held[q].msgs[j] = take moved
+            }
+            list.truncate(mut u.held[q].msgs, rem)
+            u.held[q].head = 0
         }
     }
-    list.retain(
-        mut u.held,
-        scoped fn(h: Held) -> bool {
-            list.len(h.msgs) != 0
-        },
-    )
+    let pool_cap: u64 = order.max(1u64, int.widen(u.plane.rooms))
+    let mut write = 0u64
+    for q in 0u64 .. total {
+        if list.len(u.held[q].msgs) == 0 {
+            let _ = map.remove(mut u.held_index, u.held[q].room)
+            let buf = replace(mut u.held[q].msgs, list.new())
+            if list.len(u.held_pool) < pool_cap {
+                list.push(mut u.held_pool, take buf)
+            }
+        } else {
+            if write != q {
+                let moved = replace(mut u.held[q], Held(room: RoomId(0), head: 0, msgs: list.new()))
+                let room = moved.room
+                u.held[write] = take moved
+                map.insert(mut u.held_index, room, write)
+            }
+            write += 1
+        }
+    }
+    list.truncate(mut u.held, write)
 }
 
 /// Route one datagram that `from` sent to this unit's socket.

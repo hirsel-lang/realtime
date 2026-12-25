@@ -27,8 +27,241 @@ fn indexed[K: key](table: Map[K, u64], k: K) -> Option[u64] {
     Some(at)
 }
 
+type ListLink: key {
+    linked: bool,
+    before: Option[u64],
+    after: Option[u64]
+}
+
+fn empty_link() -> ListLink {
+    ListLink(linked: false, before: None, after: None)
+}
+
+fn link_heard_room(mut r: Router, ri: u64) {
+    if r.rooms[ri].heard_link.linked {
+        return
+    }
+    let head = r.heard_rooms
+    r.rooms[ri].heard_link = ListLink(linked: true, before: None, after: head)
+    if let Some(prior) = head {
+        r.rooms[prior].heard_link.before = Some(ri)
+    }
+    r.heard_rooms = Some(ri)
+}
+
+fn unlink_heard_room(mut r: Router, ri: u64) {
+    let link = r.rooms[ri].heard_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.rooms[before].heard_link.after = link.after
+    } else {
+        r.heard_rooms = link.after
+    }
+    if let Some(after) = link.after {
+        r.rooms[after].heard_link.before = link.before
+    }
+    r.rooms[ri].heard_link = empty_link()
+}
+
+fn redirect_heard_room(mut r: Router, from: u64, to: u64) {
+    let link = r.rooms[from].heard_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.rooms[before].heard_link.after = Some(to)
+    } else {
+        r.heard_rooms = Some(to)
+    }
+    if let Some(after) = link.after {
+        r.rooms[after].heard_link.before = Some(to)
+    }
+}
+
+fn mark_member_dirty(mut r: Router, mi: u64, alloc: bool) {
+    if alloc {
+        r.members[mi].needs_alloc = true
+    }
+    if r.members[mi].dirty_link.linked {
+        return
+    }
+    let head = r.dirty_members
+    r.members[mi].dirty_link = ListLink(linked: true, before: None, after: head)
+    if let Some(prior) = head {
+        r.members[prior].dirty_link.before = Some(mi)
+    }
+    r.dirty_members = Some(mi)
+}
+
+fn unlink_dirty_member(mut r: Router, mi: u64) {
+    let link = r.members[mi].dirty_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.members[before].dirty_link.after = link.after
+    } else {
+        r.dirty_members = link.after
+    }
+    if let Some(after) = link.after {
+        r.members[after].dirty_link.before = link.before
+    }
+    r.members[mi].dirty_link = empty_link()
+}
+
+fn redirect_dirty_member(mut r: Router, from: u64, to: u64) {
+    let link = r.members[from].dirty_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.members[before].dirty_link.after = Some(to)
+    } else {
+        r.dirty_members = Some(to)
+    }
+    if let Some(after) = link.after {
+        r.members[after].dirty_link.before = Some(to)
+    }
+}
+
+fn link_svc_pub(mut r: Router, pi: u64) {
+    if r.publications[pi].svc_link.linked {
+        return
+    }
+    let head = r.svc_pubs
+    r.publications[pi].svc_link = ListLink(linked: true, before: None, after: head)
+    if let Some(prior) = head {
+        r.publications[prior].svc_link.before = Some(pi)
+    }
+    r.svc_pubs = Some(pi)
+}
+
+fn unlink_svc_pub(mut r: Router, pi: u64) {
+    let link = r.publications[pi].svc_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].svc_link.after = link.after
+    } else {
+        r.svc_pubs = link.after
+    }
+    if let Some(after) = link.after {
+        r.publications[after].svc_link.before = link.before
+    }
+    r.publications[pi].svc_link = empty_link()
+}
+
+fn redirect_svc_pub(mut r: Router, from: u64, to: u64) {
+    let link = r.publications[from].svc_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].svc_link.after = Some(to)
+    } else {
+        r.svc_pubs = Some(to)
+    }
+    if let Some(after) = link.after {
+        r.publications[after].svc_link.before = Some(to)
+    }
+}
+
+fn link_timer_pub(mut r: Router, pi: u64) {
+    if r.publications[pi].timer_link.linked {
+        return
+    }
+    let head = r.timer_pubs
+    r.publications[pi].timer_link = ListLink(linked: true, before: None, after: head)
+    if let Some(prior) = head {
+        r.publications[prior].timer_link.before = Some(pi)
+    }
+    r.timer_pubs = Some(pi)
+}
+
+fn unlink_timer_pub(mut r: Router, pi: u64) {
+    let link = r.publications[pi].timer_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].timer_link.after = link.after
+    } else {
+        r.timer_pubs = link.after
+    }
+    if let Some(after) = link.after {
+        r.publications[after].timer_link.before = link.before
+    }
+    r.publications[pi].timer_link = empty_link()
+}
+
+fn redirect_timer_pub(mut r: Router, from: u64, to: u64) {
+    let link = r.publications[from].timer_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].timer_link.after = Some(to)
+    } else {
+        r.timer_pubs = Some(to)
+    }
+    if let Some(after) = link.after {
+        r.publications[after].timer_link.before = Some(to)
+    }
+}
+
+fn link_dirty_want(mut r: Router, pi: u64) {
+    if r.publications[pi].want_link.linked {
+        return
+    }
+    let head = r.dirty_wants
+    r.publications[pi].want_link = ListLink(linked: true, before: None, after: head)
+    if let Some(prior) = head {
+        r.publications[prior].want_link.before = Some(pi)
+    }
+    r.dirty_wants = Some(pi)
+}
+
+fn unlink_dirty_want(mut r: Router, pi: u64) {
+    let link = r.publications[pi].want_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].want_link.after = link.after
+    } else {
+        r.dirty_wants = link.after
+    }
+    if let Some(after) = link.after {
+        r.publications[after].want_link.before = link.before
+    }
+    r.publications[pi].want_link = empty_link()
+}
+
+fn redirect_dirty_want(mut r: Router, from: u64, to: u64) {
+    let link = r.publications[from].want_link
+    if !link.linked {
+        return
+    }
+    if let Some(before) = link.before {
+        r.publications[before].want_link.after = Some(to)
+    } else {
+        r.dirty_wants = Some(to)
+    }
+    if let Some(after) = link.after {
+        r.publications[after].want_link.before = Some(to)
+    }
+}
+
 fn erase_room(mut r: Router, ri: u64) {
+    unlink_heard_room(mut r, ri)
     let _ = map.remove(mut r.room_index, r.rooms[ri].id)
+    let tail = list.len(r.rooms) - 1
+    if tail != ri {
+        redirect_heard_room(mut r, tail, ri)
+    }
     let _ = list.swap_remove(mut r.rooms, ri)
     if ri < list.len(r.rooms) {
         map.insert(mut r.room_index, r.rooms[ri].id, ri)
@@ -61,6 +294,84 @@ type AddressRoute: key {
     who: peer.Gen,
     order: u64,
     claims: u64
+}
+
+type UfragRoute: key {
+    room: peer.RoomId,
+    who: peer.Gen,
+    claims: u64
+}
+
+fn bind_ufrag(mut r: Router, mi: u64) {
+    let who = r.members[mi].who
+    let ufrag: Bytes = clone(peer.ice_ufrag(r.members[mi].session))
+    let route = match map.get(r.ufrag_index, ufrag) {
+        Some(
+            existing,
+        ) => UfragRoute(room: existing.room, who: existing.who, claims: existing.claims + 1),
+        None => UfragRoute(room: who.room, who: who.gen, claims: 1),
+    }
+    map.insert(mut r.ufrag_index, take ufrag, route)
+}
+
+fn forget_ufrag(mut r: Router, mi: u64) {
+    let ufrag: Bytes = clone(peer.ice_ufrag(r.members[mi].session))
+    forget_ufrag_key(mut r, mi, ufrag)
+}
+
+fn forget_ufrag_key(mut r: Router, mi: u64, ufrag: Bytes) {
+    let Some(existing) = map.get(r.ufrag_index, ufrag) else {
+        return
+    }
+    let mut route: UfragRoute = clone(existing)
+    if route.claims <= 1 {
+        let _ = map.remove(mut r.ufrag_index, ufrag)
+        return
+    }
+    route.claims -= 1
+    let who = r.members[mi].who
+    if route.room == who.room && route.who == who.gen {
+        for other in 0u64 .. list.len(r.members) {
+            if other == mi {
+                continue
+            }
+            if list.compare_bytes(peer.ice_ufrag(r.members[other].session), ufrag) == Equal {
+                let alt = r.members[other].who
+                route.room = alt.room
+                route.who = alt.gen
+                break
+            }
+        }
+    }
+    map.insert(mut r.ufrag_index, clone(ufrag), route)
+}
+
+fn sync_ufrag(mut r: Router, mi: u64, old: Bytes) {
+    if list.compare_bytes(peer.ice_ufrag(r.members[mi].session), old) == Equal {
+        return
+    }
+    forget_ufrag_key(mut r, mi, old)
+    bind_ufrag(mut r, mi)
+}
+
+fn replace_room_member(mut r: Router, room: peer.RoomId, at: u64, replacement: Option[u64]) {
+    let Some(ri) = room_at(r, room) else {
+        return
+    }
+    let mut head = r.rooms[ri].members
+    let mut before: Option[u64] = None
+    while let Some(mi) = head {
+        if mi == at {
+            if let Some(prior) = before {
+                r.members[prior].room_next = replacement
+            } else {
+                r.rooms[ri].members = replacement
+            }
+            return
+        }
+        before = Some(mi)
+        head = r.members[mi].room_next
+    }
 }
 
 fn forget_address(mut r: Router, mi: u64) {
@@ -117,13 +428,28 @@ fn bind_address(mut r: Router, mi: u64, at: Addr) {
 
 fn erase_member(mut r: Router, mi: u64) -> Member {
     let who = r.members[mi].who
+    let next = r.members[mi].room_next
     let key = (who.room, who.gen)
+    replace_room_member(mut r, who.room, mi, next)
+    unlink_dirty_member(mut r, mi)
     let _ = map.remove(mut r.member_index, key)
     forget_address(mut r, mi)
+    forget_ufrag(mut r, mi)
+    let tail = list.len(r.members) - 1
+    if tail != mi {
+        let moved_room = r.members[tail].who.room
+        replace_room_member(mut r, moved_room, tail, Some(mi))
+        redirect_dirty_member(mut r, tail, mi)
+    }
     let removed = list.swap_remove(mut r.members, mi)
     if mi < list.len(r.members) {
         let moved = r.members[mi].who
         map.insert(mut r.member_index, (moved.room, moved.gen), mi)
+        let mut track = r.members[mi].tracks
+        while let Some(d) = track {
+            r.downs[d].member = Some(mi)
+            track = r.downs[d].member_next
+        }
     }
     take removed
 }
@@ -166,6 +492,9 @@ fn erase_publication(mut r: Router, pi: u64) {
     let key = (room, r.publications[pi].id)
     let source = (room, r.publications[pi].owner, r.publications[pi].section)
     replace_room_publication(mut r, room, pi, next)
+    unlink_svc_pub(mut r, pi)
+    unlink_timer_pub(mut r, pi)
+    unlink_dirty_want(mut r, pi)
     let _ = map.remove(mut r.publication_index, key)
     let _ = map.remove(mut r.source_index, source)
     let tail = list.len(r.publications) - 1
@@ -174,6 +503,9 @@ fn erase_publication(mut r: Router, pi: u64) {
         let moved_key = (moved_room, r.publications[tail].id)
         let moved_source = (moved_room, r.publications[tail].owner, r.publications[tail].section)
         replace_room_publication(mut r, moved_room, tail, Some(pi))
+        redirect_svc_pub(mut r, tail, pi)
+        redirect_timer_pub(mut r, tail, pi)
+        redirect_dirty_want(mut r, tail, pi)
         map.insert(mut r.publication_index, moved_key, pi)
         map.insert(mut r.source_index, moved_source, pi)
     }
@@ -291,16 +623,14 @@ fn unlink_routes(mut r: Router, d: u64) {
 }
 
 fn link_member_track(mut r: Router, d: u64) {
-    let leg = r.downs[d]
-    if let Some(mi) = member_at(r, leg.room, leg.sub) {
+    if let Some(mi) = r.downs[d].member {
         r.downs[d].member_next = r.members[mi].tracks
         r.members[mi].tracks = Some(d)
     }
 }
 
 fn redirect_member_track(mut r: Router, d: u64, replacement: Option[u64]) {
-    let leg = r.downs[d]
-    let Some(mi) = member_at(r, leg.room, leg.sub) else {
+    let Some(mi) = r.downs[d].member else {
         return
     }
     let mut current = r.members[mi].tracks

@@ -52,9 +52,17 @@ fn named(r: Router, slot: Bytes) -> Option[(peer.RoomId, peer.Gen)] {
         colon += 1
     }
     let ufrag = list.slice(slot, u.lo, colon)
-    for mb in r.members {
-        if peer.named(mb.session, ufrag) {
-            return Some((mb.who.room, mb.who.gen))
+    let route = map.get(r.ufrag_index, ufrag)?
+    if let Some(mi) = member_at(r, route.room, route.who) {
+        if peer.named(r.members[mi].session, ufrag) {
+            return Some((route.room, route.who))
+        }
+    }
+    if route.claims > 1 {
+        for mb in r.members {
+            if peer.named(mb.session, ufrag) {
+                return Some((mb.who.room, mb.who.gen))
+            }
         }
     }
     None
@@ -222,7 +230,9 @@ pub fn answer_reoffer(
     let Some(mi) = member_at(r, room, who) else {
         return Error(NoParticipant)
     }
+    let old_ufrag: Bytes = clone(peer.ice_ufrag(r.members[mi].session))
     peer.answer_reoffer(mut r.members[mi].session, version, text) ?=> |e| Peer(e)
+    sync_ufrag(mut r, mi, old_ufrag)
     if peer.reoffer_due(r.members[mi].session) {
         reoffer(mut r, room, who)
     }
@@ -512,7 +522,11 @@ fn spread(
                 } else {
                     no_svc()
                 }
+                let has_svc = rates.count != 0
                 r.publications[pi].encodings[e].svc = rates
+                if has_svc {
+                    link_svc_pub(mut r, pi)
+                }
                 changed = true
             }
             r.publications[pi].encodings[e].structure_frame = Some(number)
@@ -536,7 +550,11 @@ fn spread(
         if let Some(f) = vp9 {
             if let Some(ss) = f.scalability {
                 let rates = vp9_rates(ss, now)
+                let has_svc = rates.count != 0
                 r.publications[pi].encodings[e].svc = rates
+                if has_svc {
+                    link_svc_pub(mut r, pi)
+                }
                 changed = true
             }
         }
@@ -584,8 +602,7 @@ fn spread(
         }
         // While a rebind waits, the new publication's AV1 packets use its own chains.
         let fresh = !link.previous && r.downs[d].previous != None
-        r.route_work += 1
-        let Some(si) = member_at(r, room, r.downs[d].sub) else {
+        let Some(si) = r.downs[d].member else {
             continue
         }
         let unit = match joint {
@@ -1035,7 +1052,7 @@ pub fn accept(
                 if r.downs[d].home != r.unit || !clocked(r, d, publication, owner) {
                     continue
                 }
-                if let Some(si) = member_at(r, room, r.downs[d].sub) {
+                if let Some(si) = r.downs[d].member {
                     peer.source_report(
                         mut r.members[si].session,
                         r.downs[d].track,
@@ -1181,7 +1198,7 @@ fn control(
                         remote = remote | (1u64 << int.widen(r.downs[d].home))
                         continue
                     }
-                    if let Some(si) = member_at(r, who.room, r.downs[d].sub) {
+                    if let Some(si) = r.downs[d].member {
                         peer.source_report(
                             mut r.members[si].session,
                             r.downs[d].track,

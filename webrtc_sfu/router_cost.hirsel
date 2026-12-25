@@ -38,6 +38,7 @@ pub fn pool_bytes(b: PoolBounds) -> Option[u64] {
     sum = int.checked_add(sum, charge.seq(bytes[Member], b.sessions)?)?
     sum = int.checked_add(sum, charge.seq(bytes[Member], b.sessions)?)?
     sum = int.checked_add(sum, index_charge(bytes[Addr], bytes[AddressRoute], b.sessions)?)?
+    sum = int.checked_add(sum, index_charge(bytes[Bytes], bytes[UfragRoute], b.sessions)?)?
     sum = int.checked_add(sum, index_charge(bytes[peer.RoomId], bytes[u64], b.rooms)?)?
     sum = int.checked_add(sum, index_charge(bytes[(peer.RoomId, peer.Gen)], bytes[u64], b.seats)?)?
     sum = int.checked_add(
@@ -76,6 +77,7 @@ pub fn reserve_pool(mut r: Router, b: PoolBounds) {
     let parked = sized(replace(mut r.parked, list.new()), b.sessions)
     r.parked = take parked
     size_index(mut r.addresses, b.sessions)
+    size_index(mut r.ufrag_index, b.sessions)
     size_index(mut r.room_index, b.rooms)
     size_index(mut r.seat_index, b.seats)
     size_index(mut r.member_index, b.sessions)

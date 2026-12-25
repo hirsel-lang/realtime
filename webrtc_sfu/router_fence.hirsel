@@ -275,9 +275,10 @@ pub fn apply_with_fmtp(
     fmtp: Option[Shared[Bytes]],
     mut out: peer.Outbox,
 ) -> Result[Answer, RouterError] {
+    let scope = rebalance_scope(r, c)
     let answer = change(mut r, now, take c, fmtp, mut out)
-    // RTC-6 follows every change: allocations, the audio gate and the local masks.
-    let _ = rebalance(mut r, now, mut out)
+    // RTC-6 follows every change: scoped allocations, audio gate and local masks.
+    let _ = rebalance_scoped(mut r, scope, now, mut out)
     answer
 }
 
@@ -304,7 +305,9 @@ fn change(
                     if let Some(v) = peer.outstanding(r.members[mi].session) {
                         return Ok(Collision(v))
                     }
+                    let old_ufrag: Bytes = clone(peer.ice_ufrag(r.members[mi].session))
                     let next = peer.extend(mut r.members[mi].session, text, allowed) ?=> |e| Peer(e)
+                    sync_ufrag(mut r, mi, old_ufrag)
                     Ok(Extended(shared.new(take next)))
                 },
                 ClientAnswer(v, text) => {
@@ -451,13 +454,8 @@ pub fn close_room(
     while let Some(pi) = r.rooms[ri].publications {
         erase_publication(mut r, pi)
     }
-    next = 0
-    while next < list.len(r.members) {
-        if r.members[next].who.room == room {
-            let _ = erase_member(mut r, next)
-        } else {
-            next += 1
-        }
+    while let Some(mi) = r.rooms[ri].members {
+        let _ = erase_member(mut r, mi)
     }
     next = 0
     while next < list.len(r.roster) {
@@ -530,10 +528,10 @@ fn fence(
     // Step 2: a down-track that stays, rebound away from the fenced publisher, drops
     // that publisher's paced entries when its pacer lets them out; and every entry of
     // `out` the fence covers goes.
-    for m in 0u64 .. list.len(r.members) {
-        if r.members[m].who.room == room {
-            peer.bar(mut r.members[m].session, barred)
-        }
+    let mut m = r.rooms[ri].members
+    while let Some(mi) = m {
+        m = r.members[mi].room_next
+        peer.bar(mut r.members[mi].session, barred)
     }
     let _ = purge(r, mut out)
     Ok(())
@@ -596,7 +594,7 @@ fn hold(
             if r.downs[d].room != room || r.downs[d].home != r.unit {
                 continue
             }
-            if let Some(mi) = member_at(r, room, r.downs[d].sub) {
+            if let Some(mi) = r.downs[d].member {
                 peer.unpace(mut r.members[mi].session, r.downs[d].track)
             }
         }

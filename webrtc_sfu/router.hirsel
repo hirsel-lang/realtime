@@ -162,6 +162,9 @@ type Publication {
     orientation: Option[u8],
     routes: Option[RouteRef],
     room_next: Option[u64],
+    svc_link: ListLink,
+    timer_link: ListLink,
+    want_link: ListLink,
     active: Inline[u64, 4],
     resume: Inline[u64, 4]
 }
@@ -185,6 +188,8 @@ type Down {
     previous: Option[PublicationId],
     // Its row in `legs`, on the subscriber's home unit.
     leg: Option[u64],
+    // Its subscriber's row in `members`, on the subscriber's home unit.
+    member: Option[u64],
     route: RouteLinks,
     old_route: RouteLinks,
     member_next: Option[u64]
@@ -225,7 +230,10 @@ type Member {
     // The session's `room_pps` bucket of authenticated media datagrams (RTC-10).
     bucket: Bucket,
     binding: Option[AddressBinding],
-    tracks: Option[u64]
+    tracks: Option[u64],
+    room_next: Option[u64],
+    dirty_link: ListLink,
+    needs_alloc: bool
 }
 
 type Room {
@@ -242,11 +250,13 @@ type Room {
     // kept until the room closes. `fenced` is the highest revoked epoch, if any.
     fences: Map[u64, Option[u64]],
     publications: Option[u64],
+    members: Option[u64],
     seats: u64,
     seats_by_unit: Inline[u64, 64],
     // On the control unit: whether a score changed since the last 400 ms tick, the
     // next tick, and the top speakers last emitted (RTC-6).
     heard: bool,
+    heard_link: ListLink,
     tick: u64,
     top: List[u64],
     // CAS-5: only cascade rooms require a lease.
@@ -444,6 +454,7 @@ pub opaque type Router {
     downs: List[Down],
     legs: List[HomeLeg],
     addresses: Map[Addr, AddressRoute],
+    ufrag_index: Map[Bytes, UfragRoute],
     next_address_order: u64,
     room_index: Map[peer.RoomId, u64],
     seat_index: Map[(peer.RoomId, peer.Gen), u64],
@@ -464,8 +475,15 @@ pub opaque type Router {
     // The payload of messages that carry none, shared by all of them.
     empty: Shared[Bytes],
     notices: List[Notice],
-    // A down-track ended or an effective target moved since the last poll (RTC-6).
-    moved: bool,
+    // Intrusive dirty lists for `dynamics` (RTC-6): publications with active SVC
+    // structures, home publications with pending pause/silence timers, publications
+    // with pending local wanted-mask updates, local members needing allocation or
+    // probing, and rooms waiting on a 400 ms speaker tick.
+    svc_pubs: Option[u64],
+    timer_pubs: Option[u64],
+    dirty_wants: Option[u64],
+    dirty_members: Option[u64],
+    heard_rooms: Option[u64],
     // The pool's ingress rates, once set, and the unit's `open_pps` bucket (RTC-10).
     rates: Option[Rates],
     opens: Bucket,
@@ -506,6 +524,7 @@ pub fn on_unit(r: Random, clock: Clock, unit: u16) -> Router {
         downs: list.new(),
         legs: list.new(),
         addresses: map.new(),
+        ufrag_index: map.new(),
         next_address_order: 0,
         room_index: map.new(),
         seat_index: map.new(),
@@ -530,7 +549,11 @@ pub fn on_unit(r: Random, clock: Clock, unit: u16) -> Router {
         parked: list.new(),
         empty: shared.new(list.new()),
         notices: list.new(),
-        moved: false,
+        svc_pubs: None,
+        timer_pubs: None,
+        dirty_wants: None,
+        dirty_members: None,
+        heard_rooms: None,
         rates: None,
         opens: full(),
         pool: None,
@@ -606,6 +629,9 @@ pub fn park(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterE
             bucket: full(),
             binding: None,
             tracks: None,
+            room_next: None,
+            dirty_link: empty_link(),
+            needs_alloc: false,
         ),
     )
     Ok(())
@@ -634,7 +660,7 @@ pub fn subscribe(
     mut out: peer.Outbox,
 ) -> Result[(), RouterError] {
     add_down(mut r, room, who, p, section, target, now, mut out)?
-    rebalance(mut r, now, mut out)
+    rebalance_member(mut r, room, who, Some(p), None, None, true, now, mut out)
 }
 
 /// Point a down-track at a layer. A layer on another source asks the publisher for
@@ -649,7 +675,7 @@ pub fn set_target(
     mut out: peer.Outbox,
 ) -> Result[(), RouterError] {
     retarget(mut r, room, who, p, target, now, mut out)?
-    rebalance(mut r, now, mut out)
+    rebalance_member(mut r, room, who, Some(p), None, None, false, now, mut out)
 }
 
 /// Rebind `who`'s down-track from publication `from` to `to` (RTC-4, RTC-5): the
@@ -667,8 +693,12 @@ pub fn rebind(
     now: u64,
     mut out: peer.Outbox,
 ) -> Result[(), RouterError] {
+    let old_prev = match down_at(r, room, who, from) {
+        Some(di) => r.downs[di].previous,
+        None => None,
+    }
     move_down(mut r, room, who, from, to, target, now, mut out)?
-    rebalance(mut r, now, mut out)
+    rebalance_member(mut r, room, who, Some(to), Some(from), old_prev, true, now, mut out)
 }
 
 /// Set the static playout delay `who`'s down-track of `p` writes (RTC-5), or stop it.
@@ -763,9 +793,11 @@ fn open(mut r: Router, room: peer.RoomId, limits: RoomLimits) -> Result[(), Rout
             over_rate: 0,
             fences: take fences,
             publications: None,
+            members: None,
             seats: 0,
             seats_by_unit: [0u64; 64],
             heard: false,
+            heard_link: empty_link(),
             tick: 0,
             top: list.new(),
             lease: None,
@@ -822,6 +854,7 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
         list.try_reserve(mut r.members, 1) ?=> |c| Capacity(c)
         map.try_reserve(mut r.member_index, 1) ?=> |c| Capacity(c)
         map.try_reserve(mut r.addresses, 1) ?=> |c| Capacity(c)
+        map.try_reserve(mut r.ufrag_index, 1) ?=> |c| Capacity(c)
     }
     if entry == None {
         map.insert(mut r.rooms[ri].fences, id, None)
@@ -834,11 +867,15 @@ fn admit(mut r: Router, who: peer.Participant, home: u16) -> Result[(), RouterEr
     list.push(mut r.roster, Seat(who: who, home: home, publications: 0, downs: 0))
     if local {
         let i = option.unwrap(parked)
-        let m = list.remove(mut r.parked, i)
+        let mut m = list.remove(mut r.parked, i)
         let selected = peer.selected(m.session)
         let mi = list.len(r.members)
+        m.room_next = r.rooms[ri].members
+        r.rooms[ri].members = Some(mi)
         map.insert(mut r.member_index, key, mi)
         list.push(mut r.members, take m)
+        bind_ufrag(mut r, mi)
+        mark_member_dirty(mut r, mi, true)
         if let Some(at) = selected {
             bind_address(mut r, mi, at)
         }
@@ -1004,10 +1041,16 @@ fn add_publication(
             orientation: None,
             routes: None,
             room_next: None,
+            svc_link: empty_link(),
+            timer_link: empty_link(),
+            want_link: empty_link(),
             active: [0u64; 4],
             resume: [0u64; 4],
         ),
     )?
+    if home == r.unit && shape.encodings != 0 {
+        link_timer_pub(mut r, list.len(r.publications) - 1)
+    }
     r.roster[si].publications += 1
     Ok(shape)
 }
@@ -1131,11 +1174,13 @@ fn add_down(
     let home = r.roster[si].home
     let d = list.len(r.downs)
     let mut leg: Option[u64] = None
+    let mut member: Option[u64] = None
     let track = if home == r.unit {
         list.try_reserve(mut r.legs, 1) ?=> |c| Capacity(c)
         let Some(mi) = member_at(r, room, who) else {
             return Error(NoParticipant)
         }
+        member = Some(mi)
         let mut b: Bytes = list.with_capacity(6)
         host.random(r.random, mut b)
         let first_seq: u16 = list.word_be(b, 0)
@@ -1179,6 +1224,7 @@ fn add_down(
             held: false,
             previous: None,
             leg: leg,
+            member: member,
             route: empty_route_links(),
             old_route: empty_route_links(),
             member_next: None,
@@ -1260,7 +1306,7 @@ fn remap(mut r: Router, pi: u64, encoding: u8) {
             if e != encoding {
                 continue
             }
-            let Some(si) = member_at(r, room, r.downs[d].sub) else {
+            let Some(si) = r.downs[d].member else {
                 continue
             }
             let Some(t) = rewrite_target(r.publications[pi], r.downs[d].effective) else {
@@ -1375,16 +1421,26 @@ fn settle(mut r: Router, d: u64) {
 fn end_down(mut r: Router, d: u64) {
     let room = r.downs[d].room
     let sub = r.downs[d].sub
-    if r.downs[d].home == r.unit {
-        if let Some(mi) = member_at(r, room, sub) {
-            peer.end_track(mut r.members[mi].session, r.downs[d].track)
-        }
+    let pub_id = r.downs[d].publication
+    let prev_id = r.downs[d].previous
+    let mi_opt = r.downs[d].member
+    if let Some(mi) = mi_opt {
+        peer.end_track(mut r.members[mi].session, r.downs[d].track)
     }
     if let Some(si) = seat_at(r, room, sub) {
         r.roster[si].downs -= 1
     }
     erase_down(mut r, d)
-    r.moved = true
+    if let Some(mi) = mi_opt {
+        mark_member_dirty(mut r, mi, true)
+    }
+    for id in [Some(pub_id), prev_id] {
+        if let Some(p) = id {
+            if let Some(pi) = publication_at(r, room, p) {
+                link_dirty_want(mut r, pi)
+            }
+        }
+    }
 }
 
 fn remove_down(

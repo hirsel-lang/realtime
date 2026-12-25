@@ -105,6 +105,9 @@ fn add_remote_publication(
             orientation: None,
             routes: None,
             room_next: None,
+            svc_link: empty_link(),
+            timer_link: empty_link(),
+            want_link: empty_link(),
             active: [0u64; 4],
             resume: [0u64; 4],
         ),
@@ -362,7 +365,7 @@ pub fn inject_remote_sr(
             remote = remote | (1u64 << int.widen(r.downs[d].home))
             continue
         }
-        if let Some(si) = member_at(r, room, r.downs[d].sub) {
+        if let Some(si) = r.downs[d].member {
             peer.source_report(mut r.members[si].session, r.downs[d].track, src, info, now)
         }
     }
@@ -476,6 +479,9 @@ pub fn poll(mut r: Router, now: u64, mut out: peer.Outbox) -> Option[u64] {
             Transmit => Some(now),
             WakeAt(t) => Some(t),
             Idle => None,
+        }
+        if peer.target_bps(r.members[i].session) != r.members[i].estimate {
+            mark_member_dirty(mut r, i, true)
         }
         if let Some(t) = next {
             wake = match wake {
