@@ -132,7 +132,7 @@ pub fn start(
         total: total,
         until: until,
     )
-    let work = task.spawn_unit(tasks, bytes grant, take args, run) ?=> |_| Spawn
+    let work = task.try_spawn_unit(tasks, bytes grant, take args, run) ?=> |_| Spawn
     match conn.receive(inbox) {
         Ok(Ok(take h)) => {
             let Hello(doors: take d, roster: take r) = take h

@@ -686,7 +686,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
             queues: queues,
             until: until,
         )
-        match task.spawn_unit(tasks, bytes limits.unit_bytes, take start, unit_task) {
+        match task.try_spawn_unit(tasks, bytes limits.unit_bytes, take start, unit_task) {
             Ok(take t) => list.push(mut running, take t),
             Error(_) => return Error(Spawn),
         }
