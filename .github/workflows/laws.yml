@@ -401,6 +401,7 @@ jobs:
         hirsel.ai/webtransport@2/laws/capsule_totality_property
         hirsel.ai/webtransport@2/laws/certificate_rotation_accepts_either
         hirsel.ai/webtransport@2/laws/codepoints_match_draft
+        hirsel.ai/webtransport@2/laws/drain_and_close_survive_connect_backpressure
         hirsel.ai/webtransport@2/laws/early_stream_settings_deadline
         hirsel.ai/webtransport@2/laws/huffman_round_trip_and_vectors
         hirsel.ai/webtransport@2/laws/local_close_accepts_peer_terminal_frames

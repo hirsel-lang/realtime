@@ -211,3 +211,108 @@ fn local_close_handles_peer_stop_while_write_is_blocked() -> Result[(), ()] {
     no_local_closed(server.app)
     Ok(())
 }
+
+type DrainOrder: key = CloseFirst | CloseWhileBlocked | CloseAfterWake
+
+fn check_drain_events(
+    events: List[webtransport.Event],
+    target: webtransport.SessionHandle,
+    want_drain: bool,
+    want_close: bool,
+    reason: Bytes,
+) {
+    let mut drained = false
+    let mut closed = false
+    for event in events {
+        if let Draining(s) = event {
+            if s != target || drained || closed {
+                fail("Draining must reach only the target once before Closed")
+            }
+            drained = true
+        }
+        if let Closed(s: s, code: code, reason: got) = event {
+            if s != target || closed || code != 0x12345678 || got != reason {
+                fail("the first close code and complete reason must arrive exactly once")
+            }
+            closed = true
+        }
+    }
+    if drained != want_drain || closed != want_close {
+        fail("unexpected CONNECT lifecycle at this credit boundary")
+    }
+}
+
+fn drain_at_boundary(prefix: u64, timing: DrainOrder) {
+    let window = 512u64
+    let l = limits(1024, 4, false)
+    let wt = result.unwrap(test_endpoint(clone(l), webtransport.default_settings()))
+    let mut transport = webtransport.transport(wt)
+    transport.initial_max_stream_data = window
+    let mut server = server_with_transport(take wt, true, take transport)
+    let mut client = client_side(take l, true)
+    let (a, b, ah, bh) = pooled_pair(mut client, mut server)
+    let webtransport.SessionHandle(conn: c, id: id) = a
+    let webtransport.SessionHandle(conn: peer, ..) = ah
+    let headers = quic.received(server.q, peer, id)
+    let padding = window - headers - prefix - 3
+    let mut grease: Bytes = list.with_capacity(window)
+    h3.wire.write_head(0x21, padding, mut grease)
+    list.fill(mut grease, padding, 0u8)
+    write_all(mut client, c, id, grease, false)
+    let mut reason: Bytes = list.with_capacity(900)
+    list.fill(mut reason, 900, 0x61u8)
+    if timing != CloseFirst {
+        webtransport.drain(mut client.wt, mut client.q, a)
+    }
+    if timing != CloseAfterWake {
+        webtransport.close(mut client.wt, mut client.q, a, 0x12345678, reason)
+        webtransport.drain(mut client.wt, mut client.q, a)
+    }
+    client.driven = false
+    send_on(mut client, b, b"blocked", 1)
+    settle(mut client, mut server, 6)
+    expect(quic.received(server.q, peer, id), window, "CONNECT stopped at the intended split")
+    check_drain_events(server.app, ah, false, false, reason)
+    only(datagrams_of(server.app, bh), b"blocked", "sibling delivers before the wake")
+    let mut woke = false
+    for event in client.raw {
+        if let Writable(conn, stream) = event {
+            if conn == c && stream == id {
+                woke = true
+            }
+        }
+    }
+    if !woke {
+        fail("reading the prefix must restore CONNECT credit")
+    }
+    client.driven = true
+    webtransport.receive(mut client.wt, mut client.q, 6, client.raw, mut client.app)
+    settle(mut client, mut server, 7)
+    if timing == CloseAfterWake {
+        check_drain_events(server.app, ah, true, false, reason)
+        expect(quic.received(server.q, peer, id), window - prefix + 7, "one complete drain")
+        webtransport.drain(mut client.wt, mut client.q, a)
+        webtransport.close(mut client.wt, mut client.q, a, 0x12345678, reason)
+    }
+    webtransport.close(mut client.wt, mut client.q, a, 9, b"duplicate")
+    settle(mut client, mut server, 8)
+    send_on(mut server, bh, b"after close", 2)
+    settle(mut client, mut server, 9)
+    only(datagrams_of(client.app, b), b"after close", "sibling survives terminal close")
+    check_drain_events(server.app, ah, timing != CloseFirst, true, reason)
+    no_local_closed(client.app)
+    if webtransport.poll(mut client.wt, mut client.q, 9, mut client.app) != None
+        || webtransport.poll(mut server.wt, mut server.q, 9, mut server.app) != None {
+        fail("both CONNECT halves finish without a cleanup timeout")
+    }
+}
+
+@test
+fn drain_and_close_survive_connect_backpressure() -> Result[(), ()] {
+    for prefix in 0u64 .. 7 {
+        for timing in [CloseFirst, CloseWhileBlocked, CloseAfterWake] {
+            drain_at_boundary(prefix, timing)
+        }
+    }
+    Ok(())
+}
