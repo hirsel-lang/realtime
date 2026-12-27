@@ -304,39 +304,112 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
     if o.status == EndOfTrack {
         c.tracks[ti].track_end = Some(codec.Location(group: o.group, object: o.id))
     }
+    if c.limits.cache_groups == 0 || c.limits.max_objects_per_group == 0 {
+        return
+    }
+    let max_objs: u64 = int.widen(c.limits.max_objects_per_group)
+    let existing_gi = row_of(c.tracks[ti].groups, o.group)
+    // Never resurrect a group at or behind the eviction floor.
+    if existing_gi == None {
+        if let Some(et) = c.tracks[ti].evicted_through {
+            if o.group <= et {
+                return
+            }
+        }
+    }
+    let can_store_obj = match existing_gi {
+        Some(gi) => list.len(c.tracks[ti].groups.rows[gi].objects) < max_objs,
+        None => true,
+    }
+    let need_end = o.status == EndOfGroup
+        && match existing_gi {
+            Some(gi) => c.tracks[ti].groups.rows[gi].end == None,
+            None => true,
+        }
+    if !can_store_obj && !need_end {
+        return
+    }
     // MOQ-10: an end of group brings its end record into the charge the group must fit.
-    let end_charge = if o.status == EndOfGroup {
+    let end_charge = if need_end {
         group_end_charge()
     } else {
         0u64
     }
-    let obj_charge = object_logical_size(o)
+    let obj_charge = if can_store_obj {
+        object_logical_size(o)
+    } else {
+        0u64
+    }
     let charge = int.saturating_add(obj_charge, end_charge)
-    if obj_charge > c.limits.max_object_bytes
+    if (can_store_obj && obj_charge > c.limits.max_object_bytes)
         || charge > c.limits.per_track_cache_bytes
-        || charge > c.limits.cache_bytes
-        || c.limits.cache_groups == 0
-        || c.limits.max_objects_per_group == 0 {
+        || charge > c.limits.cache_bytes {
         return
     }
-    let need_new_group = row_of(c.tracks[ti].groups, o.group) == None
-    if need_new_group {
-        let max_g: u64 = int.widen(c.limits.cache_groups)
+    let max_g: u64 = int.widen(c.limits.cache_groups)
+    // Never evict a newer/live group for a late group when cache_groups is already full.
+    if existing_gi == None && list.len(c.tracks[ti].groups.rows) >= max_g {
+        if let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) {
+            if oldest >= o.group {
+                return
+            }
+        }
+    }
+    // Never self-evict `o.group` or evict newer groups: verify `charge` fits after evicting only
+    // strictly older groups on `ti` before performing any eviction.
+    let mut evictable_ti = 0u64
+    for k in 0u64 .. deque.len(c.tracks[ti].group_order) {
+        let Some(gid) = option.copied(deque.get(c.tracks[ti].group_order, k)) else {
+            break
+        }
+        if gid >= o.group {
+            break
+        }
+        if let Some(gi) = row_of(c.tracks[ti].groups, gid) {
+            evictable_ti += c.tracks[ti].groups.rows[gi].used
+        }
+    }
+    let kept_ti = c.tracks[ti].used - evictable_ti
+    if charge > c.limits.per_track_cache_bytes - kept_ti
+        || charge > c.limits.cache_bytes - kept_ti {
+        return
+    }
+    if existing_gi == None {
         while list.len(c.tracks[ti].groups.rows) >= max_g
             && list.len(c.tracks[ti].groups.rows) > 0 {
+            let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) else {
+                return
+            }
+            if oldest >= o.group {
+                return
+            }
             let _ = evict_oldest_group(mut c, ti, mut out)
         }
     }
-    // Enforce per-track byte bound.
+    // Enforce per-track byte bound without evicting `o.group` or newer groups.
     while charge > c.limits.per_track_cache_bytes - c.tracks[ti].used {
+        let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) else {
+            return
+        }
+        if oldest >= o.group {
+            return
+        }
         if !evict_oldest_group(mut c, ti, mut out) {
             return
         }
     }
-    // Enforce relay-wide cache_bytes via fair-share eviction.
+    // Enforce relay-wide cache_bytes via fair-share eviction, protecting `o.group` and newer.
     while charge > c.limits.cache_bytes - c.total_bytes {
         let Some(victim) = track_furthest_over_share(mut c, ti, charge) else {
             return
+        }
+        if victim == ti {
+            let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) else {
+                return
+            }
+            if oldest >= o.group {
+                return
+            }
         }
         if !evict_oldest_group(mut c, victim, mut out) {
             return
@@ -366,15 +439,13 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
             )
         },
     }
-    // Eviction above may have removed and recreated the group, so the end is re-read here.
-    if o.status == EndOfGroup && c.tracks[ti].groups.rows[gi].end == None {
+    if need_end && c.tracks[ti].groups.rows[gi].end == None {
         c.tracks[ti].groups.rows[gi].end = Some(o.id)
         c.tracks[ti].groups.rows[gi].used += group_end_charge()
         c.tracks[ti].used += group_end_charge()
         c.total_bytes += group_end_charge()
     }
-    let max_objs: u64 = int.widen(c.limits.max_objects_per_group)
-    if list.len(c.tracks[ti].groups.rows[gi].objects) < max_objs {
+    if can_store_obj && list.len(c.tracks[ti].groups.rows[gi].objects) < max_objs {
         let at = std.list.partition_point(c.tracks[ti].groups.rows[gi].objects, o.id, object_before)
         list.insert(
             mut c.tracks[ti].groups.rows[gi].objects,

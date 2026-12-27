@@ -144,6 +144,7 @@ jobs:
         hirsel.ai/moq@2/laws/session_track_record_lifetimes
         hirsel.ai/moq@2/laws/shared_object_crosses_stream_window
         hirsel.ai/moq@2/laws/slow_subscriber_costs_only_itself
+        hirsel.ai/moq@2/laws/stale_bodies_never_block_control_or_reconnect
         hirsel.ai/moq@2/laws/stalled_subgroup_charges_backing_until_fence
         hirsel.ai/moq@2/laws/stream_headers_fit_or_refuse_at_bound
         hirsel.ai/moq@2/laws/two_sessions_preserve_peer

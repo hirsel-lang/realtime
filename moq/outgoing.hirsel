@@ -109,6 +109,106 @@ fn abort_buffered[D](mut s: Session, mut io: LinkIo[D], stream: LinkStream, reli
     mark_tx_subgroup_dead(mut s, stream)
 }
 
+fn is_tx_fetch_stream(s: Session, stream: LinkStream) -> bool noalloc {
+    for (_, st) in s.tx_fetches {
+        if st == stream {
+            return true
+        }
+    }
+    false
+}
+
+fn is_object_stream(s: Session, stream: LinkStream, deadline: Option[u64]) -> bool noalloc {
+    deadline != None || row_of(s.tx_subgroups, stream) != None || is_tx_fetch_stream(s, stream)
+}
+
+fn is_outgoing_object_row(s: Session, j: u64) -> bool noalloc {
+    let st = s.outgoing.keys[j]
+    earliest_outgoing_deadline(s.outgoing.rows[j]) != None
+        || row_of(s.tx_subgroups, st) != None
+        || is_tx_fetch_stream(s, st)
+}
+
+fn expire_stale_outgoing[D](mut s: Session, mut io: LinkIo[D]) -> bool {
+    let mut freed = false
+    let mut j = 0u64
+    while j < list.len(s.outgoing.rows) {
+        match earliest_outgoing_deadline(s.outgoing.rows[j]) {
+            Some(at) if s.now > at => {
+                let st = s.outgoing.keys[j]
+                let reliable = s.outgoing.rows[j].reliable
+                abort_buffered(mut s, mut io, st, reliable)
+                s.timed_out_objects += 1
+                freed = true
+            },
+            Some(_) | None => {
+                j += 1
+            },
+        }
+    }
+    freed
+}
+
+fn evict_one_buffered_object[D](mut s: Session, mut io: LinkIo[D]) -> bool {
+    let mut pick: Option[(LinkStream, u64, Option[u64])] = None
+    for j in 0u64 .. list.len(s.outgoing.rows) {
+        if !is_outgoing_object_row(s, j) {
+            continue
+        }
+        let st = s.outgoing.keys[j]
+        let rel = s.outgoing.rows[j].reliable
+        let dl = earliest_outgoing_deadline(s.outgoing.rows[j])
+        let better = match pick {
+            None => true,
+            Some((_, _, best_dl)) => match (dl, best_dl) {
+                (Some(a), Some(b)) => a < b,
+                (Some(_), None) => true,
+                (None, Some(_)) | (None, None) => false,
+            },
+        }
+        if better {
+            pick = Some((st, rel, dl))
+        }
+    }
+    let Some((st, reliable, _)) = pick else {
+        return false
+    }
+    abort_buffered(mut s, mut io, st, reliable)
+    true
+}
+
+/// Drain queued streams in MOQ-5 urgency order (control -> request -> object) after
+/// expiring or evicting stale object streams frees transport send capacity.
+fn flush_priority_outgoing[D](mut s: Session, mut io: LinkIo[D]) {
+    if let Some(ctrl) = s.local_control {
+        if row_of(s.outgoing, ctrl) != None {
+            let _ = flush_outgoing(mut s, mut io, ctrl)
+        }
+    }
+    let mut k = 0u64
+    while k < list.len(s.outgoing.rows) {
+        let st = s.outgoing.keys[k]
+        if !is_outgoing_object_row(s, k) {
+            let before = list.len(s.outgoing.rows)
+            let _ = flush_outgoing(mut s, mut io, st)
+            if list.len(s.outgoing.rows) == before {
+                k += 1
+            }
+        } else {
+            k += 1
+        }
+    }
+    let mut m = 0u64
+    while m < list.len(s.outgoing.rows) {
+        let st = s.outgoing.keys[m]
+        let before = list.len(s.outgoing.rows)
+        let _ = flush_outgoing(mut s, mut io, st)
+        if list.len(s.outgoing.rows) == before {
+            m += 1
+        }
+    }
+}
+
 fn hold_outgoing[D](
     mut s: Session,
     mut io: LinkIo[D],
@@ -118,20 +218,51 @@ fn hold_outgoing[D](
     deadline: Option[u64],
     reliable: u64,
 ) -> bool {
-    let idx = row_of(s.outgoing, stream)
     let payload_charge = match data {
         Some(Raw(b)) => rounded_bytes(list.capacity(b)) + CHUNK_RECORD,
         Some(SharedChunk(p)) => quic.payload_retained_bytes(p) + CHUNK_RECORD,
         None => 0u64,
     }
-    let record = if idx == None {
+    let is_obj = is_object_stream(s, stream, deadline)
+    let mut idx = row_of(s.outgoing, stream)
+    let mut record = if idx == None {
         OUTGOING_RECORD
     } else {
         0u64
     }
-    let charge = payload_charge + record
+    let mut charge = payload_charge + record
+    let mut freed = false
     if charge > s.limits.max_buffered - s.outgoing_bytes {
-        abort_buffered(mut s, mut io, stream, reliable)
+        if expire_stale_outgoing(mut s, mut io) {
+            freed = true
+            idx = row_of(s.outgoing, stream)
+            record = if idx == None {
+                OUTGOING_RECORD
+            } else {
+                0u64
+            }
+            charge = payload_charge + record
+        }
+        if !is_obj {
+            while charge > s.limits.max_buffered - s.outgoing_bytes {
+                if !evict_one_buffered_object(mut s, mut io) {
+                    break
+                }
+                freed = true
+                idx = row_of(s.outgoing, stream)
+                record = if idx == None {
+                    OUTGOING_RECORD
+                } else {
+                    0u64
+                }
+                charge = payload_charge + record
+            }
+        }
+    }
+    if charge > s.limits.max_buffered - s.outgoing_bytes {
+        if is_obj {
+            abort_buffered(mut s, mut io, stream, reliable)
+        }
         return false
     }
     let i = match idx {
@@ -166,6 +297,9 @@ fn hold_outgoing[D](
     s.outgoing_bytes += charge
     s.outgoing.rows[i].charge += charge
     s.outgoing.rows[i].fin = s.outgoing.rows[i].fin || fin
+    if !is_obj && freed {
+        let _ = flush_outgoing(mut s, mut io, stream)
+    }
     true
 }
 

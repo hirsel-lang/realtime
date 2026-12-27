@@ -966,3 +966,335 @@ fn stalled_subgroup_charges_backing_until_fence() -> Result[(), ()] {
     }
     Ok(())
 }
+
+/// bug: a slow reader's backlog of stale object bodies saturates the retry queue or QUIC send
+/// budget so control (GOAWAY, URGENCY_CONTROL=0) or request (PUBLISH_DONE, URGENCY_REQUEST=1)
+/// messages reset their own stream, lose priority behind object bodies, or block reconnect.
+/// oracle: moqt-23 §5.1.2, §5.2, §9.2 and MOQ-5 worked by hand:
+///   1. GOAWAY arrives first on an open session (never reset with DELIVERY_TIMEOUT).
+///   2. PUBLISH_DONE (URGENCY_REQUEST=1) arrives before any object body (URGENCY_OBJECT=2).
+///   3. Stale object bodies past OBJECT/SUBGROUP_DELIVERY_TIMEOUT are dropped and counted.
+///   4. Current live object arrives intact, and client reconnects cleanly to the redirected URI.
+@test
+fn stale_bodies_never_block_control_or_reconnect() -> Result[(), ()] {
+    let lim = moq.Limits(
+        requests: 16,
+        tracks: 16,
+        control_bytes: 65535,
+        object_bytes: 65536,
+        filter_ranges: 8,
+        max_early_streams: 4,
+        max_timeout_ms: 5000,
+        max_buffered: 6144,
+        duplicate: moq.DEFAULT_DUPLICATES,
+    )
+    let mut transport = moq.transport_config(lim)
+    transport.send_bytes = 2400
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(
+        mut profiles,
+        quic.ListenerProfile(identity: Some(moq_identity()), transport: take transport),
+    )
+    let q = result.unwrap(quic.endpoint(provide.random(9502), moq_endpoint_config(), take profiles))
+    let mut server = Peer(
+        io: moq.mixed_driver(take q, None, 1),
+        sess: None,
+        pooled: None,
+        pooled_events: list.new(),
+        events: list.new(),
+        raw: list.new(),
+        wt_events: list.new(),
+    )
+    let mut client = native_client(9501)
+    establish_native(mut client, mut server, lim, b"fresh.test", b"/live", None)
+    let tr_stale = track(ns1(b"fresh"), b"stale")
+    let tr_ctrl = track(ns1(b"fresh"), b"ctrl")
+    let tr_live = track(ns1(b"fresh"), b"live")
+    let mut ctrl_sub_id: moq.RequestId = RequestId(0)
+    if let Some(mut cs) = client.sess {
+        let _ = result
+            .unwrap(moq.subscribe_with(
+            mut cs,
+            mut client.io,
+            10,
+            clone(tr_stale),
+            NoFilter,
+            10,
+            Ascending,
+            50,
+            50,
+            None,
+        ))
+        ctrl_sub_id = result
+            .unwrap(moq.subscribe_with(
+            mut cs,
+            mut client.io,
+            10,
+            clone(tr_ctrl),
+            NoFilter,
+            20,
+            Ascending,
+            0,
+            0,
+            None,
+        ))
+        let _ = result
+            .unwrap(moq.subscribe_with(
+            mut cs,
+            mut client.io,
+            10,
+            clone(tr_live),
+            NoFilter,
+            20,
+            Ascending,
+            500,
+            500,
+            None,
+        ))
+    }
+    settle_pair(mut client, mut server, 11)
+    accept_all_subscribes(mut server)
+    settle_pair(mut client, mut server, 12)
+    let mut ack: List[quic.Event] = list.new()
+    quic.timeout(mut client.io.driver.q, mut ack, 30 * MS_NS)
+    settle_pair(mut client, mut server, 30 * MS_NS)
+    list.clear(mut client.events)
+    // Slow reader stops reading/ACKing. At t0 = 100 ms, fill QUIC send_bytes and saturate
+    // MoQ's max_buffered retry queue with stale-bound bodies on tr_stale (50 ms timeout).
+    let t0 = 100 * MS_NS
+    if let Some(mut ss) = server.sess {
+        for g in 1u64 .. 4 {
+            result
+                .unwrap(moq.publish_at(
+                mut ss,
+                mut server.io,
+                t0,
+                t0,
+                make_obj(
+                    clone(tr_stale),
+                    g,
+                    0,
+                    0,
+                    Subgroup,
+                    10,
+                    make_tagged_payload(int.truncate(g), 900),
+                ),
+                true,
+            ))
+        }
+        // Pack the retry queue tightly against max_buffered with small queued chunks on group 4,
+        // stopping before self-aborting group 4 so stale bodies saturate max_buffered.
+        for oid in 0u64 .. 24 {
+            if lim.max_buffered - moq.pending_send_bytes(ss) < 400 {
+                break
+            }
+            result
+                .unwrap(moq.publish_at(
+                mut ss,
+                mut server.io,
+                t0,
+                t0,
+                make_obj(clone(tr_stale), 4, 0, oid, Subgroup, 10, make_tagged_payload(0x04, 64)),
+                false,
+            ))
+        }
+        if moq.pending_send_bytes(ss) == 0 || lim.max_buffered - moq.pending_send_bytes(ss) >= 400 {
+            fail("slow reader backlog did not saturate the retry queue")
+        }
+    }
+    // At t1 = 200 ms (100 ms > 50 ms timeout), every queued tr_stale body is stale.
+    // Issue request control (PUBLISH_DONE, URGENCY_REQUEST=1) and session control (GOAWAY,
+    // URGENCY_CONTROL=0) while the retry queue is saturated by stale bodies, then publish a
+    // current live object and poll timeouts.
+    let t1 = 200 * MS_NS
+    let redirect = b"moqt://next.test/live"
+    if let Some(mut ss) = server.sess {
+        moq.end_track(mut ss, mut server.io, clone(tr_ctrl), moq.DONE_TRACK_ENDED)
+        result.unwrap(moq.send_goaway(mut ss, mut server.io, clone(redirect), 1000))
+        result
+            .unwrap(moq.publish_at(
+            mut ss,
+            mut server.io,
+            t1,
+            t1,
+            make_obj(clone(tr_live), 10, 0, 0, Subgroup, 10, make_tagged_payload(0x42, 900)),
+            true,
+        ))
+        let _ = moq.poll(mut ss, mut server.io, t1)
+    }
+    // Drain packet-by-packet in wire order, recording arrival order of:
+    //   0 = Event.Goaway (URGENCY_CONTROL=0)
+    //   1 = Event.Done on tr_ctrl (URGENCY_REQUEST=1)
+    //   2 = Event.Received on tr_live (URGENCY_OBJECT=2)
+    let mut wire: Bytes = list.with_capacity(64 * 1200)
+    let mut packets: List[quic.Output] = list.with_capacity(65)
+    let mut order_seen: Bytes = list.new()
+    let mut saw_uri = b""
+    let mut ctrl_done_code: Option[u64] = None
+    let mut stale_delivered = 0u64
+    let mut saw_live_tag = false
+    let mut closed_code: Option[u64] = None
+    let mut now = t1
+    for _ in 0u64 .. 400 {
+        list.clear(mut wire)
+        list.clear(mut packets)
+        let _ = quic.poll(mut server.io.driver.q, mut wire, mut packets, now)
+        let mut sent = 0u64
+        for output in packets {
+            if let Transmit(..) = output {
+                sent += 1
+            }
+        }
+        quic.committed(mut server.io.driver.q, now, sent)
+        for output in packets {
+            if let Transmit(at: at, len: len, ..) = output {
+                let mut qev: List[quic.Event] = list.new()
+                quic.receive_datagram(
+                    mut client.io.driver.q,
+                    mut qev,
+                    now,
+                    MOQ_SERVER_ADDR,
+                    0,
+                    mut wire,
+                    at,
+                    len,
+                )
+                if let Some(mut cs) = client.sess {
+                    let mut tevs: List[moq.AddressedEvent] = list.new()
+                    moq.native_events(mut client.io.driver, qev, mut tevs)
+                    let before = list.len(client.events)
+                    moq.receive(mut cs, mut client.io, now, tevs, mut client.events)
+                    for k in before .. list.len(client.events) {
+                        match client.events[k] {
+                            Goaway(uri: u, ..) => {
+                                saw_uri = clone(u)
+                                list.push(mut order_seen, 0)
+                            },
+                            Done(id: id, code: code) => {
+                                if id == ctrl_sub_id {
+                                    ctrl_done_code = Some(code)
+                                    list.push(mut order_seen, 1)
+                                }
+                            },
+                            Received(object: o, ..) => {
+                                if o.track == tr_stale {
+                                    stale_delivered += 1
+                                } else if o.track == tr_live {
+                                    if o.group == 10
+                                        && quic.payload_len(o.payload) == 900
+                                        && quic.payload_bytes(o.payload)[0] == 0x42 {
+                                        saw_live_tag = true
+                                    }
+                                    list.push(mut order_seen, 2)
+                                }
+                            },
+                            Closed(code: code) => {
+                                closed_code = Some(code)
+                            },
+                            moq.Setup(..)
+                                | moq.Subscribe(..)
+                                | moq.Publish(..)
+                                | moq.Fetch(..)
+                                | moq.TrackStatus(..)
+                                | moq.PublishNamespace(..)
+                                | moq.SubscribeNamespace(..)
+                                | moq.SubscribeTracks(..)
+                                | moq.Unknown(..)
+                                | moq.Malformed(..)
+                                | moq.NewGroup(..) => {},
+                        }
+                    }
+                }
+            }
+        }
+        let _ = deliver_peer(mut client, mut server, MOQ_CLIENT_ADDR, now, mut wire, mut packets)
+        if sent == 0 {
+            now += 10 * MS_NS
+            list.clear(mut wire)
+            list.clear(mut packets)
+            let _ = quic.poll(mut server.io.driver.q, mut wire, mut packets, now)
+            let mut more = false
+            for output in packets {
+                if let Transmit(..) = output {
+                    more = true
+                }
+            }
+            if !more {
+                break
+            }
+        } else {
+            now += MS_NS
+        }
+    }
+    if closed_code != None {
+        fail("stale body backlog caused the session to close instead of delivering GOAWAY")
+    }
+    if saw_uri != redirect {
+        fail("GOAWAY redirect URI was lost behind stale body backlog")
+    }
+    if ctrl_done_code != Some(moq.DONE_TRACK_ENDED) {
+        fail("request-stream PUBLISH_DONE was lost or reset behind stale body backlog")
+    }
+    if order_seen != b"\x00\x01\x02" {
+        let mut msg = "control/request did not overtake object traffic: got "
+        for b in order_seen {
+            string.push_uint(mut msg, int.widen(b), 10, 0, '0')
+            string.push(mut msg, ",")
+        }
+        fail(take msg)
+    }
+    if stale_delivered != 0 {
+        fail("stale bodies past OBJECT/SUBGROUP_DELIVERY_TIMEOUT were delivered")
+    }
+    if !saw_live_tag {
+        fail("current live object was lost")
+    }
+    if let Some(ss) = server.sess {
+        if moq.timed_out_objects(ss) == 0 || moq.timed_out_subgroups(ss) == 0 {
+            fail("timed-out stale backlog was not accounted in object and subgroup counters")
+        }
+    }
+    // Reconnect: following GOAWAY while the old slow session remains open, client establishes
+    // a new session to the target server and receives fresh traffic cleanly.
+    let mut client2 = native_client(9503)
+    let mut server2 = native_server(9504, lim)
+    establish_native(mut client2, mut server2, lim, b"next.test", b"/live", None)
+    if let Some(mut cs2) = client2.sess {
+        let _ = result
+            .unwrap(moq.subscribe_with(
+            mut cs2,
+            mut client2.io,
+            10,
+            clone(tr_live),
+            NoFilter,
+            10,
+            Ascending,
+            500,
+            500,
+            None,
+        ))
+    }
+    settle_pair(mut client2, mut server2, 11)
+    accept_all_subscribes(mut server2)
+    settle_pair(mut client2, mut server2, 12)
+    list.clear(mut client2.events)
+    if let Some(mut ss2) = server2.sess {
+        result
+            .unwrap(moq.publish_at(
+            mut ss2,
+            mut server2.io,
+            20,
+            20,
+            make_obj(clone(tr_live), 11, 0, 0, Subgroup, 10, b"reconnected"),
+            true,
+        ))
+    }
+    settle_pair(mut client2, mut server2, 21)
+    let got2 = received_objects(client2.events)
+    if list.len(got2) != 1
+        || got2[0].group != 11
+        || quic.payload_bytes(got2[0].payload) != b"reconnected" {
+        fail("reconnect after GOAWAY did not deliver fresh live object")
+    }
+    Ok(())
+}

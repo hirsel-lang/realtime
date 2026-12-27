@@ -246,6 +246,7 @@ fn mark_tx_subgroup_dead(mut s: Session, stream: LinkStream) {
 
 fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Option[u64] {
     let mut next: Option[u64] = None
+    let mut freed = false
     // Check queued outgoing object deadlines first (MOQ-5 object timer).
     let mut j = 0u64
     while j < list.len(s.outgoing.rows) {
@@ -256,6 +257,7 @@ fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Opt
                     let reliable = s.outgoing.rows[j].reliable
                     abort_buffered(mut s, mut io, st, reliable)
                     s.timed_out_objects += 1
+                    freed = true
                 } else {
                     // An object expires once its elapsed time exceeds the timeout (§5.2).
                     let wake = int.saturating_add(at, 1)
@@ -283,6 +285,7 @@ fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Opt
                     drop_outgoing(mut s, st)
                     mark_tx_subgroup_dead(mut s, st)
                     s.timed_out_subgroups += 1
+                    freed = true
                 } else {
                     next = match next {
                         None => Some(at),
@@ -295,6 +298,9 @@ fn poll_subgroup_timeouts[D](mut s: Session, mut io: LinkIo[D], now: u64) -> Opt
                 i += 1
             },
         }
+    }
+    if freed {
+        flush_priority_outgoing(mut s, mut io)
     }
     next
 }

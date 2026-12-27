@@ -1280,6 +1280,244 @@ fn cache_bounded_and_fetch_served() -> Result[(), ()] {
     if !saw_tail {
         fail("FETCH reported the uncached tail of a cached group as nonexistent")
     }
+    // Late group behind the eviction floor (group 2 <= evicted_through on tr_a):
+    // forwarded live on a fresh subgroup, never re-enters cache and never evicts newer groups.
+    list.clear(mut rig.peers[sub_i].events)
+    list.clear(mut rig.events)
+    let tr_a_bytes_before_late = moq.relay_track_bytes(rig.r, clone(sc), clone(tr_a))
+    peer_publish(
+        mut rig.peers[pub_i],
+        90,
+        make_obj(clone(tr_a), 2, 1, 1, Subgroup, 10, make_tagged_payload(22, 120)),
+        true,
+    )
+    rig_settle(mut rig, 92, true)
+    let mut saw_late_live = false
+    for o in received_objects(rig.peers[sub_i].events) {
+        if o.track == tr_a && o.group == 2 && o.id == 1 {
+            saw_late_live = true
+        }
+    }
+    if !saw_late_live {
+        fail("late group behind eviction floor was not forwarded live")
+    }
+    if moq.relay_track_bytes(rig.r, clone(sc), clone(tr_a)) != tr_a_bytes_before_late {
+        fail("late group behind eviction floor mutated cache accounting")
+    }
+    list.clear(mut rig.peers[fetch_sub].events)
+    let _ = peer_fetch(mut rig.peers[fetch_sub], 94, clone(tr_a), loc(2, 0), loc(2, 1))
+    rig_settle(mut rig, 96, true)
+    if list.len(received_objects(rig.peers[fetch_sub].events)) != 0 {
+        fail("late group behind eviction floor resurrected into cache")
+    }
+    // Live-edge protection, self-eviction guard, full-group non-eviction, and oversize skip.
+    let tr_edge = track(ns1(b"m9"), b"edge")
+    let tr_self = track(ns1(b"m9"), b"self")
+    let tr_full = track(ns1(b"m9"), b"full")
+    let tr_over = track(ns1(b"m9"), b"over")
+    let one = moq
+        .object_logical_size(make_obj(
+        clone(tr_edge),
+        1,
+        0,
+        0,
+        Subgroup,
+        10,
+        make_tagged_payload(1, 200),
+    ))
+    // 1. Live edge protected from late group when cache_groups = 1 (evicted_through == None)
+    //    and live group protected from self-eviction when 2nd object exceeds per_track_cache_bytes.
+    let rlim_edge = moq.RelayLimits(
+        cache_groups: 1,
+        cache_bytes: one * 8,
+        per_track_cache_bytes: one + one / 2,
+        max_objects_per_group: 2,
+        max_object_bytes: one + 64,
+    )
+    let mut rig_e = new_relay_rig(1411, lim, rlim_edge, 8)
+    let sc_e = moq.default_scope(b"cache.test", b"/m9-edge")
+    let pub_e = rig_add_peer(mut rig_e, 1412, Publisher, clone(sc_e), lim, 0)
+    let sub_e = rig_add_peer(mut rig_e, 1413, Subscriber, clone(sc_e), lim, 10)
+    let _ = peer_subscribe(mut rig_e.peers[sub_e], 20, clone(tr_edge), NoFilter, 10, None)
+    let _ = peer_subscribe(mut rig_e.peers[sub_e], 21, clone(tr_self), NoFilter, 10, None)
+    let _ = peer_subscribe(mut rig_e.peers[sub_e], 22, clone(tr_over), NoFilter, 10, None)
+    rig_settle(mut rig_e, 23, true)
+    let _ = peer_accept_subscribes(mut rig_e.peers[pub_e])
+    rig_settle(mut rig_e, 24, true)
+    // tr_edge: publish group 10, then late group 9 -> group 9 forwarded live, group 10 stays cached.
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        30,
+        make_obj(clone(tr_edge), 10, 0, 0, Subgroup, 10, make_tagged_payload(10, 200)),
+        true,
+    )
+    rig_settle(mut rig_e, 31, true)
+    list.clear(mut rig_e.events)
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        32,
+        make_obj(clone(tr_edge), 9, 0, 0, Subgroup, 10, make_tagged_payload(9, 200)),
+        true,
+    )
+    rig_settle(mut rig_e, 33, true)
+    for ev in rig_e.events {
+        if let Evicted(track: et, ..) = ev {
+            if et == tr_edge {
+                fail("late group evicted the live edge at cache_groups = 1")
+            }
+        }
+    }
+    let fetch_e = rig_add_peer(mut rig_e, 1414, Subscriber, clone(sc_e), lim, 34)
+    let _ = peer_fetch(mut rig_e.peers[fetch_e], 38, clone(tr_edge), loc(9, 0), loc(10, 0))
+    rig_settle(mut rig_e, 40, true)
+    let got_edge = received_objects(rig_e.peers[fetch_e].events)
+    if list.len(got_edge) != 1 || got_edge[0].group != 10 {
+        fail("late group replaced the live edge in cache")
+    }
+    // tr_self: per_track_cache_bytes fits 1 object (one * 1.5), NOT 2 -> (1, 1) arrives live,
+    // does NOT self-evict group 1, and (1, 0) remains cached.
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        42,
+        make_obj(clone(tr_self), 1, 0, 0, Subgroup, 10, make_tagged_payload(10, 200)),
+        false,
+    )
+    rig_settle(mut rig_e, 43, true)
+    list.clear(mut rig_e.events)
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        44,
+        make_obj(clone(tr_self), 1, 0, 1, Subgroup, 10, make_tagged_payload(11, 200)),
+        true,
+    )
+    rig_settle(mut rig_e, 45, true)
+    for ev in rig_e.events {
+        if let Evicted(track: et, ..) = ev {
+            if et == tr_self {
+                fail("second object in the live group self-evicted the live group")
+            }
+        }
+    }
+    list.clear(mut rig_e.peers[fetch_e].events)
+    let _ = peer_fetch(mut rig_e.peers[fetch_e], 46, clone(tr_self), loc(1, 0), loc(1, 1))
+    rig_settle(mut rig_e, 48, true)
+    let got_self = received_objects(rig_e.peers[fetch_e].events)
+    if list.len(got_self) != 1 || got_self[0].group != 1 || got_self[0].id != 0 {
+        fail(
+            "live group lost its cached object (1, 0) when (1, 1) did not fit per_track_cache_bytes",
+        )
+    }
+    // tr_over: oversize object (> max_object_bytes) is forwarded live without evicting group 1.
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        50,
+        make_obj(clone(tr_over), 1, 0, 0, Subgroup, 10, make_tagged_payload(1, 200)),
+        true,
+    )
+    rig_settle(mut rig_e, 51, true)
+    list.clear(mut rig_e.events)
+    list.clear(mut rig_e.peers[sub_e].events)
+    peer_publish(
+        mut rig_e.peers[pub_e],
+        52,
+        make_obj(clone(tr_over), 2, 0, 0, Subgroup, 10, make_tagged_payload(2, 400)),
+        true,
+    )
+    rig_settle(mut rig_e, 53, true)
+    let mut saw_over_live = false
+    for o in received_objects(rig_e.peers[sub_e].events) {
+        if o.track == tr_over && o.group == 2 && o.id == 0 {
+            saw_over_live = true
+        }
+    }
+    if !saw_over_live {
+        fail("oversize object was not forwarded live")
+    }
+    for ev in rig_e.events {
+        if let Evicted(track: et, ..) = ev {
+            if et == tr_over {
+                fail("oversize object evicted an existing cached group")
+            }
+        }
+    }
+    list.clear(mut rig_e.peers[fetch_e].events)
+    let _ = peer_fetch(mut rig_e.peers[fetch_e], 54, clone(tr_over), loc(1, 0), loc(2, 0))
+    rig_settle(mut rig_e, 56, true)
+    let got_over = received_objects(rig_e.peers[fetch_e].events)
+    if list.len(got_over) != 1 || got_over[0].group != 1 {
+        fail("oversize object entered cache or displaced group 1")
+    }
+    // 2. Full group (len == max_objects_per_group = 2): a 3rd Normal object arrives live and does
+    //    NOT evict group 1 even though used + charge > per_track_cache_bytes.
+    let rlim_full = moq.RelayLimits(
+        cache_groups: 2,
+        cache_bytes: one * 8,
+        per_track_cache_bytes: one * 3 + one / 2,
+        max_objects_per_group: 2,
+        max_object_bytes: one + 64,
+    )
+    let mut rig_f = new_relay_rig(1421, lim, rlim_full, 8)
+    let sc_f = moq.default_scope(b"cache.test", b"/m9-full")
+    let pub_f = rig_add_peer(mut rig_f, 1422, Publisher, clone(sc_f), lim, 0)
+    let sub_f = rig_add_peer(mut rig_f, 1423, Subscriber, clone(sc_f), lim, 10)
+    let _ = peer_subscribe(mut rig_f.peers[sub_f], 20, clone(tr_full), NoFilter, 10, None)
+    rig_settle(mut rig_f, 21, true)
+    let _ = peer_accept_subscribes(mut rig_f.peers[pub_f])
+    rig_settle(mut rig_f, 22, true)
+    peer_publish(
+        mut rig_f.peers[pub_f],
+        30,
+        make_obj(clone(tr_full), 1, 0, 0, Subgroup, 10, make_tagged_payload(1, 200)),
+        true,
+    )
+    peer_publish(
+        mut rig_f.peers[pub_f],
+        31,
+        make_obj(clone(tr_full), 2, 0, 0, Subgroup, 10, make_tagged_payload(20, 200)),
+        false,
+    )
+    peer_publish(
+        mut rig_f.peers[pub_f],
+        32,
+        make_obj(clone(tr_full), 2, 0, 1, Subgroup, 10, make_tagged_payload(21, 200)),
+        false,
+    )
+    rig_settle(mut rig_f, 33, true)
+    list.clear(mut rig_f.events)
+    list.clear(mut rig_f.peers[sub_f].events)
+    peer_publish(
+        mut rig_f.peers[pub_f],
+        34,
+        make_obj(clone(tr_full), 2, 0, 2, Subgroup, 10, make_tagged_payload(22, 200)),
+        true,
+    )
+    rig_settle(mut rig_f, 35, true)
+    let mut saw_full_live = false
+    for o in received_objects(rig_f.peers[sub_f].events) {
+        if o.track == tr_full && o.group == 2 && o.id == 2 {
+            saw_full_live = true
+        }
+    }
+    if !saw_full_live {
+        fail("object past max_objects_per_group was not forwarded live")
+    }
+    for ev in rig_f.events {
+        if let Evicted(track: et, ..) = ev {
+            if et == tr_full {
+                fail("object past max_objects_per_group evicted group 1 before checking group cap")
+            }
+        }
+    }
+    let fetch_f = rig_add_peer(mut rig_f, 1424, Subscriber, clone(sc_f), lim, 36)
+    let _ = peer_fetch(mut rig_f.peers[fetch_f], 40, clone(tr_full), loc(1, 0), loc(2, 2))
+    rig_settle(mut rig_f, 42, true)
+    let got_full = received_objects(rig_f.peers[fetch_f].events)
+    if list.len(got_full) != 3
+        || got_full[0].group != 1
+        || got_full[1].group != 2
+        || got_full[2].group != 2 {
+        fail("full-group drop evicted group 1 instead of preserving (1,0), (2,0), (2,1)")
+    }
     Ok(())
 }
 
