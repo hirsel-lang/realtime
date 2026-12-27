@@ -558,7 +558,7 @@ fn app_holds(conn: Conn, k: u64) -> bool noalloc {
     match conn.sessions[k].phase {
         Asked(_) => true,
         Live => true,
-        _ => false,
+        Reading | Held(..) | Unsent(..) | Awaiting(..) => false,
     }
 }
 
@@ -569,7 +569,7 @@ fn counts_live(conn: Conn, k: u64) -> bool noalloc {
     match conn.sessions[k].phase {
         Asked(_) => true,
         Live => true,
-        _ => false,
+        Reading | Held(..) | Unsent(..) | Awaiting(..) => false,
     }
 }
 
@@ -829,12 +829,29 @@ pub fn receive(
                 if let Some(i) = conn_index_counted(mut w, c) {
                     let pin_refused = match cause {
                         Refused(Pin) => true,
-                        _ => false,
+                        quic.Transport(..)
+                            | quic.Application(..)
+                            | quic.Idle
+                            | quic.Reset
+                            | quic.Refused(
+                                quic.Version
+                                    | quic.Alpn
+                                    | quic.Pin
+                                    | quic.Limit(..)
+                                    | quic.Token
+                                    | quic.Certificate,
+                            ) => false,
                     }
                     drop_conn(mut w, i, pin_refused, mut out)
                 }
             },
-            _ => (),
+            quic.Opened(..)
+                | quic.Readable(..)
+                | quic.EarlyDataRejected(..)
+                | quic.Reset(..)
+                | quic.Stopped(..)
+                | quic.Datagram(..)
+                | quic.DatagramRoomChanged(..) => (),
         }
     }
 }

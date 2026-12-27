@@ -60,7 +60,7 @@ fn fec_protect(mut p: PeerSession, t: u64, si: u64, limit: u8) -> bool {
             Ok(full) => full,
             Error(Packet) => false,
             Error(Long) => false,
-            Error(_) => {
+            Error(rtp.fec.Stream | rtp.fec.Span) => {
                 rtp.fec.clear(mut fec.group)
                 match rtp.fec.protect(mut fec.group, map, p.pkt, limit) {
                     Ok(full) => full,
@@ -100,7 +100,7 @@ fn fec_send(
             Ok(()) if list.len(buf) > 0 => {
                 repair = Some((ssrc, seq, ts, list.len(buf)))
             },
-            _ => rtp.fec.clear(mut fec.group),
+            Ok(..) | Error(..) => rtp.fec.clear(mut fec.group),
         }
     }
     let staged = match repair {

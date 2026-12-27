@@ -204,7 +204,7 @@ pub fn handle_local_nack(
         let idx: u64 = int.widen(seq)
         let hit = match rtp.history.get(mut a.repair.layers[hi].history, idx, now.ns, 0) {
             Found(_) => true,
-            _ => false,
+            rtp.history.Missing | rtp.history.Throttled | rtp.history.BeforeSwitch => false,
         }
         if hit {
             answered += 1
@@ -317,7 +317,7 @@ pub fn on_remote_nack(
                 Some(p) => Some(quic.payload_share(p)),
                 None => None,
             },
-            _ => None,
+            rtp.history.Missing | rtp.history.Throttled | rtp.history.BeforeSwitch => None,
         }
         match take pkt_opt {
             Some(take pkt) => {

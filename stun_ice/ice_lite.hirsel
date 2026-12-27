@@ -147,7 +147,7 @@ fn incoming_check(
             Some(r),
         ) if p > 0 && p <= 0x7effffff && (!msg.nominate || r.role == Controlling) => Ok(msg),
         (None, None) if !msg.nominate => Ok(msg), // RFC 7675 consent probe
-        _ => Error(BadCheck),
+        (None | Some(..), None | Some(..)) => Error(BadCheck),
     }
 }
 

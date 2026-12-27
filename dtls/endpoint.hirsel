@@ -479,7 +479,7 @@ fn record_failure(e: RecordError) -> Failure {
         Schedule(s) => Alert(HANDSHAKE_FAILURE, Schedule(s)),
         SequenceExhausted => Alert(HANDSHAKE_FAILURE, Packet(Range)),
         Closed(c) => Alert(HANDSHAKE_FAILURE, Closed(c)),
-        _ => Alert(HANDSHAKE_FAILURE, Packet(TooLong)),
+        dtls.DatagramFull | dtls.InvalidRecord => Alert(HANDSHAKE_FAILURE, Packet(TooLong)),
     }
 }
 
@@ -503,7 +503,7 @@ fn record_error(e: RecordError) -> DtlsError {
         Schedule(s) => Schedule(s),
         Closed(c) => Closed(c),
         SequenceExhausted => Packet(Range),
-        _ => Packet(TooLong),
+        dtls.DatagramFull | dtls.InvalidRecord => Packet(TooLong),
     }
 }
 
@@ -539,7 +539,7 @@ fn suite_hash(suite: schedule.Suite12, data: Bytes) -> Bytes {
                 list.push(mut out, d[i])
             }
         },
-        _ => {
+        Aes128GcmSha256 | ChaCha20Poly1305Sha256 => {
             let d = std.sha256.hash(data)
             for i in 0u64 .. 32 {
                 list.push(mut out, d[i])
@@ -733,7 +733,7 @@ fn wake(e: Endpoint) -> Poll {
         if let Some(d) = e.deadline {
             at = match at {
                 Some(t) if t < d => Some(t),
-                _ => Some(d),
+                None | Some(..) => Some(d),
             }
         }
     }

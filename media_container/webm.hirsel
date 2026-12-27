@@ -57,7 +57,13 @@ fn read_vint(input: Bytes, at: u64, limit: u64, max_width: u64) -> Result[Vint, 
     let value = std.cursor.ebml_vint(mut c)
         ?=> |e| match e {
             Short => Truncated,
-            _ => InvalidVint,
+            std.cursor.Bounds
+                | std.cursor.Width
+                | std.cursor.Overflow
+                | std.cursor.NonCanonical
+                | std.cursor.Invalid
+                | std.cursor.Trailing
+                | std.cursor.Limit => InvalidVint,
         }
     Ok(Vint(value: value, width: width, unknown: value == (1u64 << (7 * width)) - 1))
 }

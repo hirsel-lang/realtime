@@ -2,7 +2,7 @@ fn next_wake(mut e: dtls.Endpoint, r: Random, now: u64) -> u64 {
     let mut out: Bytes = list.with_capacity(1200)
     match dtls.poll(mut e, now, r, mut out) {
         Ok(WakeAt(at)) => at,
-        _ => fail("expected WakeAt"),
+        Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => fail("expected WakeAt"),
     }
 }
 
@@ -148,9 +148,54 @@ fn pins_at_deadline() {
     let receive = dtls.receive(mut receiving, deadline, rr, b"", mut data)
     match (poll, receive) {
         (Error(Closed(Timeout)), Error(Closed(Timeout))) if out == b"" && data == b"" => (),
-        (Error(Closed(Timeout)), _) => fail("receive accepted a pin at the handshake deadline"),
         (
-            _,
+            Error(Closed(Timeout)),
+            Ok(..)
+                | Error(
+                    Config
+                        | dtls.CookieSettings(..)
+                        | dtls.TransportProfile(..)
+                        | dtls.Setup
+                        | Fingerprint
+                        | dtls.Closed(
+                            dtls.Local
+                                | dtls.PeerClosed
+                                | dtls.PeerAlert(..)
+                                | dtls.SentAlert(..)
+                                | dtls.Timeout,
+                        )
+                        | dtls.NotConnected
+                        | dtls.Taken
+                        | dtls.NoSrtp
+                        | dtls.Key(..)
+                        | dtls.Schedule(..)
+                        | dtls.Packet(..)
+                        | dtls.Capacity(..),
+                )
+        ) => fail("receive accepted a pin at the handshake deadline"),
+        (
+            Ok(..)
+                | Error(
+                    Config
+                        | dtls.CookieSettings(..)
+                        | dtls.TransportProfile(..)
+                        | dtls.Setup
+                        | Fingerprint
+                        | dtls.Closed(
+                            dtls.Local
+                                | dtls.PeerClosed
+                                | dtls.PeerAlert(..)
+                                | dtls.SentAlert(..)
+                                | dtls.Timeout,
+                        )
+                        | dtls.NotConnected
+                        | dtls.Taken
+                        | dtls.NoSrtp
+                        | dtls.Key(..)
+                        | dtls.Schedule(..)
+                        | dtls.Packet(..)
+                        | dtls.Capacity(..),
+                ),
             Error(Closed(Timeout)),
         ) => fail("poll accepted a pin or issued a flight at the handshake deadline"),
         _ => fail("poll and receive did not enforce the absolute deadline"),

@@ -74,7 +74,7 @@ pub fn canon_clock(c: sdp.Codec) -> u32 {
     match c {
         Opus => 48000,
         Red => 48000,
-        _ => 90000,
+        sdp.Vp8 | sdp.Vp9 | sdp.H264 | sdp.Av1 | sdp.Rtx | sdp.Ulpfec | sdp.Flexfec => 90000,
     }
 }
 
@@ -116,7 +116,7 @@ pub fn canon_formats() -> List[sdp.Format] {
         let channels: u8 = match codec {
             Opus => 2,
             Red => 2,
-            _ => 0,
+            sdp.Vp8 | sdp.Vp9 | sdp.H264 | sdp.Av1 | sdp.Rtx | sdp.Ulpfec | sdp.Flexfec => 0,
         }
         let nack = codec != Opus
             && codec != Red

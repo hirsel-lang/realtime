@@ -74,7 +74,7 @@ pub fn new(config: Config) -> Jitter {
 fn video(j: Jitter) -> bool {
     match j.config.codec {
         Opus => false,
-        _ => true
+        depack.Vp8 | depack.Vp9 | depack.H264 | depack.Av1 => true
     }
 }
 
@@ -131,7 +131,7 @@ pub fn push(
     }
     let index = match rtp.seq.estimate(j.highest, seq) {
         Index(i) => i,
-        _ => return
+        rtp.seq.Before | rtp.seq.Beyond => return
     }
     if index < j.floor {
         if j.fixed || j.highest - index >= j.config.window {
@@ -272,7 +272,7 @@ fn run(j: Jitter, ts: u32, now_us: u64, finishing: bool) -> Option[Run] {
         }
         let opus = match j.config.codec {
             Opus => true,
-            _ => false
+            depack.Vp8 | depack.Vp9 | depack.H264 | depack.Av1 => false
         }
         if marker || opus {
             return Some(Run(count: k + 1, complete: true))
@@ -335,7 +335,7 @@ fn advance(mut j: Jitter, now_us: u64, finishing: bool, mut out: List[Event]) {
         }
         let opus = match j.config.codec {
             Opus => true,
-            _ => false
+            depack.Vp8 | depack.Vp9 | depack.H264 | depack.Av1 => false
         }
         let begins = match j.prev {
             Some(e) => opus || e.ts != ts || e.marker,

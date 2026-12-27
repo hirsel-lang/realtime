@@ -56,7 +56,7 @@ pub fn record_header(
             ClientHelloOnly if datagram[start] != 1 => {
                 return None
             },
-            _ => (),
+            BeforeServerHello | ClientHelloOnly => (),
         }
     }
     Some(RecordHeader(

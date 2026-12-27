@@ -34,7 +34,7 @@ fn tx_read_more[D](
                 }
             },
             Error(StreamReset(code)) => return (true, Some(code)),
-            Error(_) => return (false, None),
+            Error(moq.Refused(..)) => return (false, None),
         }
     }
 }

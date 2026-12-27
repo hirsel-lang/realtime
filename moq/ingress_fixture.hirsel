@@ -125,7 +125,7 @@ fn fixture_request(
             }
             close(mut a, mut io, ERR_INTERNAL_ERROR, b"")
         },
-        _ => fail("request byte scope refused"),
+        Ok(..) | Error(..) => fail("request byte scope refused"),
     }
     let expected = if row == CountedNoCell {
         0u64
@@ -175,7 +175,12 @@ pub fn ingress_fixture(
     io.ops.close = match row {
         BadType => bad_header_close,
         ShortFin => short_header_close,
-        _ => internal_header_close,
+        moq.BOnly
+            | moq.NoCell
+            | moq.CountedNoCell
+            | moq.Checked
+            | moq.NoSteps
+            | moq.CancelDecode => internal_header_close,
     }
     let code = if row == Checked || row == NoSteps || row == CountedNoCell {
         fixture_request(mut a, mut io, row, expected_site, mut out)

@@ -119,14 +119,22 @@ fn knode_apply(
                 shape: sh,
                 via: via,
             ),
-            _ => clone(c),
+            router.Done
+                | router.Bound(..)
+                | router.Stopped(..)
+                | router.Collision(..)
+                | router.Extended(..) => clone(c),
         },
         Publish(room: room, who: who, section: sec, id: id, shape: _) => match ans {
             Shaped(
                 id: assigned,
                 shape: sh,
             ) => Publish(room: room, who: who, section: sec, id: assigned, shape: Some(sh)),
-            _ => clone(c),
+            router.Done
+                | router.Bound(..)
+                | router.Stopped(..)
+                | router.Collision(..)
+                | router.Extended(..) => clone(c),
         },
         other => clone(other),
     }
@@ -204,7 +212,11 @@ fn knode_publish_synthetic(
     ))
     match ans {
         Shaped(id: assigned, shape: _) => assigned,
-        _ => id,
+        router.Done
+            | router.Bound(..)
+            | router.Stopped(..)
+            | router.Collision(..)
+            | router.Extended(..) => id,
     }
 }
 
@@ -360,7 +372,15 @@ fn knode_pump(mut n: KNode, mut hub: cascade.LinkHub, now_ns: u64) {
                         Key(room: room, publication: pub_id, encoding: enc, why: why) => {
                             list.push(mut n.keys_seen, (room, pub_id, enc, why))
                         },
-                        _ => (),
+                        router.RemoteMedia(..)
+                            | router.Wanted(..)
+                            | router.Demand(..)
+                            | router.Layers(..)
+                            | router.Score(..)
+                            | router.Ask(..)
+                            | router.Reply(..)
+                            | router.Offer(..)
+                            | router.Shut(..) => (),
                     }
                 }
             }

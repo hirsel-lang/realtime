@@ -176,7 +176,25 @@ fn check_setup(offer: dtls.Setup, answer: dtls.Setup, expected: Option[schedule.
         (Ok(Client), Some(Client)) => (),
         (Ok(Server), Some(Server)) => (),
         (Error(Setup), None) => (),
-        _ => fail("setup negotiation differs from the offer/answer table"),
+        (
+            Ok(..)
+                | Error(
+                    Config
+                        | dtls.CookieSettings(..)
+                        | dtls.TransportProfile(..)
+                        | dtls.Setup
+                        | Fingerprint
+                        | dtls.Closed(..)
+                        | dtls.NotConnected
+                        | dtls.Taken
+                        | dtls.NoSrtp
+                        | dtls.Key(..)
+                        | dtls.Schedule(..)
+                        | dtls.Packet(..)
+                        | dtls.Capacity(..),
+                ),
+            _
+        ) => fail("setup negotiation differs from the offer/answer table"),
     }
 }
 

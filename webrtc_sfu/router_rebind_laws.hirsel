@@ -161,7 +161,11 @@ fn w7_reoffered(mut r: router.Router, who: peer.Gen) -> (u64, Bytes) {
                 }
                 found = Some((v, take t))
             },
-            _ => (),
+            router.Layers(..)
+                | router.Speakers(..)
+                | router.Offer(..)
+                | router.Shut(..)
+                | router.Fault(..) => (),
         }
     }
     let Some(take got) = found else {
@@ -534,7 +538,11 @@ fn offered_now(mut r: router.Router, who: peer.Gen) -> Option[(u64, sdp.Descript
                 result.unwrap(sdp.parse(t, mut d))
                 found = Some((v, take d))
             },
-            _ => (),
+            router.Layers(..)
+                | router.Speakers(..)
+                | router.Offer(..)
+                | router.Shut(..)
+                | router.Fault(..) => (),
         }
     }
     found

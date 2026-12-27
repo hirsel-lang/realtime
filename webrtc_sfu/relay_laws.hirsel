@@ -139,7 +139,21 @@ fn to_browser(mut l: Leg, now: turn.Now, rnd: Random, raw: Bytes) -> List[(Addr,
         let got = match turn.receive(mut l.cl, now, rnd, mut packet) {
             Ok(x) => x,
             Error(Closed(_)) => return taken,
-            Error(_) => fail("the browser's TURN client failed on the relay's message"),
+            Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => fail("the browser's TURN client failed on the relay's message"),
         }
         if let Data(from, d) = got {
             list.push(mut taken, (from, copy_of(list.slice(packet, d.lo, d.hi))))
@@ -170,7 +184,7 @@ fn to_relay(
                 to,
                 r,
             ) => list.push(mut sent, (relayed, to, copy_of(list.slice(packet, r.lo, r.hi)))),
-            _ => (),
+            turn.ToClient(..) | turn.Nothing => (),
         }
     }
     sent
@@ -295,7 +309,7 @@ fn peer_send(
         turn.HEADROOM + n,
     )) {
         ToClient(_, r) => to_browser(mut l, now, rnd, list.slice(slot, r.lo, r.hi)),
-        _ => list.new(),
+        turn.ToPeer(..) | turn.Reply(..) | turn.Nothing => list.new(),
     }
 }
 
@@ -487,7 +501,7 @@ fn relay_only_over(stream: bool, seed: u64) {
                         let _ = result.unwrap(peer.receive(mut p, 0, relayed, mut s, mut out))
                     }
                 },
-                _ => break,
+                Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => break,
             }
         }
         let _ = peer.poll(mut p, 0, mut out)
@@ -647,7 +661,43 @@ fn idle_relay_waits_until_shutdown(tasks: Tasks, out: Stdout) -> Result[(), turn
             )),
             UdpRecv(socket: 1, ..) => list.push(mut pending, take request),
             Accept(listener: 100) => list.push(mut pending, take request),
-            _ => fail("idle relay touched an allocation socket"),
+            Connect(..)
+                | Resolve(..)
+                | Accept(..)
+                | Recv(..)
+                | Send(..)
+                | Handshake(..)
+                | SendSecret(..)
+                | Released(..)
+                | ConnectUnix(..)
+                | ListenUnix(..)
+                | AcceptUnix(..)
+                | OpenDatagram
+                | BindDatagram(..)
+                | ConnectDatagram(..)
+                | SendDatagram(..)
+                | SendTo(..)
+                | RecvDatagram(..)
+                | Ready(..)
+                | LocalAddr(..)
+                | PeerAddr(..)
+                | UdpOpen(..)
+                | UdpRecv(..)
+                | UdpSend(..)
+                | UdpLocal(..)
+                | Hello(..)
+                | Serve(..)
+                | Verify(..)
+                | UdpTryRecv(..)
+                | Present(..)
+                | ConnectWith(..)
+                | ListenWith(..)
+                | TcpSetOption(..)
+                | TcpQuickAck(..)
+                | TcpOptions(..)
+                | TcpInfo(..)
+                | RecvStamped(..)
+                | SendStamped(..) => fail("idle relay touched an allocation socket"),
         }
     }
     if clock.idle(mut time) != Some(until) {
@@ -720,7 +770,45 @@ fn relay_net_drain(mut net: RelayNet) waits {
                 net.slow_write_closed = true
                 continue
             },
-            _ => fail("unexpected operation on the virtual TURN network"),
+            Connect(..)
+                | Resolve(..)
+                | Listen(..)
+                | Accept(..)
+                | Recv(..)
+                | Send(..)
+                | Handshake(..)
+                | SendSecret(..)
+                | Released(id: _, part: Whole | Read | Write)
+                | ConnectUnix(..)
+                | ListenUnix(..)
+                | AcceptUnix(..)
+                | OpenDatagram
+                | BindDatagram(..)
+                | ConnectDatagram(..)
+                | SendDatagram(..)
+                | SendTo(..)
+                | RecvDatagram(..)
+                | Ready(..)
+                | LocalAddr(..)
+                | PeerAddr(..)
+                | UdpOpen(..)
+                | UdpBind(..)
+                | UdpRecv(..)
+                | UdpSend(..)
+                | UdpLocal(..)
+                | Hello(..)
+                | Serve(..)
+                | Verify(..)
+                | UdpTryRecv(..)
+                | Present(..)
+                | ConnectWith(..)
+                | ListenWith(..)
+                | TcpSetOption(..)
+                | TcpQuickAck(..)
+                | TcpOptions(..)
+                | TcpInfo(..)
+                | RecvStamped(..)
+                | SendStamped(..) => fail("unexpected operation on the virtual TURN network"),
         }
         map.insert(mut net.pending, key, take op)
     }

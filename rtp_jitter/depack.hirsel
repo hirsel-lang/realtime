@@ -119,7 +119,7 @@ fn h264_starts(payload: Bytes) -> bool {
                 Ok(
                     Some(unit),
                 ) => begins_unit(unit.nal.kind, list.slice(payload, unit.start, unit.end)),
-                _ => false
+                Ok(None | Some(..)) | Error(..) => false
             }
         },
         Ok(

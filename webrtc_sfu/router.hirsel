@@ -1081,7 +1081,7 @@ fn rewrite_target(p: Publication, t: Target) -> Option[rtp.rewrite.Target] {
             let i = match p.codec {
                 Vp8 => top_t,
                 Vp9 => 4 * top_s + top_t,
-                _ => 0u8,
+                sdp.Opus | sdp.H264 | sdp.Av1 | sdp.Rtx | sdp.Red | sdp.Ulpfec | sdp.Flexfec => 0u8,
             }
             Some(Layer(source: source_id(p.id, e), target: i))
         },

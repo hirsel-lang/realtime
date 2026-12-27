@@ -126,7 +126,7 @@ fn holes_release_on_time() -> Result[(), ()] {
     expect_count(out, 1, "start not fixed at max_wait_us, or the hole at 11 released early")
     match out[0] {
         Frame(ts: _, key: true, data: _) => {},
-        _ => fail("first frame")
+        jitter.Frame(..) | jitter.Gap(..) | jitter.NeedKeyframe => fail("first frame")
     }
     jitter.poll(mut j, 34999, mut out)
     expect_count(out, 1, "hole released before 30000 µs past packet 12")
@@ -134,11 +134,11 @@ fn holes_release_on_time() -> Result[(), ()] {
     expect_count(out, 4, "hole not released at 30000 µs past packet 12")
     match out[1] {
         Gap(lo: 65547, hi: 65548) => {},
-        _ => fail("gap range for sequence 11")
+        jitter.Frame(..) | jitter.Gap(..) | jitter.NeedKeyframe => fail("gap range for sequence 11")
     }
     match out[2] {
         NeedKeyframe => {},
-        _ => fail("keyframe request after the gap")
+        jitter.Frame(..) | jitter.Gap(..) => fail("keyframe request after the gap")
     }
     match out[3] {
         Frame(ts: ts, key: false, data: _) => {
@@ -146,7 +146,7 @@ fn holes_release_on_time() -> Result[(), ()] {
                 fail("extended timestamp of sequence 12")
             }
         },
-        _ => fail("frame after the gap")
+        jitter.Frame(..) | jitter.Gap(..) | jitter.NeedKeyframe => fail("frame after the gap")
     }
     push_vp8(mut j, 11, true, 36000, mut out)
     expect_count(out, 4, "late packet accepted")

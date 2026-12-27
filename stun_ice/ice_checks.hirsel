@@ -154,7 +154,7 @@ fn set_flight(mut agent: Agent, i: u64, f: Flight) {
             Nominating(proof, _) => {
                 p.state = Nominating(proof, f)
             },
-            _ => {
+            stun_ice.Frozen | stun_ice.Waiting | stun_ice.Checking(..) | stun_ice.Failed => {
                 p.state = Checking(f)
             },
         }

@@ -367,7 +367,13 @@ fn receive_link[D](
                 send_setup(mut s, mut io, mut out)
             }
         },
-        _ => {
+        moq.Opened(..)
+            | moq.Readable(..)
+            | moq.Writable(..)
+            | moq.Acked(..)
+            | moq.Reset(..)
+            | moq.Stopped(..)
+            | moq.Datagram(..) => {
             if s.phase != Connecting {
                 on_live_event(mut s, mut io, ev, mut out)
             }
@@ -396,7 +402,7 @@ fn on_live_event[D](mut s: Session, mut io: LinkIo[D], ev: LinkEvent, mut out: L
             code: code,
         ) => on_stream_stopped(mut s, mut io, stream, code, mut out),
         Datagram(data) => on_datagram(mut s, mut io, quic.payload_share(data), mut out),
-        _ => {},
+        moq.Ready(..) | moq.InvalidProtocol | moq.Closed(..) => {},
     }
 }
 
@@ -601,7 +607,22 @@ fn on_control_message[D](
             s.goaway_received = true
             list.push(mut out, Goaway(uri: uri))
         },
-        _ => {
+        codec.Subscribe(..)
+            | codec.SubscribeOk(..)
+            | codec.PublishStateNotify(..)
+            | codec.Publish(..)
+            | codec.PublishDone(..)
+            | codec.Fetch(..)
+            | codec.TrackStatus(..)
+            | codec.PublishNamespace(..)
+            | codec.SubscribeNamespace(..)
+            | codec.SubscribeTracks(..)
+            | codec.NamespaceFound(..)
+            | codec.NamespaceDone(..)
+            | codec.PublishSkipped(..)
+            | codec.RequestUpdate(..)
+            | codec.RequestOk(..)
+            | codec.RequestError(..) => {
             fail_session(
                 mut s,
                 mut io,

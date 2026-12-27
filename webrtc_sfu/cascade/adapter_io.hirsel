@@ -221,7 +221,7 @@ fn bind(
 fn earlier_opt(a: Option[u64], b: Option[u64]) -> Option[u64] {
     match (a, b) {
         (Some(x), Some(y)) => Some(order.min(x, y)),
-        (None, _) => b,
+        (None, None | Some(..)) => b,
         _ => a,
     }
 }

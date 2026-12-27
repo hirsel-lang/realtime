@@ -254,7 +254,7 @@ pub fn target(b: Bwe) -> u64 {
     let a = delay_bps(b)
     match b.loss.state {
         DelayBased => a,
-        _ => {
+        Increasing | Decreasing => {
             let l: u64 = int.narrow(b.loss.estimate)
             order.min(a, l)
         },
@@ -589,7 +589,7 @@ fn control(mut b: Bwe, usage: Usage, r: f64, now_ns: u64) {
         Underuse => Hold,
         Normal => match b.state {
             Decrease => Hold,
-            _ => Increase,
+            Increase | Hold => Increase,
         },
     }
     match b.state {

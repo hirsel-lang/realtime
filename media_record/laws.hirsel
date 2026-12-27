@@ -5,7 +5,12 @@ fn video_fixture(codec: webrtc_sfu.sdp.Codec) -> List[Fixture] {
         Vp8 => vp8_frames(),
         Vp9 => vp9_frames(),
         H264 => h264_frames(),
-        _ => av1_frames(),
+        webrtc_sfu.sdp.Opus
+            | webrtc_sfu.sdp.Av1
+            | webrtc_sfu.sdp.Rtx
+            | webrtc_sfu.sdp.Red
+            | webrtc_sfu.sdp.Ulpfec
+            | webrtc_sfu.sdp.Flexfec => av1_frames(),
     }
 }
 
@@ -116,7 +121,23 @@ fn loss_asks_a_key_frame_and_skips_to_it() -> Result[(), ()] {
                     encoding: 0,
                     why: Loss,
                 ) => p.to == 0 && room == ROOM && pub_id == VIDEO,
-                _ => false,
+                webrtc_sfu.router.Media(..)
+                    | webrtc_sfu.router.RemoteMedia(..)
+                    | webrtc_sfu.router.Wanted(..)
+                    | webrtc_sfu.router.Demand(..)
+                    | webrtc_sfu.router.Layers(..)
+                    | webrtc_sfu.router.Score(..)
+                    | webrtc_sfu.router.Ask(..)
+                    | webrtc_sfu.router.Reply(..)
+                    | webrtc_sfu.router.Key(
+                        room: _,
+                        publication: _,
+                        encoding: _,
+                        why: rtp.loss.Loss | rtp.loss.Switch,
+                    )
+                    | webrtc_sfu.router.Sender(..)
+                    | webrtc_sfu.router.Offer(..)
+                    | webrtc_sfu.router.Shut(..) => false,
             }
         },
     )
@@ -408,7 +429,17 @@ fn malformed_frames_refuse_and_audio_error_never_asks_key() -> Result[(), ()] {
         scoped fn(p: webrtc_sfu.router.Post) -> bool {
             match p.carried.carry {
                 Key(..) => true,
-                _ => false,
+                webrtc_sfu.router.Media(..)
+                    | webrtc_sfu.router.RemoteMedia(..)
+                    | webrtc_sfu.router.Wanted(..)
+                    | webrtc_sfu.router.Demand(..)
+                    | webrtc_sfu.router.Layers(..)
+                    | webrtc_sfu.router.Score(..)
+                    | webrtc_sfu.router.Ask(..)
+                    | webrtc_sfu.router.Reply(..)
+                    | webrtc_sfu.router.Sender(..)
+                    | webrtc_sfu.router.Offer(..)
+                    | webrtc_sfu.router.Shut(..) => false,
             }
         },
     )

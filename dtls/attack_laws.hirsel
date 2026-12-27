@@ -57,7 +57,8 @@ fn atk_cookie_seq_overflow() -> Result[(), ()] {
     }
     match dtls.state(server) {
         Handshaking => (),
-        _ => fail("Cookie server left Handshaking on message_seq 0xFFFF"),
+        dtls.Connected
+            | dtls.Closed(..) => fail("Cookie server left Handshaking on message_seq 0xFFFF"),
     }
     Ok(())
 }
@@ -103,7 +104,8 @@ fn ignored_after_ccs(seed: u64, spoof: Bytes) {
     }
     match dtls.state(server) {
         Handshaking => (),
-        _ => fail("spoofed epoch-0 record moved the server out of Handshaking"),
+        dtls.Connected
+            | dtls.Closed(..) => fail("spoofed epoch-0 record moved the server out of Handshaking"),
     }
     drop(take client)
 }
@@ -154,7 +156,10 @@ fn large_mtu_send_splits() {
     let mut sealed: Bytes = list.with_capacity(80000)
     match dtls.send(mut client, payload, mut sealed) {
         Ok(written) if written == 70000 + 5 * 37 && written == list.len(sealed) => (),
-        _ => fail("large MTU must still split application data at the TLS plaintext limit"),
+        Ok(..)
+            | Error(
+                ..,
+            ) => fail("large MTU must still split application data at the TLS plaintext limit"),
     }
     // The caller cuts the output every `mtu` bytes: each piece must hold whole records.
     let mut datagrams: List[Bytes] = list.new()
@@ -201,7 +206,7 @@ fn sweep_state(e: dtls.Endpoint) -> u8 {
     match dtls.state(e) {
         Handshaking => 0,
         Connected => 1,
-        _ => 2,
+        dtls.Closed(..) => 2,
     }
 }
 
@@ -268,7 +273,24 @@ fn sweep_receive(mut e: dtls.Endpoint, r: Random, datagram: Bytes, mut k: SweepC
             k.next = Some(std.refuse.past(b, c))
             let _ = dtls.receive(mut e, k.now, r, datagram, mut data)
         },
-        Ok(_) => (),
+        Ok(
+            Ok(..)
+                | Error(
+                    Config
+                        | dtls.CookieSettings(..)
+                        | dtls.TransportProfile(..)
+                        | dtls.Setup
+                        | Fingerprint
+                        | dtls.Closed(..)
+                        | dtls.NotConnected
+                        | dtls.Taken
+                        | dtls.NoSrtp
+                        | dtls.Key(..)
+                        | dtls.Schedule(..)
+                        | dtls.Packet(..)
+                        | dtls.Capacity(..),
+                ),
+        ) => (),
         Error(_) => fail("sweep: the bound was refused on entry"),
     }
     list.append(mut k.got, data)
@@ -300,7 +322,7 @@ fn sweep_drain(mut e: dtls.Endpoint, r: Random, mut k: SweepCalls) -> List[Bytes
         }
         match polled {
             Ok(Send(_)) => list.push(mut out, take d),
-            _ => break,
+            Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => break,
         }
     }
     out
@@ -485,7 +507,10 @@ fn atk_early_epoch0_alert_dropped() -> Result[(), ()] {
     let _ = deliver(mut server, rs, 0, single(close_notify))
     match (dtls.state(client), dtls.state(server)) {
         (Handshaking, Handshaking) => (),
-        _ => fail("plaintext epoch-0 alert closed an in-progress handshake"),
+        (
+            dtls.Handshaking | dtls.Connected | dtls.Closed(..),
+            dtls.Handshaking | dtls.Connected | dtls.Closed(..)
+        ) => fail("plaintext epoch-0 alert closed an in-progress handshake"),
     }
     let cd = dtls.discards(client)
     let sd = dtls.discards(server)
@@ -513,21 +538,79 @@ fn atk_early_epoch0_alert_dropped() -> Result[(), ()] {
     let mut short: Bytes = list.new()
     match dtls.close(mut client, mut short) {
         Error(Capacity(_)) if short == b"" => (),
-        _ => fail("close with a short output did not return Capacity"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(..)
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("close with a short output did not return Capacity"),
     }
     let mut closing: Bytes = list.with_capacity(1200)
     match dtls.poll(mut client, 0, rc, mut closing) {
         Ok(Send(n)) if n == list.len(closing) => (),
-        _ => fail("poll lost the close notification after a short output"),
+        Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle)
+            | Error(..) => fail("poll lost the close notification after a short output"),
     }
     let mut empty: Bytes = list.new()
     match dtls.receive(mut server, 0, rs, closing, mut empty) {
         Error(Closed(PeerClosed)) => (),
-        _ => fail("authenticated epoch-1 close_notify did not close the peer"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(
+                        dtls.Local
+                            | dtls.PeerClosed
+                            | dtls.PeerAlert(..)
+                            | dtls.SentAlert(..)
+                            | dtls.Timeout,
+                    )
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("authenticated epoch-1 close_notify did not close the peer"),
     }
     match dtls.poll(mut client, 0, rc, mut closing) {
         Error(Closed(Local)) => (),
-        _ => fail("close notification issued more than once"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(
+                        dtls.Local
+                            | dtls.PeerClosed
+                            | dtls.PeerAlert(..)
+                            | dtls.SentAlert(..)
+                            | dtls.Timeout,
+                    )
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("close notification issued more than once"),
     }
     // A dead handshake whose peer only sent a plaintext alert still ends at handshake_ns.
     let mut doomed = fresh_client(835)
@@ -537,7 +620,28 @@ fn atk_early_epoch0_alert_dropped() -> Result[(), ()] {
     let mut out: Bytes = list.with_capacity(1200)
     match dtls.poll(mut doomed, 60 * SECOND, rd, mut out) {
         Error(Closed(Timeout)) => (),
-        _ => fail("handshake timer did not close a dead handshake"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(
+                        dtls.Local
+                            | dtls.PeerClosed
+                            | dtls.PeerAlert(..)
+                            | dtls.SentAlert(..)
+                            | dtls.Timeout,
+                    )
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("handshake timer did not close a dead handshake"),
     }
     Ok(())
 }
@@ -598,7 +702,9 @@ fn atk_cookie_expires_after_two_buckets() -> Result[(), ()] {
     list.clear(mut out)
     match dtls.admit(cookie_policy_default(), 2 * bucket, address(20), hello_b0, mut out) {
         Reply(60) => (),
-        _ => fail("cookie from two buckets ago was not refused by admit"),
+        dtls.Reply(..)
+            | dtls.Admitted
+            | dtls.Discard => fail("cookie from two buckets ago was not refused by admit"),
     }
     if out != verify_request(7, b2_hex) {
         fail("refusal did not issue a fresh bucket-2 cookie")
@@ -700,7 +806,22 @@ fn send_capacity_refusal_is_atomic() -> Result[(), ()] {
     let mut partial: Bytes = list.with_capacity(1500)
     match dtls.send(mut client, payload, mut partial) {
         Error(Capacity(Capacity(requested: 2074, available: 1500))) => (),
-        _ => fail("partial-fit send did not return exact Capacity(2074, 1500)"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(..)
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("partial-fit send did not return exact Capacity(2074, 1500)"),
     }
     if list.len(partial) != 0 {
         fail("failed multi-datagram send left partial bytes in out")
@@ -709,7 +830,22 @@ fn send_capacity_refusal_is_atomic() -> Result[(), ()] {
     let mut too_small: Bytes = list.with_capacity(20)
     match dtls.send(mut client, b"hello", mut too_small) {
         Error(Capacity(Capacity(requested: 42, available: 20))) => (),
-        _ => fail("single-datagram short buffer did not return Capacity(42, 20)"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(..)
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("single-datagram short buffer did not return Capacity(42, 20)"),
     }
     if list.len(too_small) != 0 {
         fail("failed single-datagram send wrote bytes to out")
@@ -718,7 +854,7 @@ fn send_capacity_refusal_is_atomic() -> Result[(), ()] {
     let mut full: Bytes = list.with_capacity(2500)
     match dtls.send(mut client, payload, mut full) {
         Ok(2074) if list.len(full) == 2074 => (),
-        _ => fail("retry send did not write 2074 bytes"),
+        Ok(..) | Error(..) => fail("retry send did not write 2074 bytes"),
     }
     let seq1 = record_seq_at(full, 0)
     let seq2 = record_seq_at(full, 1200)

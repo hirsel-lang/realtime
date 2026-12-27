@@ -60,7 +60,7 @@ fn opened_error(e: packet.PacketError) -> SrtpError noalloc {
     match e {
         TooLong => Discarded(Malformed),
         Capacity(c) => Capacity(c),
-        _ => Discarded(Tampered),
+        Reused | Range | Tampered => Discarded(Tampered),
     }
 }
 

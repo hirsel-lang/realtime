@@ -426,7 +426,9 @@ fn seal_frame(
     match packet.seal_into(mut s.sealer, ctr, src, 0, mut dst, aad_at, extra) {
         Ok(_) => Ok(()),
         Error(Capacity(c)) => Error(Capacity(c)),
-        Error(_) => fail("sframe: the sealer refused a frame the library admitted"),
+        Error(
+            Reused | Range | TooLong | Tampered,
+        ) => fail("sframe: the sealer refused a frame the library admitted"),
     }
 }
 
@@ -885,14 +887,14 @@ fn opened(e: packet.PacketError) -> OpenError noalloc {
     match e {
         Tampered => Discarded(Tampered),
         Capacity(c) => Capacity(c),
-        _ => fail("sframe: the opener refused a frame the library checked"),
+        Reused | Range | TooLong => fail("sframe: the opener refused a frame the library checked"),
     }
 }
 
 fn issue_refused(e: schedule.ScheduleError) -> OpenError noalloc {
     match e {
         Capacity(c) => Capacity(c),
-        _ => Discarded(Tampered),
+        Denied | Invalid | Issued | Spent => Discarded(Tampered),
     }
 }
 
@@ -945,7 +947,12 @@ fn intermediates(mut r: Receiver, first: u64, d: u64) -> Result[(), OpenError] {
                     match e {
                         Capacity(c) => Capacity(c),
                         Schedule(s) => issue_refused(s),
-                        _ => Discarded(Tampered),
+                        Invalid
+                            | Setting(..)
+                            | Framing
+                            | Unreserved
+                            | Exhausted
+                            | Keys => Discarded(Tampered),
                     },
                 )
             },

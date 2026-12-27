@@ -56,7 +56,20 @@ fn arrive(mut socket: UdpSocket, until: Until, mut data: Bytes) -> Option[Addr] 
             Some(peer)
         },
         Error(TimedOut) => None,
-        Error(_) => fail("UDP receive failed"),
+        Error(
+            Denied
+                | Refused
+                | Unreachable
+                | InUse
+                | Reset
+                | Aborted
+                | Other(..)
+                | Tls(..)
+                | BoundNotListening(..)
+                | Oversize(..)
+                | Exhausted
+                | NoSpace,
+        ) => fail("UDP receive failed"),
     }
 }
 
@@ -120,7 +133,7 @@ fn rtp_packet(p: schedule.SrtpProfile) -> Bytes {
 fn is_connected(e: dtls.Endpoint) -> bool {
     match dtls.state(e) {
         Connected => true,
-        _ => false,
+        dtls.Handshaking | dtls.Closed(..) => false,
     }
 }
 

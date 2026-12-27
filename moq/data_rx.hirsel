@@ -223,7 +223,7 @@ fn resolve_early_streams[D](mut s: Session, mut io: LinkIo[D], mut out: List[Eve
         let ready = match s.early_streams[i].header {
             SubgroupStream(sh) => req_by_alias(s, sh.alias, true) != None,
             FetchStream(request: req_id) => req_by_id(s, req_id) != None,
-            _ => false,
+            codec.PaddingStream | codec.ControlStream => false,
         }
         if ready {
             let EarlyStream(
@@ -240,7 +240,7 @@ fn resolve_early_streams[D](mut s: Session, mut io: LinkIo[D], mut out: List[Eve
                 FetchStream(
                     request: req_id,
                 ) => attach_or_park_fetch(mut s, mut io, st, req_id, take buf, fin, at, mut out),
-                _ => {},
+                codec.PaddingStream | codec.ControlStream => {},
             }
             if s.phase == Ended {
                 return

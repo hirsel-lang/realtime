@@ -285,7 +285,18 @@ fn request_of(packet: Bytes, mut fields: List[stun_ice.Attr]) -> Option[Request]
     ): (stun_ice.Integrity, Option[u16]) = match stun_ice.attrs(packet, mut fields) {
         Ok(i) => (i, None),
         Error(UnknownRequired(kind)) => (integrity_of(fields), Some(kind)),
-        Error(_) => return None,
+        Error(
+            stun_ice.BadHeader
+                | stun_ice.UnsupportedMethod(..)
+                | stun_ice.BadAttribute(..)
+                | stun_ice.BadFingerprint
+                | stun_ice.MissingIntegrity
+                | stun_ice.BadIntegrity
+                | stun_ice.BufferTooSmall(..)
+                | stun_ice.BadUsername
+                | stun_ice.BadErrorCode
+                | stun_ice.Mac(..),
+        ) => return None,
     }
     let mut r = Request(
         method: h.method,

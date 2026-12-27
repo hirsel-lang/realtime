@@ -404,7 +404,11 @@ fn dynacast_mask() -> Result[(), router.RouterError] {
         for event in units.take_events(mut f.u0) {
             match event {
                 Layers(room: _, publication: id, mask: bits) => list.push(mut seen, (k, id, bits)),
-                _ => fail("only Layers events are raised"),
+                units.Fenced(..)
+                    | units.Fault(..)
+                    | units.Speakers(..)
+                    | units.Offer(..)
+                    | units.Shut(..) => fail("only Layers events are raised"),
             }
         }
     }
@@ -666,7 +670,11 @@ fn allocation_drops_a_stream() -> Result[(), router.RouterError] {
                         restart = restart | (sending & ~before)
                     }
                 },
-                _ => fail("only Layers events are raised"),
+                units.Fenced(..)
+                    | units.Fault(..)
+                    | units.Speakers(..)
+                    | units.Offer(..)
+                    | units.Shut(..) => fail("only Layers events are raised"),
             }
         }
     }

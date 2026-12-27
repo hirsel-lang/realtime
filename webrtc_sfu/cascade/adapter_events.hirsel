@@ -197,7 +197,13 @@ pub fn carried(
             }
             forward_sr_to_edges(mut a, mut hub, ri, None, key, enc, sr)
         },
-        _ => (),
+        router.RemoteMedia(..)
+            | router.Wanted(..)
+            | router.Demand(..)
+            | router.Ask(..)
+            | router.Reply(..)
+            | router.Offer(..)
+            | router.Shut(..) => (),
     }
 }
 
@@ -415,7 +421,40 @@ fn send_and_log(
         Error(Quic(Limit)) => {
             note_link_limit_drop(mut a, h, now_ms)
         },
-        Error(_) => (),
+        Error(
+            cascade.UnknownLink
+                | cascade.NotReady
+                | cascade.MtuTooSmall
+                | cascade.RoomsLimit
+                | cascade.LayersLimit
+                | cascade.RoomExists
+                | cascade.UnknownRoom
+                | cascade.LayerRollover
+                | cascade.Setting(..)
+                | cascade.Grant(..)
+                | cascade.IdentityKey(..)
+                | cascade.Quic(
+                    quic.Config
+                        | quic.RetrySetting(..)
+                        | quic.AckSetting(..)
+                        | quic.PathSetting(..)
+                        | quic.Capacity(..)
+                        | quic.CidSetting(..)
+                        | quic.CidExhausted
+                        | quic.ReceiveWindow
+                        | quic.Limit
+                        | quic.Handshake(..)
+                        | quic.UnknownConnection
+                        | quic.UnknownStream
+                        | quic.StreamState
+                        | StreamReset(..)
+                        | quic.TooLarge(..)
+                        | quic.Unsupported
+                        | quic.Path(..),
+                )
+                | cascade.Wire(..)
+                | cascade.Dir(..),
+        ) => (),
     }
 }
 
@@ -455,7 +494,7 @@ pub fn handle_events(
                 layer: take info,
                 rtp: take pkt,
             ) => on_media_in(mut a, mut hub, h, rn, ln, take info, take pkt, now),
-            _ => (),
+            cascade.LinkMtuReady(..) => (),
         }
     }
     let boot = router.boot_time(a.clock)
@@ -474,7 +513,7 @@ fn on_ctrl_msg(
         Attach(room_num: rn, term: term, seq: seq, room_name: name) => {
             let ri = match find_room(a, name) {
                 Some(ri) if a.rooms[ri].role == Home => ri,
-                _ => {
+                None | Some(..) => {
                     a.attach_refusals += 1
                     let _ = send_control(
                         mut hub,
@@ -990,7 +1029,7 @@ fn on_room_msg(
             }
             on_switch_req(mut a, ri, h, ln, fir)
         },
-        _ => (),
+        cascade.RoomOpen(..) => (),
     }
 }
 

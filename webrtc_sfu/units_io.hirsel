@@ -160,7 +160,20 @@ pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
             Error(TimedOut) => committed(mut u, 0),
             // One bad datagram refuses the whole call: send them one by one, and drop
             // and count the ones refused.
-            Error(_) => singly(mut u, clock, mut sock, deadline, n),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => singly(mut u, clock, mut sock, deadline, n),
         }
     }
 }
@@ -180,7 +193,20 @@ fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64)
             Ok(1) => advance(mut u, 1, true),
             Ok(_) => return,
             Error(TimedOut) => return,
-            Error(_) => {
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => {
                 u.counts.refused += 1
                 advance(mut u, 1, false)
             },
@@ -202,7 +228,7 @@ pub fn run(
         let cap = int.saturating_add(now, u.timing.idle_poll_ns)
         let until = match wake {
             Some(t) if t < cap => t,
-            _ => cap,
+            None | Some(..) => cap,
         }
         wake = turn(mut u, clock, mut sock, until)?
     }

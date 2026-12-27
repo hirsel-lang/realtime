@@ -215,7 +215,10 @@ fn rtp_operator_profile() -> Result[(), ()] {
     for (input, expected) in rejected {
         match rtp_profile(input) {
             Error(Bound(key)) if key == expected => {},
-            _ => fail("an invalid RTP profile did not identify the failed bound"),
+            Ok(..)
+                | Error(
+                    profile.Data(..) | profile.Bound(..),
+                ) => fail("an invalid RTP profile did not identify the failed bound"),
         }
     }
     let selected = result
@@ -227,7 +230,7 @@ fn rtp_operator_profile() -> Result[(), ()] {
             let p: Result[pacer.Pacer[u64], Capacity] = pacer.pacer(2, 2.5, 0, 20, selected)
             match take p {
                 Error(_) => true,
-                _ => false,
+                Ok(..) => false,
             }
         },
     )

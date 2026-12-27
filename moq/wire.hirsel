@@ -117,7 +117,24 @@ fn rest(mut c: Cursor) -> Cursor noalloc {
 fn short(e: WireError, malformed: WireError) -> WireError noalloc {
     match e {
         Truncated => malformed,
-        other => other,
+        Bounds
+            | ProtocolViolation
+            | MalformedKeyValue
+            | MalformedAuthToken
+            | InvalidStreamHeader
+            | MalformedObject
+            | InvalidObjectStatus
+            | MalformedMessage
+            | InvalidTrackNamespace
+            | UnexpectedMessage
+            | InvalidParameter
+            | DeltaEncodingOverflow
+            | FieldLengthExceeded
+            | InvalidFilter
+            | NoCapacity(..) => {
+            let other = e;
+            other
+        },
     }
 }
 
@@ -430,7 +447,23 @@ fn token(input: Bytes, mut c: Cursor) -> Result[Token, WireError] {
     match token_fields(input, mut c) {
         Ok(t) => Ok(t),
         Error(NoCapacity(e)) => Error(NoCapacity(e)),
-        Error(_) => Error(MalformedAuthToken),
+        Error(
+            Truncated
+                | Bounds
+                | ProtocolViolation
+                | MalformedKeyValue
+                | MalformedAuthToken
+                | InvalidStreamHeader
+                | MalformedObject
+                | InvalidObjectStatus
+                | MalformedMessage
+                | InvalidTrackNamespace
+                | UnexpectedMessage
+                | InvalidParameter
+                | DeltaEncodingOverflow
+                | FieldLengthExceeded
+                | InvalidFilter,
+        ) => Error(MalformedAuthToken),
     }
 }
 

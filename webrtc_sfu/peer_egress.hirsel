@@ -523,7 +523,7 @@ fn stage(
         }
         let full = match q.stream {
             Media(guard: group) => fec_protect(mut p, t, si, group),
-            _ => false,
+            peer.Rtx | peer.Fec | peer.Padding => false,
         }
         seal_out(mut p, q.src, mut out)?
         if let Media(guard: _) = q.stream {
@@ -812,7 +812,7 @@ fn emit(mut p: PeerSession, now: u64, q: Paced, mut out: Outbox) -> Result[(), P
     list.append(mut p.pkt, list.slice(p.slab[at], 0, len))
     let full = match q.stream {
         Media(guard: group) => fec_protect(mut p, t, si, group),
-        _ => false,
+        peer.Rtx | peer.Fec | peer.Padding => false,
     }
     seal_out(mut p, q.src, mut out)?
     if let Media(guard: _) = q.stream {
@@ -841,7 +841,7 @@ pub type TrackStop: key + codec + send {
 fn stream_stop(p: PeerSession, ssrc: u32) -> StreamStop {
     let index = match p.phase {
         MediaReady(s) => srtp.sealed_index(s, ssrc),
-        _ => None,
+        peer.Handshaking | peer.Failed(..) => None,
     }
     StreamStop(ssrc: ssrc, index: index)
 }
@@ -956,7 +956,7 @@ pub fn forward(
     let (index, ts, late) = match decision {
         Forward(i, w) => (i, w, false),
         Late(i, w) => (i, w, true),
-        _ => {
+        rtp.rewrite.Drop | rtp.rewrite.Wait => {
             // RTP-13: a packet after a hold carries nothing from before it.
             p.tracks[t].red_from = leg.index + 1
             return Ok(Held)
@@ -1076,7 +1076,10 @@ pub fn forward(
             p.red = take buf
             r?
         },
-        _ => stage(
+        None
+            | Some(
+                ..,
+            ) => stage(
             mut p,
             now,
             mut out,
@@ -1286,13 +1289,13 @@ pub fn poll(mut p: PeerSession, now: u64, mut out: Outbox) -> Poll {
         }
         wake = match wake {
             Some(w) if w < next => Some(w),
-            _ => Some(next),
+            None | Some(..) => Some(next),
         }
     }
     if let Some(w) = paced {
         wake = match wake {
             Some(x) if x <= w => Some(x),
-            _ => Some(w),
+            None | Some(..) => Some(w),
         }
     }
     match wake {

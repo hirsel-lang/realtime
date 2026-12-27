@@ -793,7 +793,13 @@ fn answered(
     u.calls[i].rest = true
     let shape = match a {
         Ok(Shaped(id: _, shape: s)) => Some(s),
-        Ok(_) => None,
+        Ok(
+            router.Done
+                | router.Bound(..)
+                | router.Stopped(..)
+                | router.Collision(..)
+                | router.Extended(..),
+        ) => None,
         Error(_) => {
             u.calls[i].answer = Some(take a)
             complete(mut u, i)
@@ -861,7 +867,7 @@ fn complete(mut u: Unit, i: u64) {
         }
         let home_ok = match u.calls[i].answer {
             Some(Ok(_)) => true,
-            _ => false
+            None | Some(Ok(..) | Error(..)) => false
         }
         if home_ok {
             order(mut u, i, to)
@@ -1026,7 +1032,15 @@ pub fn take_media(mut u: Unit, now: u64) {
                     Reply(room: _, publication: _, src: _, dst: _, ask: _) => {
                         u.counts.replies += 1
                     },
-                    _ => {},
+                    router.RemoteMedia(..)
+                        | router.Wanted(..)
+                        | router.Demand(..)
+                        | router.Layers(..)
+                        | router.Score(..)
+                        | router.Key(..)
+                        | router.Sender(..)
+                        | router.Offer(..)
+                        | router.Shut(..) => {},
                 }
                 let room = router.carry_room(m.carry)
                 if router.room_open(u.r, room) {

@@ -286,7 +286,7 @@ fn serve_request(
     if h.method == 1 {
         return match binding_answer(mut r.g, now, o, h.transaction, mut out, mut r.scratch)? {
             Reply(n) => Ok(Reply(o, n)),
-            _ => Ok(Nothing),
+            turn.Authentic(..) | turn.Dropped => Ok(Nothing),
         }
     }
     let on = lease_on(r, o)
@@ -317,7 +317,20 @@ fn serve_request(
         Ok(Dropped) => return Ok(Nothing),
         Error(Capacity(c)) => return Error(Capacity(c)),
         Error(Clock) => return Error(Clock),
-        Error(_) => {
+        Error(
+            turn.Config
+                | turn.ClientSetting(..)
+                | turn.RelaySetting(..)
+                | turn.Closed(..)
+                | turn.NotAllocated
+                | turn.Unpermitted(..)
+                | turn.ChannelsFull
+                | turn.StreamsFull
+                | turn.Framing
+                | turn.Wire(..)
+                | turn.Secret(..)
+                | turn.Mac(..),
+        ) => {
             r.discards.malformed += 1
             return Ok(Nothing)
         },
@@ -325,10 +338,38 @@ fn serve_request(
     match dispatch(mut r, now, rnd, o, v, h, packet, on, mut out) {
         Ok(n) => Ok(Reply(o, n)),
         Error(Capacity(c)) => Error(Capacity(c)),
-        Error(_) => match relay_error(v, h, 500, None, mut out, mut r.scratch) {
+        Error(
+            turn.Config
+                | turn.ClientSetting(..)
+                | turn.RelaySetting(..)
+                | turn.Clock
+                | turn.Closed(..)
+                | turn.NotAllocated
+                | turn.Unpermitted(..)
+                | turn.ChannelsFull
+                | turn.StreamsFull
+                | turn.Framing
+                | turn.Wire(..)
+                | turn.Secret(..)
+                | turn.Mac(..),
+        ) => match relay_error(v, h, 500, None, mut out, mut r.scratch) {
             Ok(n) => Ok(Reply(o, n)),
             Error(Capacity(c)) => Error(Capacity(c)),
-            Error(_) => {
+            Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(..)
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..),
+            ) => {
                 r.discards.malformed += 1
                 Ok(Nothing)
             },
@@ -468,7 +509,7 @@ pub fn from_client(
     match h.class {
         Request => serve_request(mut r, now, rnd, o, local, h, packet, mut out),
         Indication => Ok(send_indication(mut r, o, h, packet)),
-        _ => {
+        stun_ice.Success | stun_ice.Failure => {
             r.discards.malformed += 1
             Ok(Nothing)
         },

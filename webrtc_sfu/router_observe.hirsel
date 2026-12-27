@@ -201,7 +201,7 @@ pub fn observer_lease(o: Observer, room: peer.RoomId) -> Option[(BootNs, u32)] {
     let i = observed_room(o, room)?
     match o.rooms[i].lease {
         Some(Leased(deadline_ns: dl, guard_ms: guard)) => Some((dl, guard)),
-        _ => None,
+        None | Some(router.AwaitingLease | router.Leased(..)) => None,
     }
 }
 
@@ -441,7 +441,7 @@ fn project(mut r: ObservedRoom, home: u16, c: Change) -> Result[Answer, RouterEr
         SetLease(lease: lease, ..) => {
             r.lease = Some(lease)
         },
-        _ => (),
+        router.Negotiate(..) | router.Open(..) | router.Close(..) | router.Playout(..) => (),
     }
     Ok(Done)
 }

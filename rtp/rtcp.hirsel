@@ -301,7 +301,7 @@ fn sender_ssrc(it: Item) -> Option[u32] noalloc {
     match it {
         Sr(info, _) => Some(info.ssrc),
         Rr(ssrc, _) => Some(ssrc),
-        _ => None,
+        Sdes(..) | Bye(..) | Nack(..) | Twcc(..) | Pli(..) | Fir(..) | Other(..) => None,
     }
 }
 
@@ -343,7 +343,13 @@ pub fn block(pkt: Bytes, p: Packet, i: u8) -> Result[Block, Error] noalloc {
     let (first, count) = match p.item {
         Sr(_, n) => (24u64, n),
         Rr(_, n) => (4u64, n),
-        _ => return Error(Index),
+        Sdes(..)
+            | Bye(..)
+            | Nack(..)
+            | Twcc(..)
+            | Pli(..)
+            | Fir(..)
+            | Other(..) => return Error(Index),
     }
     if i >= count {
         return Error(Index)

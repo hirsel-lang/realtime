@@ -412,7 +412,13 @@ fn in_chain(frame: dependency.Frame, structure: View[dependency.Structure], chai
             match dependency.decode_target(frame, target) {
                 Some(Absent) => return false,
                 Some(Discardable) => return false,
-                _ => ()
+                None
+                    | Some(
+                        dependency.Absent
+                            | dependency.Discardable
+                            | dependency.Switch
+                            | dependency.Required,
+                    ) => ()
             }
         }
     }
@@ -487,7 +493,7 @@ pub fn av1(
                     }
                 }
             },
-            Some(_) => {
+            Some(dependency.Discardable | dependency.Required) => {
                 needs |= 1u64 << target
             },
             None => ()

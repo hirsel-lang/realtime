@@ -18,7 +18,7 @@ fn fenced_at(r: Router, ri: u64, g: peer.Gen) -> bool {
     let Gen(id: id, epoch: epoch) = g
     match fence_entry(r, ri, id) {
         Some(Some(f)) => epoch <= f,
-        _ => false,
+        None | Some(None | Some(..)) => false,
     }
 }
 
@@ -93,7 +93,17 @@ pub fn fencing(c: Change) -> bool {
         Suspend(room: _, ..) => true,
         SetLease(room: _, ..) => true,
         Close(room: _) => true,
-        _ => false,
+        router.Negotiate(..)
+            | router.Open(..)
+            | router.Admit(..)
+            | router.Publish(..)
+            | router.PublishRemote(..)
+            | router.Subscribe(..)
+            | router.Retarget(..)
+            | router.Rebind(..)
+            | router.Unsubscribe(..)
+            | router.Leave(..)
+            | router.Playout(..) => false,
     }
 }
 
@@ -227,7 +237,12 @@ pub fn first(r: Router, c: Change) -> u16 {
         Unsubscribe(room: room, who: w, ..) => (room, w),
         Leave(room: room, who: w) => (room, w),
         Playout(room: room, who: w, ..) => (room, w),
-        _ => return r.unit,
+        router.Open(..)
+            | router.Close(..)
+            | router.PublishRemote(..)
+            | router.Revoke(..)
+            | router.Suspend(..)
+            | router.SetLease(..) => return r.unit,
     }
     match seat_at(r, room, who) {
         Some(si) => r.roster[si].home,
@@ -511,7 +526,7 @@ fn fence(
     }
     let raised = match old {
         Some(Some(f)) => order.max(f, epoch),
-        _ => epoch,
+        None | Some(None | Some(..)) => epoch,
     }
     map.insert(mut r.rooms[ri].fences, id, Some(raised))
     let barred: peer.Gen = Gen(id: id, epoch: raised)

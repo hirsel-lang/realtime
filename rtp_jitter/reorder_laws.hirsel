@@ -578,7 +578,8 @@ fn reorder_law(p: Plan) -> Result[(), String] {
         if must {
             match e {
                 NeedKeyframe => {},
-                _ => return Error("no keyframe request right after a gap")
+                jitter.Frame(..)
+                    | jitter.Gap(..) => return Error("no keyframe request right after a gap")
             }
         }
         must = false

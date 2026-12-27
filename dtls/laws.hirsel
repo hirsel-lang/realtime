@@ -79,7 +79,14 @@ fn received(mut r: dtls.Records, mut a: dtls.Ahead, wire: Bytes) -> dtls.RecordE
 fn application(mut r: dtls.Records, mut a: dtls.Ahead, wire: Bytes, want: Bytes) {
     match received(mut r, mut a, wire) {
         ApplicationData(body) if body == want => (),
-        _ => fail("genuine application record"),
+        dtls.End
+            | dtls.Discarded
+            | dtls.Held
+            | dtls.Ignored
+            | dtls.ChangeCipherSpec
+            | dtls.AlertClosed(..)
+            | dtls.HandshakeRecord(..)
+            | dtls.ApplicationData(..) => fail("genuine application record"),
     }
 }
 
@@ -133,7 +140,7 @@ fn receive_flight_six(mut r: dtls.Records, mut a: dtls.Ahead, server: schedule.S
                     fail("retransmitted ServerHelloDone entered again")
                 }
             },
-            _ => fail("ServerHelloDone reassembly"),
+            dtls.Duplicate | dtls.FragmentOverflow => fail("ServerHelloDone reassembly"),
         }
     }
     if let Held = received(mut r, mut a, finished_zero()) {} else {
@@ -317,7 +324,21 @@ fn check_fragment_writes(body: Bytes) {
     }
     match dtls.write_handshake_record(mut r, 300, 11, 1, body, mut offset, mut datagram) {
         Error(Record(DatagramFull)) => (),
-        _ => fail("full datagram accepted another fragment"),
+        Ok(..)
+            | Error(
+                dtls.IllegalParameter
+                    | dtls.HandshakeFailure
+                    | dtls.Capacity(..)
+                    | dtls.Record(
+                        dtls.Capacity(..)
+                            | dtls.Packet(..)
+                            | dtls.Schedule(..)
+                            | dtls.DatagramFull
+                            | dtls.SequenceExhausted
+                            | dtls.InvalidRecord
+                            | dtls.Closed(..),
+                    ),
+            ) => fail("full datagram accepted another fragment"),
     }
     if offset != 275 || datagram != first {
         fail("refusal changed output or offset")
@@ -338,19 +359,31 @@ fn check_fragment_refusals(body: Bytes) {
     result.unwrap(feed(mut rx, mut r, mut a, fragment("0b000bb80000000000000002", body, 0, 2)))
     match feed(mut rx, mut r, mut a, fragment("0b000bb70000000002000002", body, 2, 4)) {
         Error(IllegalParameter) => (),
-        _ => fail("contradictory message length accepted"),
+        Ok(..)
+            | Error(
+                dtls.IllegalParameter | dtls.HandshakeFailure | dtls.Capacity(..) | dtls.Record(..),
+            ) => fail("contradictory message length accepted"),
     }
     match feed(mut rx, mut r, mut a, fragment("0b000bb80000000bb7000002", body, 0, 2)) {
         Error(IllegalParameter) => (),
-        _ => fail("fragment past declared message length accepted"),
+        Ok(..)
+            | Error(
+                dtls.IllegalParameter | dtls.HandshakeFailure | dtls.Capacity(..) | dtls.Record(..),
+            ) => fail("fragment past declared message length accepted"),
     }
     match feed(mut rx, mut r, mut a, fragment("0b000bb90001000000000001", body, 0, 1)) {
         Error(IllegalParameter) => (),
-        _ => fail("message above max_message accepted"),
+        Ok(..)
+            | Error(
+                dtls.IllegalParameter | dtls.HandshakeFailure | dtls.Capacity(..) | dtls.Record(..),
+            ) => fail("message above max_message accepted"),
     }
     match feed(mut rx, mut r, mut a, unhex("0b000bb80000000001000001ff")) {
         Error(IllegalParameter) => (),
-        _ => fail("conflicting overlap accepted"),
+        Ok(..)
+            | Error(
+                dtls.IllegalParameter | dtls.HandshakeFailure | dtls.Capacity(..) | dtls.Record(..),
+            ) => fail("conflicting overlap accepted"),
     }
     let far = unhex("0e0000000003000000000000")
     result.unwrap(feed(mut rx, mut r, mut a, far))
@@ -573,7 +606,14 @@ fn dtls_record_total_law(pkt: Bytes) -> Result[(), String] {
                     }
                 }
             },
-            Ok(_) => (),
+            Ok(
+                dtls.Discarded
+                    | dtls.Held
+                    | dtls.Ignored
+                    | dtls.ChangeCipherSpec
+                    | dtls.AlertClosed(..)
+                    | dtls.ApplicationData(..),
+            ) => (),
             Error(_) => break,
         }
     }
@@ -591,7 +631,15 @@ fn dtls_record_total_law(pkt: Bytes) -> Result[(), String] {
         for _ in 0u64 .. 32 {
             match dtls.next_record(mut r1, mut a1, Fixed, pkt, mut at1) {
                 Ok(End) => break,
-                Ok(_) => (),
+                Ok(
+                    dtls.Discarded
+                        | dtls.Held
+                        | dtls.Ignored
+                        | dtls.ChangeCipherSpec
+                        | dtls.AlertClosed(..)
+                        | dtls.HandshakeRecord(..)
+                        | dtls.ApplicationData(..),
+                ) => (),
                 Error(_) => break,
             }
         }
@@ -655,7 +703,17 @@ fn reviewed_dtls_case(surface: String, raw: Bytes) -> (String, Bytes) {
             && received_header.start == h.start
             && received_header.end == h.end => take body,
         Ok(ChangeCipherSpec) if h.kind == 20 => clone(list.slice(raw, h.start, h.end)),
-        _ => fail("unexpected reviewed DTLS record event"),
+        Ok(
+            dtls.End
+                | dtls.Discarded
+                | dtls.Held
+                | dtls.Ignored
+                | dtls.ChangeCipherSpec
+                | dtls.AlertClosed(..)
+                | dtls.HandshakeRecord(..)
+                | dtls.ApplicationData(..),
+        )
+            | Error(..) => fail("unexpected reviewed DTLS record event"),
     }
     if at != h.end {
         fail("reviewed DTLS record consumed a different span")

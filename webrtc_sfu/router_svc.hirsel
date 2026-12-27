@@ -132,8 +132,8 @@ fn sample_svc(
         return false
     }
     let (s, t) = match (vp9, av1) {
-        (Some(f), _) => (f.spatial, f.temporal),
-        (_, Some(f)) => (f.spatial, f.temporal),
+        (Some(f), None | Some(..)) => (f.spatial, f.temporal),
+        (None, Some(f)) => (f.spatial, f.temporal),
         _ => return false,
     }
     let packet_layer = 8 * s + t

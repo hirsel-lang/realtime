@@ -287,7 +287,10 @@ pub fn close(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle, code: u32,
     let stage = match w.conns[i].sessions[k].phase {
         Live => 0u8,
         Unsent(..) => 1u8,
-        _ => 2u8,
+        webtransport.Reading
+            | webtransport.Held(..)
+            | webtransport.Asked(..)
+            | webtransport.Awaiting(..) => 2u8,
     }
     if stage == 0 {
         {
@@ -325,7 +328,11 @@ pub fn drain(mut w: Endpoint, mut e: quic.Endpoint, s: SessionHandle) {
     }
     let live = match w.conns[i].sessions[k].phase {
         Live => true,
-        _ => false,
+        webtransport.Reading
+            | webtransport.Held(..)
+            | webtransport.Asked(..)
+            | webtransport.Unsent(..)
+            | webtransport.Awaiting(..) => false,
     }
     if live {
         let frame = capsule_frame(wt_wire.CAPSULE_WT_DRAIN_SESSION, b"")

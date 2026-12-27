@@ -56,7 +56,30 @@ fn funded_signal_pool() -> Result[(), ()] {
     limits.unit_bytes = worker - 1
     match reserve_unit(1, limits, session, queues) {
         Error(Router(Capacity(c))) if c.requested == worker && c.available == worker - 1 => {},
-        _ => fail("underfunded worker opened"),
+        Ok(..)
+            | Error(
+                signal.Router(
+                    router.NoRoom
+                        | router.NoParticipant
+                        | router.NoPublication
+                        | router.Fenced
+                        | router.Suspended
+                        | router.Exists
+                        | router.Limit(..)
+                        | router.Unrepresentable
+                        | router.Peer(..)
+                        | router.Capacity(..),
+                )
+                    | signal.Bind(..)
+                    | signal.Identity
+                    | signal.Spawn
+                    | signal.Units
+                    | signal.FundingBound(..)
+                    | signal.Timers(..)
+                    | signal.Queues
+                    | signal.Bridge(..)
+                    | signal.AdvertisedAddress,
+            ) => fail("underfunded worker opened"),
     }
     limits.unit_bytes = entry
     if result.unwrap(reserve_unit(0, limits, session, queues)) != 0 {
@@ -92,7 +115,19 @@ fn funded_signal_pool() -> Result[(), ()] {
     limits.rooms = 4194301
     match reserve_unit(1, limits, session, queues) {
         Error(FundingBound(key)) if key == "place.sfu.inflight" => {},
-        _ => fail("too many live control slots"),
+        Ok(..)
+            | Error(
+                signal.Router(..)
+                    | signal.Bind(..)
+                    | signal.Identity
+                    | signal.Spawn
+                    | signal.Units
+                    | signal.FundingBound(..)
+                    | signal.Timers(..)
+                    | signal.Queues
+                    | signal.Bridge(..)
+                    | signal.AdvertisedAddress,
+            ) => fail("too many live control slots"),
     }
     Ok(())
 }
@@ -100,7 +135,19 @@ fn funded_signal_pool() -> Result[(), ()] {
 fn funding_refused(f: Funding, name: String) {
     match check_funding(f, 2) {
         Error(FundingBound(key)) if key == name => {},
-        _ => fail("wrong signal funding refusal"),
+        Ok(..)
+            | Error(
+                signal.Router(..)
+                    | signal.Bind(..)
+                    | signal.Identity
+                    | signal.Spawn
+                    | signal.Units
+                    | signal.FundingBound(..)
+                    | signal.Timers(..)
+                    | signal.Queues
+                    | signal.Bridge(..)
+                    | signal.AdvertisedAddress,
+            ) => fail("wrong signal funding refusal"),
     }
 }
 
@@ -147,7 +194,14 @@ fn funded_room_client() -> Result[(), ()] {
     let messages = take_messages(mut out)
     match (messages[0], messages[1]) {
         (ToRoom(1), ToRoom(2)) => {},
-        _ => fail("room output order changed"),
+        (
+            runner.room_client.ToPeer(..)
+                | runner.room_client.ToRoom(..)
+                | runner.room_client.Set(..),
+            runner.room_client.ToPeer(..)
+                | runner.room_client.ToRoom(..)
+                | runner.room_client.Set(..)
+        ) => fail("room output order changed"),
     }
     let mut bad = f
     bad.room_out = 0
@@ -184,7 +238,10 @@ fn funded_room_client() -> Result[(), ()] {
     let l = ledger(take free, 1, session, client)
     match room_fits(l, room) {
         Error(Bytes(unit: 0, need: n, free: avail)) if n == need && avail == need - 1 => {},
-        _ => fail("a room missing one client byte passed admission"),
+        Ok(..)
+            | Error(
+                Rooms | signal.Bytes(..) | signal.Exists | signal.Limits(..),
+            ) => fail("a room missing one client byte passed admission"),
     }
     Ok(())
 }

@@ -177,7 +177,10 @@ fn tls_serve_only_leaf_first_handshake() -> Result[(), ()] {
     let mut signature: Bytes = list.with_capacity(64)
     match secret.sign(served_key, P256, r, b"arbitrary message", mut signature) {
         Error(Denied) => assert(list.len(signature) == 0),
-        _ => fail("serving key accepted general signing"),
+        Ok(..)
+            | Error(
+                Denied | Invalid | Tampered | Capacity(..),
+            ) => fail("serving key accepted general signing"),
     }
     let mut leaf: Bytes = list.new()
     let mut names: List[std.x509_build.San] = list.with_capacity(1)

@@ -564,7 +564,21 @@ pub fn control(
                                 Ok(())
                             },
                             Error(RoomExists) => Error(Exists),
-                            Error(_) => Error(Limit(a.limits.rooms)),
+                            Error(
+                                cascade.UnknownLink
+                                    | cascade.NotReady
+                                    | cascade.MtuTooSmall
+                                    | cascade.RoomsLimit
+                                    | cascade.LayersLimit
+                                    | cascade.UnknownRoom
+                                    | cascade.LayerRollover
+                                    | cascade.Setting(..)
+                                    | cascade.Grant(..)
+                                    | cascade.IdentityKey(..)
+                                    | cascade.Quic(..)
+                                    | cascade.Wire(..)
+                                    | cascade.Dir(..),
+                            ) => Error(Limit(a.limits.rooms)),
                         }
                     } else {
                         match open_home_room(mut a, room, rname, term, limits) {
@@ -575,7 +589,21 @@ pub fn control(
                                 Ok(())
                             },
                             Error(RoomExists) => Error(Exists),
-                            Error(_) => Error(Limit(a.limits.rooms)),
+                            Error(
+                                cascade.UnknownLink
+                                    | cascade.NotReady
+                                    | cascade.MtuTooSmall
+                                    | cascade.RoomsLimit
+                                    | cascade.LayersLimit
+                                    | cascade.UnknownRoom
+                                    | cascade.LayerRollover
+                                    | cascade.Setting(..)
+                                    | cascade.Grant(..)
+                                    | cascade.IdentityKey(..)
+                                    | cascade.Quic(..)
+                                    | cascade.Wire(..)
+                                    | cascade.Dir(..),
+                            ) => Error(Limit(a.limits.rooms)),
                         }
                     }
                 }
@@ -587,7 +615,12 @@ pub fn control(
             }
             Some(CascadeAck(room: room, serial: serial, unit: a.unit, answer: take res))
         },
-        _ => None,
+        router.Ack(..)
+            | router.Fault(..)
+            | router.BridgeOrder(..)
+            | router.BridgeAck(..)
+            | router.CascadeAck(..)
+            | router.CascadePropose(..) => None,
     }
 }
 
@@ -673,7 +706,15 @@ fn on_observed_change(
         Close(room: _) => {
             let _ = detach_cascade_room(mut a, mut hub, room, now)
         },
-        _ => (),
+        router.Negotiate(..)
+            | router.Open(..)
+            | router.Admit(..)
+            | router.Subscribe(..)
+            | router.Retarget(..)
+            | router.Rebind(..)
+            | router.Unsubscribe(..)
+            | router.Leave(..)
+            | router.Playout(..) => (),
     }
 }
 

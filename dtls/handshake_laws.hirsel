@@ -52,7 +52,7 @@ fn drain(mut e: dtls.Endpoint, r: Random, now: u64) -> List[Bytes] {
         let mut d: Bytes = list.with_capacity(70000)
         match dtls.poll(mut e, now, r, mut d) {
             Ok(Send(_)) => list.push(mut out, take d),
-            _ => break,
+            Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => break,
         }
     }
     out
@@ -69,7 +69,7 @@ fn deliver(mut e: dtls.Endpoint, r: Random, now: u64, datagrams: List[Bytes]) ->
 fn is_connected(e: dtls.Endpoint) -> bool {
     match dtls.state(e) {
         Connected => true,
-        _ => false,
+        dtls.Handshaking | dtls.Closed(..) => false,
     }
 }
 
@@ -315,7 +315,9 @@ fn replies(datagram: Bytes, peer: Addr, want: Bytes) {
     let mut out: Bytes = list.with_capacity(100)
     match dtls.admit(cookie_policy_default(), 0, peer, datagram, mut out) {
         Reply(60) => (),
-        _ => fail("expected a 60-byte HelloVerifyRequest"),
+        dtls.Reply(..)
+            | dtls.Admitted
+            | dtls.Discard => fail("expected a 60-byte HelloVerifyRequest"),
     }
     if out != want || list.len(out) > list.len(datagram) {
         fail("HelloVerifyRequest bytes")
@@ -410,7 +412,8 @@ fn cookie_bounds_unproven_address() -> Result[(), ()] {
     let mut out: Bytes = list.with_capacity(1200)
     match dtls.poll(mut waiting, t, rw, mut out) {
         Ok(WakeAt(at)) if at == t + 60 * SECOND => (),
-        _ => fail("fragment holder must wake at its deadline"),
+        Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle)
+            | Error(..) => fail("fragment holder must wake at its deadline"),
     }
     if let Error(Closed(Timeout)) = dtls.poll(mut waiting, t + 60 * SECOND, rw, mut out) {} else {
         fail("deadline did not close the fragment holder")
@@ -529,7 +532,15 @@ fn refused(mut e: dtls.Endpoint, r: Random, code: u8, take case: String) {
     }
     match dtls.state(e) {
         Closed(SentAlert(c)) if c == code => (),
-        _ => {
+        dtls.Handshaking
+            | dtls.Connected
+            | dtls.Closed(
+                dtls.Local
+                    | dtls.PeerClosed
+                    | dtls.PeerAlert(..)
+                    | dtls.SentAlert(..)
+                    | dtls.Timeout,
+            ) => {
             ok = false
         },
     }
@@ -594,15 +605,58 @@ fn refusals() -> Result[(), ()] {
     let mut out: Bytes = list.with_capacity(1200)
     match dtls.poll(mut pending, 0, rs, mut out) {
         Error(Closed(SentAlert(42))) if out == b"" => (),
-        _ => fail("poll issued a queued flight before checking a pending pin"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(
+                        dtls.Local
+                            | dtls.PeerClosed
+                            | dtls.PeerAlert(..)
+                            | dtls.SentAlert(..)
+                            | dtls.Timeout,
+                    )
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("poll issued a queued flight before checking a pending pin"),
     }
     match dtls.poll(mut pending, 0, rs, mut out) {
         Ok(Send(_)) if out[0] == 21 && epoch_of(out) == 1 => (),
-        _ => fail("poll did not issue the protected pin alert"),
+        Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle)
+            | Error(..) => fail("poll did not issue the protected pin alert"),
     }
     match dtls.poll(mut pending, 0, rs, mut out) {
         Error(Closed(SentAlert(42))) => (),
-        _ => fail("poll issued more than one terminal alert"),
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(
+                        dtls.Local
+                            | dtls.PeerClosed
+                            | dtls.PeerAlert(..)
+                            | dtls.SentAlert(..)
+                            | dtls.Timeout,
+                    )
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => fail("poll issued more than one terminal alert"),
     }
     hello_refused(
         51,
@@ -904,7 +958,25 @@ fn finished_epoch_case(seed: u64, buffered_plain: bool) {
             }
         ) {
             Ok(Error(Capacity(c))) => Some(std.refuse.past(budget, c)),
-            _ => None,
+            Ok(
+                Ok(..)
+                    | Error(
+                        Config
+                            | dtls.CookieSettings(..)
+                            | dtls.TransportProfile(..)
+                            | dtls.Setup
+                            | Fingerprint
+                            | dtls.Closed(..)
+                            | dtls.NotConnected
+                            | dtls.Taken
+                            | dtls.NoSrtp
+                            | dtls.Key(..)
+                            | dtls.Schedule(..)
+                            | dtls.Packet(..)
+                            | dtls.Capacity(..),
+                    ),
+            )
+                | Error(..) => None,
         }
         let Some(nb) = next_budget else {
             break
@@ -1117,7 +1189,28 @@ fn impostor(
         let mut out: Bytes = list.with_capacity(1200)
         match dtls.poll(mut server, 60 * SECOND, rs, mut out) {
             Error(Closed(Timeout)) => (),
-            _ => fail("impostor without CertificateVerify outlived the deadline"),
+            Ok(..)
+                | Error(
+                    Config
+                        | dtls.CookieSettings(..)
+                        | dtls.TransportProfile(..)
+                        | dtls.Setup
+                        | Fingerprint
+                        | dtls.Closed(
+                            dtls.Local
+                                | dtls.PeerClosed
+                                | dtls.PeerAlert(..)
+                                | dtls.SentAlert(..)
+                                | dtls.Timeout,
+                        )
+                        | dtls.NotConnected
+                        | dtls.Taken
+                        | dtls.NoSrtp
+                        | dtls.Key(..)
+                        | dtls.Schedule(..)
+                        | dtls.Packet(..)
+                        | dtls.Capacity(..),
+                ) => fail("impostor without CertificateVerify outlived the deadline"),
         }
     }
     let mut late: Bytes = list.new()

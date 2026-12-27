@@ -116,7 +116,11 @@ fn stream(
             Vp8 => vp8(mut payloads, data),
             Vp9 => vp9(mut payloads, data, fixtures[k].key),
             H264 => h264(mut payloads, data, fixtures[k].key),
-            _ => av1(mut payloads, data, fixtures[k].key),
+            webrtc_sfu.sdp.Av1
+                | webrtc_sfu.sdp.Rtx
+                | webrtc_sfu.sdp.Red
+                | webrtc_sfu.sdp.Ulpfec
+                | webrtc_sfu.sdp.Flexfec => av1(mut payloads, data, fixtures[k].key),
         }
         for take entry in payloads {
             let (take payload, marker) = take entry

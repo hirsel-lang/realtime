@@ -13,7 +13,10 @@ fn session_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
     let reading = match w.conns[i].sessions[k].phase {
         Reading => true,
         Awaiting(_) => true,
-        _ => false,
+        webtransport.Held(..)
+            | webtransport.Asked(..)
+            | webtransport.Live
+            | webtransport.Unsent(..) => false,
     }
     if reading {
         headers_readable(mut w, mut e, i, k, mut out)
@@ -22,7 +25,11 @@ fn session_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
     // A server reads nothing past the request until it accepts (draft-17 §3.2).
     let live = match w.conns[i].sessions[k].phase {
         Live => true,
-        _ => false,
+        webtransport.Reading
+            | webtransport.Held(..)
+            | webtransport.Asked(..)
+            | webtransport.Unsent(..)
+            | webtransport.Awaiting(..) => false,
     }
     if live {
         live_readable(mut w, mut e, i, k, mut out)
@@ -74,7 +81,7 @@ fn headers_readable(mut w: Endpoint, mut e: quic.Endpoint, i: u64, k: u64, mut o
                 end_session(mut w, mut e, i, k, true, 0, list.new(), mut out)
                 return
             },
-            Error(_) => {
+            Error(h3.qpack.Decompression | h3.qpack.EncoderStream | h3.qpack.DecoderStream) => {
                 fail_conn(mut w, mut e, i, h3.wire.QPACK_DECOMPRESSION_FAILED, mut out)
                 return
             },
@@ -103,7 +110,7 @@ fn pending(conn: Conn) -> u64 noalloc {
             Asked(_) => {
                 n += 1
             },
-            _ => (),
+            webtransport.Live | webtransport.Unsent(..) | webtransport.Awaiting(..) => (),
         }
     }
     n
@@ -119,7 +126,10 @@ fn live_here(conn: Conn) -> u64 noalloc {
             Live => {
                 n += 1
             },
-            _ => (),
+            webtransport.Reading
+                | webtransport.Held(..)
+                | webtransport.Unsent(..)
+                | webtransport.Awaiting(..) => (),
         }
     }
     n
@@ -488,7 +498,7 @@ fn parse_request(
     let req = match h3.message.take_request(take fields) {
         Ok(take req) => take req,
         Error(UnsupportedConnect) => return Ok(Answer(501)),
-        Error(_) => return Error(()),
+        Error(h3.message.Malformed) => return Error(()),
     }
     let mut origin: Option[String] = None
     let mut invalid_origin = false
@@ -595,10 +605,15 @@ pub fn answer(
         Asked(offer) => {
             match v {
                 Accept(protocol: Some(p), ..) => member(offer, p),
-                _ => true,
+                webtransport.Accept(protocol: None | Some(..), headers: _)
+                    | webtransport.Refuse(..) => true,
             }
         },
-        _ => false,
+        webtransport.Reading
+            | webtransport.Held(..)
+            | webtransport.Live
+            | webtransport.Unsent(..)
+            | webtransport.Awaiting(..) => false,
     }
     if !valid {
         return Error(State)
@@ -876,7 +891,11 @@ fn response(
                     None => false,
                 }
             },
-            _ => false,
+            webtransport.Reading
+                | webtransport.Held(..)
+                | webtransport.Asked(..)
+                | webtransport.Live
+                | webtransport.Unsent(..) => false,
         }
         if mismatch {
             h3.stream.refuse(mut e, c, id, wt_wire.WT_ALPN_ERROR)

@@ -497,13 +497,37 @@ fn handshake(
                                 refusal = Some(reason)
                                 break
                             },
-                            _ => fail("expected SRTP Capacity after DTLS key issuance"),
+                            Ok(..)
+                                | Error(
+                                    peer.Sdp(..)
+                                        | peer.Fenced
+                                        | peer.Closed
+                                        | peer.Ice(..)
+                                        | peer.Dtls(..)
+                                        | peer.Srtp(
+                                            srtp.Discarded(..)
+                                                | srtp.Reused
+                                                | srtp.Exhausted
+                                                | srtp.Streams
+                                                | srtp.Retired
+                                                | srtp.Short
+                                                | srtp.Direction
+                                                | srtp.Schedule(..)
+                                                | srtp.Capacity(..),
+                                        )
+                                        | peer.Rtp(..)
+                                        | peer.Capacity(..)
+                                        | peer.RepairConfig(..)
+                                        | peer.EstimatorConfig
+                                        | peer.SessionConfig(..)
+                                        | peer.IngressFailure,
+                                ) => fail("expected SRTP Capacity after DTLS key issuance"),
                         }
                     } else {
                         let _ = result.unwrap(peer.receive(mut p, 0, client, mut f, mut out))
                     }
                 },
-                _ => break,
+                Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => break,
             }
         }
         if !refuse_srtp {
@@ -567,13 +591,75 @@ fn sfu_srtp_startup_refusal_is_terminal() -> Result[(), ()] {
                 Srtp(Capacity(c)),
             ) if c.requested == reason.requested && c.available == reason.available => (),
             Error(Dtls(Taken)) => fail("peer requested the spent DTLS schedule"),
-            _ => fail("DTLS receive did not report the SRTP startup refusal"),
+            Ok(..)
+                | Error(
+                    peer.Sdp(..)
+                        | peer.Fenced
+                        | peer.Closed
+                        | peer.Ice(..)
+                        | peer.Dtls(
+                            Config
+                                | dtls.CookieSettings(..)
+                                | dtls.TransportProfile(..)
+                                | dtls.Setup
+                                | Fingerprint
+                                | dtls.Closed(..)
+                                | dtls.NotConnected
+                                | dtls.Taken
+                                | dtls.NoSrtp
+                                | dtls.Key(..)
+                                | dtls.Schedule(..)
+                                | dtls.Packet(..)
+                                | dtls.Capacity(..),
+                        )
+                        | peer.Srtp(
+                            srtp.Discarded(..)
+                                | srtp.Reused
+                                | srtp.Exhausted
+                                | srtp.Streams
+                                | srtp.Retired
+                                | srtp.Short
+                                | srtp.Direction
+                                | srtp.Schedule(..)
+                                | srtp.Capacity(..),
+                        )
+                        | peer.Rtp(..)
+                        | peer.Capacity(..)
+                        | peer.RepairConfig(..)
+                        | peer.EstimatorConfig
+                        | peer.SessionConfig(..)
+                        | peer.IngressFailure,
+                ) => fail("DTLS receive did not report the SRTP startup refusal"),
         }
         match peer.receive(mut r.p, now, client_addr(), mut packet, mut r.out) {
             Error(
                 Srtp(Capacity(c)),
             ) if c.requested == reason.requested && c.available == reason.available => (),
-            _ => fail("failed peer accepted media or lost its failure reason"),
+            Ok(..)
+                | Error(
+                    peer.Sdp(..)
+                        | peer.Fenced
+                        | peer.Closed
+                        | peer.Ice(..)
+                        | peer.Dtls(..)
+                        | peer.Srtp(
+                            srtp.Discarded(..)
+                                | srtp.Reused
+                                | srtp.Exhausted
+                                | srtp.Streams
+                                | srtp.Retired
+                                | srtp.Short
+                                | srtp.Direction
+                                | srtp.Schedule(..)
+                                | srtp.Capacity(..),
+                        )
+                        | peer.Rtp(..)
+                        | peer.Capacity(..)
+                        | peer.RepairConfig(..)
+                        | peer.EstimatorConfig
+                        | peer.SessionConfig(..)
+                        | peer.IngressFailure,
+                ) => fail("failed peer accepted media or lost its failure reason"),
         }
         if peer.connected(r.p) || list.len(r.out.pkts) != 0 {
             fail("failed peer became ready or emitted a datagram")
@@ -738,7 +824,8 @@ fn dropped(mut r: Rig, now: u64, from: Addr, packet: Bytes, counter: u64, take w
     let mut slot = copy_of(packet)
     match peer.receive(mut r.p, now, from, mut slot, mut r.out) {
         Ok(Nothing) => (),
-        _ => fail(take what),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail(take what),
     }
     if list.len(r.out.pkts) != 0 || raised(before, peer.drops(r.p)) != Some(counter) {
         fail(take what)
@@ -749,7 +836,8 @@ fn media_at(mut r: Rig, now: u64, packet: Bytes) -> peer.MediaIn {
     let mut slot = copy_of(packet)
     match peer.receive(mut r.p, now, client_addr(), mut slot, mut r.out) {
         Ok(Media(take m)) => take m,
-        _ => fail("a valid packet was not taken as media"),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail("a valid packet was not taken as media"),
     }
 }
 
@@ -935,6 +1023,7 @@ fn control_at(mut r: Rig, now: u64, packet: Bytes) -> peer.ControlIn {
     let mut slot = copy_of(packet)
     match peer.receive(mut r.p, now, client_addr(), mut slot, mut r.out) {
         Ok(Control(take c)) => take c,
-        _ => fail("valid RTCP was not taken as control"),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail("valid RTCP was not taken as control"),
     }
 }

@@ -128,7 +128,7 @@ pub fn receive(
     let media = match input {
         Media(_) => true,
         Repair(_) => true,
-        _ => false,
+        peer.Nothing | peer.Replied | peer.Control(..) => false,
     }
     if media && !within_rate(mut r, now, mi) {
         return Ok(())
@@ -137,7 +137,7 @@ pub fn receive(
         Media(m) => route(mut r, now, mi, m, true, slot, mut out),
         Repair(m) => route(mut r, now, mi, m, false, slot, mut out),
         Control(take c) => control(mut r, now, mi, take c, mut out),
-        _ => Ok(()),
+        peer.Nothing | peer.Replied => Ok(()),
     }
 }
 
@@ -266,7 +266,7 @@ fn shared_unit(codec: sdp.Codec, m: peer.MediaIn) -> Option[rtp.rewrite.Unit] {
             switches: EVERY,
             frame: 0,
         )),
-        _ => None,
+        sdp.Vp9 | sdp.H264 | sdp.Av1 | sdp.Rtx | sdp.Red | sdp.Ulpfec | sdp.Flexfec => None,
     }
 }
 
@@ -472,7 +472,13 @@ fn spread(
                 ))
                 None
             },
-            Error(_) => {
+            Error(
+                media_bits.unit.Vp8(..)
+                    | media_bits.unit.Vp9(..)
+                    | media_bits.unit.H264(..)
+                    | media_bits.unit.Av1(..)
+                    | media_bits.unit.Dependency(..),
+            ) => {
                 r.counts.unparsed += 1
                 return Ok(())
             },

@@ -154,7 +154,12 @@ pub fn ingress_fixture_rtp(
                         fail("session retained RTP ingress failure after take")
                     }
                 },
-                _ => fail("unexpected fixture row completed"),
+                peer.BOnly
+                    | peer.ValidMedia
+                    | peer.BadAuthAndReplay
+                    | peer.NoCell
+                    | peer.NoSteps
+                    | peer.CancelDecode => fail("unexpected fixture row completed"),
             }
         },
         Ok(Error(OutOfTime(steps: 512, ..))) => {
@@ -168,7 +173,7 @@ pub fn ingress_fixture_rtp(
                 fail("timed-out RTP decode stored a diagnostic")
             }
         },
-        _ => fail("request byte scope refused"),
+        Ok(..) | Error(..) => fail("request byte scope refused"),
     }
     if p.control != before_control
         || list.len(p.inbound) != before_inbound

@@ -228,7 +228,7 @@ fn moq_codec_total_law(wire: Bytes) -> Result[(), String] {
                 }
             }
         },
-        _ => (),
+        codec.PaddingStream | codec.ControlStream => (),
     }
     Ok(())
 }
@@ -346,7 +346,25 @@ fn reviewed_moq_case(raw: Bytes) -> (String, Bytes) {
                     list.put_word_be(mut shown, at)
                     return ("field-length-exceeded", take shown)
                 },
-                _ => fail("reviewed subgroup object"),
+                Ok(..)
+                    | Error(
+                        codec.Truncated
+                            | codec.Bounds
+                            | codec.ProtocolViolation
+                            | codec.MalformedKeyValue
+                            | codec.MalformedAuthToken
+                            | codec.InvalidStreamHeader
+                            | codec.MalformedObject
+                            | codec.InvalidObjectStatus
+                            | codec.MalformedMessage
+                            | codec.InvalidTrackNamespace
+                            | codec.UnexpectedMessage
+                            | codec.InvalidParameter
+                            | codec.DeltaEncodingOverflow
+                            | codec.FieldLengthExceeded
+                            | codec.InvalidFilter
+                            | codec.NoCapacity(..),
+                    ) => fail("reviewed subgroup object"),
             }
         },
         Ok(FetchStream(request)) => {
@@ -370,7 +388,22 @@ fn reviewed_moq_case(raw: Bytes) -> (String, Bytes) {
             list.put_word_be(mut shown, at)
             return ("invalid-stream-header", take shown)
         },
-        Error(_) => fail("unexpected reviewed MoQ refusal"),
+        Error(
+            codec.Bounds
+                | codec.ProtocolViolation
+                | codec.MalformedKeyValue
+                | codec.MalformedAuthToken
+                | codec.MalformedObject
+                | codec.InvalidObjectStatus
+                | codec.MalformedMessage
+                | codec.InvalidTrackNamespace
+                | codec.UnexpectedMessage
+                | codec.InvalidParameter
+                | codec.DeltaEncodingOverflow
+                | codec.FieldLengthExceeded
+                | codec.InvalidFilter
+                | codec.NoCapacity(..),
+        ) => fail("unexpected reviewed MoQ refusal"),
     }
     ("accepted", take shown)
 }

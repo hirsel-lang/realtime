@@ -231,49 +231,104 @@ fn forge(base: Bytes, kid: u64, ctr: u64, metadata: Bytes, plain: Bytes) -> Byte
 fn tampered(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(Discarded(Tampered)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => false,
     }
 }
 
 fn malformed(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(Discarded(Malformed)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => false,
     }
 }
 
 fn too_old(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(Discarded(TooOld)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => false,
     }
 }
 
 fn too_far(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(Discarded(TooFar)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => false,
     }
 }
 
 fn replayed(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(Discarded(Replayed)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => false,
     }
 }
 
 fn no_key(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Error(NoKey(_)) => true,
-        _ => false,
+        Ok(..) | Error(sframe.NoKey(..) | sframe.Discarded(..) | sframe.Capacity(..)) => false,
     }
 }
 
 fn opened(r: Result[sframe.Opened, sframe.OpenError]) -> bool {
     match r {
         Ok(_) => true,
-        _ => false,
+        Error(..) => false,
     }
 }
 
@@ -516,14 +571,20 @@ fn header_vectors() -> Result[(), ()] {
         for cut in 0u64 .. list.len(want) {
             match sframe.decode_header(copy_of(list.slice(want, 0, cut)), 0) {
                 Error(Short) => {},
-                _ => fail("a strict prefix of a C.1 header is not Short"),
+                Ok(..)
+                    | Error(
+                        sframe.Short | sframe.Malformed,
+                    ) => fail("a strict prefix of a C.1 header is not Short"),
             }
         }
     }
     for bad in ["8005", "8007", "0800", "0807", "900001", "8100ff", "090007", "a0000005"] {
         match sframe.decode_header(unhex(bad), 0) {
             Error(Malformed) => {},
-            _ => fail("a non-minimal header is not Malformed"),
+            Ok(..)
+                | Error(
+                    sframe.Short | sframe.Malformed,
+                ) => fail("a non-minimal header is not Malformed"),
         }
     }
     // RFC 9605 §4.3: 7 is the maximum inline 3-bit KID/CTR value; 8 requires 1 extended byte.
@@ -567,7 +628,7 @@ fn header_vectors() -> Result[(), ()] {
     }
     match sframe.decode_header(unhex("8805"), 0) {
         Error(Short) => {},
-        _ => fail("88 05 is not Short"),
+        Ok(..) | Error(sframe.Short | sframe.Malformed) => fail("88 05 is not Short"),
     }
     Ok(())
 }
@@ -915,7 +976,17 @@ fn floor_cases() {
     check(opened(open_rfc(mut r, b"", first)), "a fresh key's frame does not open")
     match sframe.install(mut r, 5, receiving(base_of(3)), 0) {
         Error(Invalid) => {},
-        _ => fail("install over an installed KID is not Invalid"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("install over an installed KID is not Invalid"),
     }
     check(replayed(open_rfc(mut r, b"", first)), "a refused reinstall reopened replay")
 }
@@ -946,7 +1017,17 @@ fn sender_counters() -> Result[(), ()] {
     ))
     match seal_result(mut s, b"abc", 64) {
         Error(Unreserved) => {},
-        _ => fail("a fresh sender seals"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a fresh sender seals"),
     }
     let mark = result.unwrap(result.unwrap(
         bound bytes 0 {
@@ -958,7 +1039,17 @@ fn sender_counters() -> Result[(), ()] {
         Error(
             Capacity(c),
         ) => check(c.requested == 20 && c.available == 19, "Capacity names the wrong sizes"),
-        _ => fail("a short spare is not Capacity"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a short spare is not Capacity"),
     }
     // KID 1 and CTR 0 make a 1-byte header, so 40 bytes of metadata need a 41-byte AAD scratch.
     let mut metadata: Bytes = list.new()
@@ -968,7 +1059,17 @@ fn sender_counters() -> Result[(), ()] {
         bound bytes 40 {
             match sframe.seal(mut s, metadata, b"abc", mut out) {
                 Error(Capacity(c)) => c.requested == 41,
-                _ => false,
+                Ok(..)
+                    | Error(
+                        sframe.Invalid
+                            | sframe.Setting(..)
+                            | sframe.Framing
+                            | sframe.Unreserved
+                            | sframe.Exhausted
+                            | sframe.Keys
+                            | sframe.Schedule(..)
+                            | sframe.Capacity(..),
+                    ) => false,
             }
         },
     )
@@ -1005,7 +1106,17 @@ fn sender_counters() -> Result[(), ()] {
     }
     match seal_result(mut s, b"abc", 64) {
         Error(Unreserved) => {},
-        _ => fail("a seal past the reserved CTR"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a seal past the reserved CTR"),
     }
     {
         let mut last = made(sframe.sender(
@@ -1024,7 +1135,17 @@ fn sender_counters() -> Result[(), ()] {
         )
         match seal_result(mut last, b"", 64) {
             Error(Exhausted) => {},
-            _ => fail("CTR 2^64 - 1 is used"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("CTR 2^64 - 1 is used"),
         }
     }
     {
@@ -1041,7 +1162,17 @@ fn sender_counters() -> Result[(), ()] {
         let _ = result.unwrap(seal_result(mut full, b"", 64))
         match seal_result(mut full, b"", 64) {
             Error(Exhausted) => {},
-            _ => fail("a seal past the volume limit"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("a seal past the volume limit"),
         }
     }
     {
@@ -1056,11 +1187,31 @@ fn sender_counters() -> Result[(), ()] {
         ))
         match sframe.reserve(mut over, 5, 5) {
             Error(Exhausted) => {},
-            _ => fail("a sender resumed past the volume limit reserves"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("a sender resumed past the volume limit reserves"),
         }
         match seal_result(mut over, b"abc", 64) {
             Error(Exhausted) => {},
-            _ => fail("a sender resumed past the volume limit is not Exhausted"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("a sender resumed past the volume limit is not Exhausted"),
         }
     }
     volume_cases()
@@ -1096,7 +1247,17 @@ fn volume_cases() {
                 Error(
                     Exhausted,
                 ) => check(n == 17, "a seal costing 3 units is Exhausted 3 from the limit"),
-                _ => fail("an unexpected seal refusal at the volume limit"),
+                Ok(..)
+                    | Error(
+                        sframe.Invalid
+                            | sframe.Setting(..)
+                            | sframe.Framing
+                            | sframe.Unreserved
+                            | sframe.Exhausted
+                            | sframe.Keys
+                            | sframe.Schedule(..)
+                            | sframe.Capacity(..),
+                    ) => fail("an unexpected seal refusal at the volume limit"),
             }
         }
     }

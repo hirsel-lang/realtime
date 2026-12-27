@@ -112,7 +112,14 @@ pub fn publisher_receive[D](
                     id: id,
                     ..,
                 ) => accept(mut p.sessions[i], mut io, id, Error(REQ_NOT_SUPPORTED)),
-                _ => (),
+                moq.Subscribe(..)
+                    | moq.Received(..)
+                    | moq.Unknown(..)
+                    | moq.Malformed(..)
+                    | moq.Done(..)
+                    | moq.NewGroup(..)
+                    | moq.Goaway(..)
+                    | moq.Closed(..) => (),
             }
         }
         list.clear(mut out)

@@ -430,7 +430,7 @@ fn e2_frame_start(kind: E2Kind, p: Bytes) -> u64 {
     match kind {
         E2Vp8 => e2_vp8_descriptor(p),
         E2Vp9 => e2_vp9(p),
-        _ => 0,
+        laws.E2H264 | laws.E2Av1 | laws.E2Audio => 0,
     }
 }
 
@@ -533,7 +533,7 @@ fn e2_record(
                     single
                 }
             },
-            _ => {
+            laws.E2Vp8 | laws.E2Vp9 | laws.E2H264 | laws.E2Av1 => {
                 let mut single: List[(u64, u64)] = list.new()
                 list.push(mut single, (0u64, plen))
                 single

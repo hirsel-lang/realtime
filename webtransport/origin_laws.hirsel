@@ -12,7 +12,14 @@ fn origin_socket(take job: OriginSocket) -> u16 waits {
     match std.wsock.server(take socket, take slot, peer, config, clock, host.mono_ns(clock)) {
         Ok(_) => 101u16,
         Error(Http(code)) => code,
-        Error(_) => 0u16,
+        Error(
+            std.wsock.Allocation(..)
+                | std.wsock.Network(..)
+                | std.wsock.Protocol(..)
+                | std.wsock.Eof
+                | std.wsock.Configuration
+                | std.wsock.Busy,
+        ) => 0u16,
     }
 }
 

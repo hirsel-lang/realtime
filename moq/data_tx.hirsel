@@ -368,7 +368,9 @@ pub fn publish_at[D](
                     AbsoluteStart(start: st) => st.group,
                     GroupEnd(start: st, ..) => st.group,
                     AbsoluteRange(start: st, ..) => st.group,
-                    _ => if o.group <= MAX_RANK {
+                    codec.NoFilter
+                        | codec.RelativeStart(..)
+                        | codec.NextObject => if o.group <= MAX_RANK {
                         0u64
                     } else {
                         o.group

@@ -359,7 +359,16 @@ fn open_peer_request[D](
                     SubgroupDeliveryTimeout(ms) => {
                         sg_to = ms
                     },
-                    _ => {},
+                    codec.AuthorizationToken(..)
+                        | codec.RendezvousTimeout(..)
+                        | codec.Expires(..)
+                        | codec.LargestObject(..)
+                        | codec.FillTimeout(..)
+                        | codec.FillParameters(..)
+                        | codec.RangeFilter(..)
+                        | codec.TrackNamespacePrefix(..)
+                        | codec.IncludeProperties(..)
+                        | codec.SubscribeTracksId(..) => {},
                 }
             }
             tx_priority(
@@ -562,7 +571,7 @@ fn open_peer_request[D](
                             AbsoluteStart(start: start) => {
                                 from = start
                             },
-                            _ => {},
+                            codec.NoFilter | codec.RelativeStart(..) | codec.NextObject => {},
                         }
                     },
                     SubscriberPriority(pr) => {
@@ -571,7 +580,20 @@ fn open_peer_request[D](
                     GroupOrder(d) => {
                         go = d
                     },
-                    _ => {},
+                    codec.ObjectDeliveryTimeout(..)
+                        | codec.AuthorizationToken(..)
+                        | codec.RendezvousTimeout(..)
+                        | codec.SubgroupDeliveryTimeout(..)
+                        | codec.Expires(..)
+                        | codec.LargestObject(..)
+                        | codec.FillTimeout(..)
+                        | codec.Paused(..)
+                        | codec.FillParameters(..)
+                        | codec.RangeFilter(..)
+                        | codec.NewGroupRequest(..)
+                        | codec.TrackNamespacePrefix(..)
+                        | codec.IncludeProperties(..)
+                        | codec.SubscribeTracksId(..) => {},
                 }
             }
             tx_priority(
@@ -705,7 +727,17 @@ fn open_peer_request[D](
                 mut out,
             )
         },
-        _ => {
+        codec.Setup(..)
+            | codec.Goaway(..)
+            | codec.SubscribeOk(..)
+            | codec.PublishStateNotify(..)
+            | codec.PublishDone(..)
+            | codec.NamespaceFound(..)
+            | codec.NamespaceDone(..)
+            | codec.PublishSkipped(..)
+            | codec.RequestUpdate(..)
+            | codec.RequestOk(..)
+            | codec.RequestError(..) => {
             // MOQ-2: a message type opening a bidi stream that may not is PROTOCOL_VIOLATION.
             fail_session(mut s, mut io, ERR_PROTOCOL_VIOLATION, b"invalid opening request", mut out)
         },
@@ -1132,7 +1164,17 @@ fn on_request_message[D](
                             list.push(mut out, NewGroup(id: RequestId(id), group: n))
                         }
                     },
-                    _ => {},
+                    codec.AuthorizationToken(..)
+                        | codec.RendezvousTimeout(..)
+                        | codec.Expires(..)
+                        | codec.LargestObject(..)
+                        | codec.FillTimeout(..)
+                        | codec.GroupOrder(..)
+                        | codec.FillParameters(..)
+                        | codec.RangeFilter(..)
+                        | codec.TrackNamespacePrefix(..)
+                        | codec.IncludeProperties(..)
+                        | codec.SubscribeTracksId(..) => {},
                 }
             }
             let mut ok_wire: Bytes = list.new()
@@ -1186,7 +1228,17 @@ fn on_request_message[D](
             s.requests[idx].goaway_received = true
             list.push(mut out, Goaway(uri: uri))
         },
-        _ => {
+        codec.Setup(..)
+            | codec.Subscribe(..)
+            | codec.Publish(..)
+            | codec.Fetch(..)
+            | codec.TrackStatus(..)
+            | codec.PublishNamespace(..)
+            | codec.SubscribeNamespace(..)
+            | codec.SubscribeTracks(..)
+            | codec.NamespaceFound(..)
+            | codec.NamespaceDone(..)
+            | codec.PublishSkipped(..) => {
             fail_session(
                 mut s,
                 mut io,
@@ -1851,7 +1903,16 @@ fn offer_track[D](
                 req.group_order = d
             },
             FillParameters(_) => {},
-            _ => continue,
+            codec.AuthorizationToken(..)
+                | codec.RendezvousTimeout(..)
+                | codec.Expires(..)
+                | codec.LargestObject(..)
+                | codec.FillTimeout(..)
+                | codec.RangeFilter(..)
+                | codec.NewGroupRequest(..)
+                | codec.TrackNamespacePrefix(..)
+                | codec.IncludeProperties(..)
+                | codec.SubscribeTracksId(..) => continue,
         }
         list.push(mut ps, clone(p))
     }

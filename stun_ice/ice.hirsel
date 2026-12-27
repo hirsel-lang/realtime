@@ -86,35 +86,51 @@ fn pair_flight(state: PairState) -> Option[Flight] {
     match state {
         Checking(f) => Some(f),
         Nominating(_, f) => Some(f),
-        _ => None,
+        stun_ice.Frozen | stun_ice.Waiting | stun_ice.Valid(..) | stun_ice.Failed => None,
     }
 }
 
 fn pair_waiting(state: PairState) -> bool {
     match state {
         Waiting => true,
-        _ => false,
+        stun_ice.Frozen
+            | stun_ice.Checking(..)
+            | stun_ice.Valid(..)
+            | stun_ice.Nominating(..)
+            | stun_ice.Failed => false,
     }
 }
 
 fn pair_frozen(state: PairState) -> bool {
     match state {
         Frozen => true,
-        _ => false,
+        stun_ice.Waiting
+            | stun_ice.Checking(..)
+            | stun_ice.Valid(..)
+            | stun_ice.Nominating(..)
+            | stun_ice.Failed => false,
     }
 }
 
 fn pair_failed(state: PairState) -> bool {
     match state {
         Failed => true,
-        _ => false,
+        stun_ice.Frozen
+            | stun_ice.Waiting
+            | stun_ice.Checking(..)
+            | stun_ice.Valid(..)
+            | stun_ice.Nominating(..) => false,
     }
 }
 
 fn pair_valid(state: PairState) -> Option[Proof] {
     match state {
         Valid(proof) => Some(proof),
-        _ => None,
+        stun_ice.Frozen
+            | stun_ice.Waiting
+            | stun_ice.Checking(..)
+            | stun_ice.Nominating(..)
+            | stun_ice.Failed => None,
     }
 }
 

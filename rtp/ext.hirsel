@@ -175,7 +175,7 @@ pub fn scan(m: ExtMap, pkt: Bytes, h: header.Header) -> Result[Found, Error] noa
     let (start, len, one_byte) = match h.block {
         OneByte(at: start, len: len) => (start, len, true),
         TwoByte(at: start, len: len) => (start, len, false),
-        _ => return Ok(f),
+        header.NoBlock | header.Opaque(..) => return Ok(f),
     }
     if !block_fits(h, start, len) {
         return Error(Overrun)
@@ -252,7 +252,7 @@ fn value_in_block(h: header.Header, e: Element) -> bool noalloc {
     let (start, size) = match h.block {
         OneByte(at: start, len: size) => (start, size),
         TwoByte(at: start, len: size) => (start, size),
-        _ => return false,
+        header.NoBlock | header.Opaque(..) => return false,
     }
     if !block_fits(h, start, size) || e.at <= start {
         return false
@@ -306,7 +306,7 @@ fn valid_value(value: Bytes, from: u64, len: u64, k: Kind) -> bool noalloc {
         },
         VideoOrientation => return len == 1,
         AbsCaptureTime => return len == 8 || len == 16,
-        _ => {},
+        Mid | Rid | RepairedRid => {},
     }
     if len == 0 || len > 255 {
         return false

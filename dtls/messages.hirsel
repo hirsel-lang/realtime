@@ -173,7 +173,7 @@ fn group_code(g: secret.Group) -> u16 {
     match g {
         X25519 => 0x001d,
         P256 => 0x0017,
-        _ => UNSUPPORTED_GROUP,
+        P384 => UNSUPPORTED_GROUP,
     }
 }
 

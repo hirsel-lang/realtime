@@ -680,7 +680,10 @@ fn refused_session(text: Bytes, name: String) {
     )
     match peer.read_session(text, decode) {
         Error(Range(key)) if key == name => {},
-        _ => fail("a peer session bound was accepted or refused under another name"),
+        Ok(..)
+            | Error(
+                peer.Data(..) | peer.Range(..),
+            ) => fail("a peer session bound was accepted or refused under another name"),
     }
 }
 
@@ -809,7 +812,10 @@ fn refused_repair(text: Bytes, name: String) {
     )
     match peer.read_repair(text, decode) {
         Error(Range(key)) if key == name => {},
-        _ => fail("a repair bound was accepted or refused under another name"),
+        Ok(..)
+            | Error(
+                peer.Data(..) | peer.Range(..),
+            ) => fail("a repair bound was accepted or refused under another name"),
     }
 }
 
@@ -922,7 +928,21 @@ fn retained_sdp_is_priced() -> Result[(), ()] {
         let reserved = 4 * (wide - 1)
         match opened_at(s, limit - 1, seed + 8) {
             Error(Capacity(c)) if c.requested == need && c.available == reserved => {},
-            _ => fail("an agreement over its reservation was not refused with its size"),
+            Ok(..)
+                | Error(
+                    peer.Sdp(..)
+                        | peer.Fenced
+                        | peer.Closed
+                        | peer.Ice(..)
+                        | peer.Dtls(..)
+                        | peer.Srtp(..)
+                        | peer.Rtp(..)
+                        | peer.Capacity(..)
+                        | peer.RepairConfig(..)
+                        | peer.EstimatorConfig
+                        | peer.SessionConfig(..)
+                        | peer.IngressFailure,
+                ) => fail("an agreement over its reservation was not refused with its size"),
         }
         seed += 64
     }

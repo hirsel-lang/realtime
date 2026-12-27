@@ -198,7 +198,17 @@ fn answers_of(mut u: units.Unit, room: peer.RoomId, refused: bool) -> u64 {
     while let Some(a) = units.finished(mut u, room) {
         let as_derived = match a {
             Error(NoParticipant) => refused,
-            Error(_) => false,
+            Error(
+                router.NoRoom
+                    | router.NoPublication
+                    | router.Fenced
+                    | router.Suspended
+                    | router.Exists
+                    | router.Limit(..)
+                    | router.Unrepresentable
+                    | router.Peer(..)
+                    | router.Capacity(..),
+            ) => false,
             Ok(_) => !refused,
         }
         if !as_derived {
@@ -762,7 +772,20 @@ fn m12_done(events: List[moq.Event], id: moq.RequestId, reason: u64) -> bool {
         scoped fn(e: moq.Event) -> bool {
             match e {
                 Done(id: got, code: code) => got == id && code == reason,
-                _ => false,
+                moq.Setup(..)
+                    | moq.Subscribe(..)
+                    | moq.Publish(..)
+                    | moq.Fetch(..)
+                    | moq.TrackStatus(..)
+                    | moq.PublishNamespace(..)
+                    | moq.SubscribeNamespace(..)
+                    | moq.SubscribeTracks(..)
+                    | moq.Received(..)
+                    | moq.Unknown(..)
+                    | moq.Malformed(..)
+                    | moq.NewGroup(..)
+                    | moq.Goaway(..)
+                    | moq.Closed(..) => false,
             }
         },
     )
@@ -1361,7 +1384,19 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
                     post_y_objs += 1
                 }
             },
-            _ => (),
+            moq.Setup(..)
+                | moq.Subscribe(..)
+                | moq.Publish(..)
+                | moq.Fetch(..)
+                | moq.TrackStatus(..)
+                | moq.PublishNamespace(..)
+                | moq.SubscribeNamespace(..)
+                | moq.SubscribeTracks(..)
+                | moq.Unknown(..)
+                | moq.Malformed(..)
+                | moq.NewGroup(..)
+                | moq.Goaway(..)
+                | moq.Closed(..) => (),
         }
     }
     if post_x_objs != 0 {

@@ -1077,7 +1077,7 @@ fn k2_home_task(take cfg: K3HomeCfg) -> K2HomeOut waits {
         std.clock.boot_ns(home_clock),
     ) {
         Error(Term(t)) => t == 2,
-        _ => false,
+        Ok(..) | Error(cascade.Term(..) | cascade.Router(..)) => false,
     }
     K2HomeOut(
         early_media_or_grant: early_media_or_grant,
@@ -1408,7 +1408,21 @@ fn k9f_edge_task(take cfg: K9FEdgeCfg) -> u64 waits {
                         code = got
                     }
                 },
-                _ => (),
+                cascade.LinkUp(..)
+                    | cascade.LinkDown(
+                        peer: _,
+                        handle: _,
+                        reason: quic.Transport(..)
+                            | quic.Application(..)
+                            | quic.Idle
+                            | quic.Reset
+                            | quic.Refused(..),
+                    )
+                    | cascade.LinkMtuReady(..)
+                    | cascade.ControlIn(..)
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         let cur = host.mono_ns(clock)

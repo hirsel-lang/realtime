@@ -430,7 +430,11 @@ fn dtls_event(e: dtls.RecordEvent) -> u64 {
         Discarded => 1,
         Held => 2,
         ApplicationData(_) => 3,
-        _ => 0,
+        dtls.End
+            | dtls.Ignored
+            | dtls.ChangeCipherSpec
+            | dtls.AlertClosed(..)
+            | dtls.HandshakeRecord(..) => 0,
     }
 }
 
@@ -536,7 +540,15 @@ fn srtp_code(e: srtp.SrtpError) -> u64 {
         Discarded(TooOld) => 2,
         Discarded(Tampered) => 3,
         Streams => 4,
-        _ => 0,
+        srtp.Discarded(srtp.Malformed | srtp.Replayed | srtp.TooOld | srtp.Tampered)
+            | srtp.Reused
+            | srtp.Exhausted
+            | srtp.Streams
+            | srtp.Retired
+            | srtp.Short
+            | srtp.Direction
+            | srtp.Schedule(..)
+            | srtp.Capacity(..) => 0,
     }
 }
 
@@ -657,7 +669,7 @@ fn srtp_trace(ops: List[Offer], signal: Option[u64]) -> Result[(), String] {
             }
             match appendix_a_estimate(from, seq) {
                 Some(i) if i < RTP_LIMIT => Some(i),
-                _ => None,
+                None | Some(..) => None,
             }
         }
         let want = match estimated {
@@ -731,7 +743,18 @@ fn sframe_code(r: Result[sframe.Opened, sframe.OpenError]) -> u64 {
         Error(Discarded(TooOld)) => 2,
         Error(Discarded(Tampered)) => 3,
         Error(Discarded(TooFar)) => 5,
-        _ => 6,
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => 6,
     }
 }
 
@@ -799,7 +822,7 @@ fn boundary() -> Result[(), String] {
         bound bytes 64 {
             match replay.window(4096) {
                 Error(Capacity(_)) => true,
-                _ => false,
+                Ok(..) | Error(replay.ZeroWidth | replay.Capacity(..)) => false,
             }
         },
     )

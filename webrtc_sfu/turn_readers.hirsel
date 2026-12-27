@@ -164,7 +164,18 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
                             return take socket
                         }
                     },
-                    Error(_) => {
+                    Error(
+                        Denied
+                            | InUse
+                            | Reset
+                            | Aborted
+                            | Other(..)
+                            | Tls(..)
+                            | BoundNotListening(..)
+                            | Oversize(..)
+                            | Exhausted
+                            | NoSpace,
+                    ) => {
                         let _ = channel.send(ready, false)
                     },
                 }

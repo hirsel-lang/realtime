@@ -169,7 +169,10 @@ fn k9_home_task(take cfg: K9HomePlan) -> K9HomeOut waits {
                         }
                     }
                 },
-                _ => (),
+                cascade.LinkMtuReady(..)
+                    | cascade.ControlIn(..)
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..) => (),
             }
         }
         events = list.new()
@@ -281,7 +284,10 @@ fn k9_edge_task(take cfg: K9EdgePlan) -> Result[K9EdgeOut, String] waits {
                         }
                     }
                 },
-                _ => (),
+                cascade.ControlIn(..)
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         events = list.new()
@@ -406,7 +412,11 @@ fn k9_rogue_task(take cfg: K9RoguePlan) -> bool waits {
                         end_at = Some(host.mono_ns(clock) + 150 * MS)
                     }
                 },
-                _ => (),
+                cascade.LinkMtuReady(..)
+                    | cascade.ControlIn(..)
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         events = list.new()
@@ -651,7 +661,15 @@ fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
                         }
                     }
                 },
-                _ => (),
+                quic.Opened(..)
+                    | quic.Readable(..)
+                    | quic.EarlyDataRejected(..)
+                    | quic.Writable(..)
+                    | quic.Acked(..)
+                    | quic.Reset(..)
+                    | quic.Stopped(..)
+                    | quic.Datagram(..)
+                    | quic.DatagramRoomChanged(..) => (),
             }
         }
         events = list.new()
@@ -700,7 +718,10 @@ fn k9_bind_home_task(take cfg: K9HomePlan) -> K9BindOut waits {
                 LinkDown(..) => {
                     out.downs += 1
                 },
-                _ => (),
+                cascade.LinkMtuReady(..)
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         events = list.new()
@@ -884,7 +905,23 @@ fn cascade_path_floor(tasks: Tasks) -> Result[(), ()] waits {
         )
         match take opened {
             Error(Setting(name)) if name == "place.cascade.mtu" => {},
-            _ => fail("the path floor outside the endpoint envelope was accepted"),
+            Ok(..)
+                | Error(
+                    cascade.UnknownLink
+                        | cascade.NotReady
+                        | cascade.MtuTooSmall
+                        | cascade.RoomsLimit
+                        | cascade.LayersLimit
+                        | cascade.RoomExists
+                        | cascade.UnknownRoom
+                        | cascade.LayerRollover
+                        | cascade.Setting(..)
+                        | cascade.Grant(..)
+                        | cascade.IdentityKey(..)
+                        | cascade.Quic(..)
+                        | cascade.Wire(..)
+                        | cascade.Dir(..),
+                ) => fail("the path floor outside the endpoint envelope was accepted"),
         }
     }
     cascade_path_case(
@@ -921,7 +958,23 @@ fn funded_link_hub() -> Result[(), ()] {
         + option.unwrap(charge.seq(bytes[cascade.LinkEvent], 5))
     match open_funded(clock, node, limits, price - 1) {
         Error(Grant(c)) if c.requested == price && c.available == price - 1 => {},
-        _ => fail("an underfunded hub opened"),
+        Ok(..)
+            | Error(
+                cascade.UnknownLink
+                    | cascade.NotReady
+                    | cascade.MtuTooSmall
+                    | cascade.RoomsLimit
+                    | cascade.LayersLimit
+                    | cascade.RoomExists
+                    | cascade.UnknownRoom
+                    | cascade.LayerRollover
+                    | cascade.Setting(..)
+                    | cascade.Grant(..)
+                    | cascade.IdentityKey(..)
+                    | cascade.Quic(..)
+                    | cascade.Wire(..)
+                    | cascade.Dir(..),
+            ) => fail("an underfunded hub opened"),
     }
     if let Error(_) = open_funded(clock, node, limits, price) {
         fail("a hub refused its exact reservation")
@@ -941,7 +994,23 @@ fn funded_link_hub() -> Result[(), ()] {
         let bad = result.unwrap(cascade.read_link(text, decode))
         match open_funded(clock, node, bad, 0xffffffffffffffff) {
             Error(Setting(name)) if name == key => {},
-            _ => fail("a link profile outside its bounds opened"),
+            Ok(..)
+                | Error(
+                    cascade.UnknownLink
+                        | cascade.NotReady
+                        | cascade.MtuTooSmall
+                        | cascade.RoomsLimit
+                        | cascade.LayersLimit
+                        | cascade.RoomExists
+                        | cascade.UnknownRoom
+                        | cascade.LayerRollover
+                        | cascade.Setting(..)
+                        | cascade.Grant(..)
+                        | cascade.IdentityKey(..)
+                        | cascade.Quic(..)
+                        | cascade.Wire(..)
+                        | cascade.Dir(..),
+                ) => fail("a link profile outside its bounds opened"),
         }
     }
     Ok(())

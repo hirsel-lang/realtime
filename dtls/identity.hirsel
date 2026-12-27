@@ -199,7 +199,7 @@ pub fn negotiate_setup(offer: Setup, answer: Setup) -> Result[schedule.Side, Dtl
         (Passive, Active) => Ok(Server),
         (ActPass, Passive) => Ok(Client),
         (Active, Passive) => Ok(Client),
-        _ => Error(Setup),
+        (_, dtls.Active | dtls.Passive | dtls.ActPass) => Error(Setup),
     }
 }
 
@@ -230,7 +230,7 @@ pub fn matches_peer_fingerprint(certificate: Bytes, fingerprints: List[Fingerpri
     match std.x509_key.read(certificate) {
         P256(_) => (),
         P384(_) => (),
-        _ => return false,
+        std.x509_key.Invalid | std.x509_key.Ed25519(..) => return false,
     }
     matches_fingerprint_hash(certificate, fingerprints, Sha256)
         || matches_fingerprint_hash(certificate, fingerprints, Sha384)

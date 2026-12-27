@@ -189,7 +189,7 @@ fn web_link_event(
             }
             Some((s, Closed(code: code)))
         },
-        _ => None,
+        webtransport.Requested(..) | webtransport.Draining(..) => None,
     }
 }
 

@@ -1554,7 +1554,18 @@ fn session_object_limits_and_fetch_extremes() -> Result[(), ()] {
     if let Some(mut ss) = ws.sess {
         match moq.send_fetch_stream(mut ss, mut ws.io, wsid, reply) {
             Error(Limit) => {}
-            _ => fail("FETCH writer returned Ok after max_buffered refused a range entry"),
+            Ok(..)
+                | Error(
+                    moq.Closed
+                        | moq.Role
+                        | moq.State
+                        | moq.Limit
+                        | moq.Track
+                        | moq.InvalidParam
+                        | moq.Wire(..)
+                        | moq.Quic(..)
+                        | moq.Web(..),
+                ) => fail("FETCH writer returned Ok after max_buffered refused a range entry"),
         }
     }
     Ok(())
@@ -1713,7 +1724,20 @@ fn session_track_record_lifetimes() -> Result[(), ()] {
         }
         match moq.publish(mut ss, mut s.io, 12, make_obj(clone(t4), 1, 0, 0, Subgroup, 10, b"x")) {
             Error(Limit) => {}
-            _ => fail("a local publication needing a third publisher record did not return Limit"),
+            Ok(..)
+                | Error(
+                    moq.Closed
+                        | moq.Role
+                        | moq.State
+                        | moq.Limit
+                        | moq.Track
+                        | moq.InvalidParam
+                        | moq.Wire(..)
+                        | moq.Quic(..)
+                        | moq.Web(..),
+                ) => fail(
+                "a local publication needing a third publisher record did not return Limit",
+            ),
         }
         result
             .unwrap(moq.publish(
@@ -1766,7 +1790,18 @@ fn session_track_record_lifetimes() -> Result[(), ()] {
         ))
         match moq.subscribe(mut cs, mut gc.io, 10, clone(t3), NoFilter, 10, None) {
             Error(Limit) => {}
-            _ => fail("a local SUBSCRIBE needing a third receive guard did not return Limit"),
+            Ok(..)
+                | Error(
+                    moq.Closed
+                        | moq.Role
+                        | moq.State
+                        | moq.Limit
+                        | moq.Track
+                        | moq.InvalidParam
+                        | moq.Wire(..)
+                        | moq.Quic(..)
+                        | moq.Web(..),
+                ) => fail("a local SUBSCRIBE needing a third receive guard did not return Limit"),
         }
         match moq.fetch(
             mut cs,
@@ -1780,7 +1815,18 @@ fn session_track_record_lifetimes() -> Result[(), ()] {
             None,
         ) {
             Error(Limit) => {}
-            _ => fail("a local FETCH needing a third receive guard did not return Limit"),
+            Ok(..)
+                | Error(
+                    moq.Closed
+                        | moq.Role
+                        | moq.State
+                        | moq.Limit
+                        | moq.Track
+                        | moq.InvalidParam
+                        | moq.Wire(..)
+                        | moq.Quic(..)
+                        | moq.Web(..),
+                ) => fail("a local FETCH needing a third receive guard did not return Limit"),
         }
         let _ = result
             .unwrap(moq.fetch(
@@ -2331,7 +2377,12 @@ fn peer_schedule(tasks: Tasks, row: moq.IngressRow) -> (IngressSnapshot, Ingress
     match row {
         BOnly => {},
         CancelDecode => cancel_ingress(tasks),
-        _ => moq.ingress_fixture(mut client.io, moq_limits(), row, expected_site),
+        moq.BadType
+            | moq.ShortFin
+            | moq.NoCell
+            | moq.CountedNoCell
+            | moq.Checked
+            | moq.NoSteps => moq.ingress_fixture(mut client.io, moq_limits(), row, expected_site),
     }
     if ingress_room() != before {
         fail("A changed the live peer payer at quiescence")
@@ -2387,7 +2438,10 @@ fn duplicate_evidence_settings() -> Result[(), ()] {
     )
     match moq.read_limits(b"moq.SessionSettings(duplicate_entries: Some(0))", decode) {
         Error(Range(key)) if key == "place.moq.duplicate_entries" => {},
-        _ => fail("a zero-entry evidence limit was accepted"),
+        Ok(..)
+            | Error(
+                moq.Data(..) | moq.Range(..),
+            ) => fail("a zero-entry evidence limit was accepted"),
     }
     let three = result
         .unwrap(moq.read_limits(b"moq.SessionSettings(duplicate_entries: Some(3))", decode))
@@ -2483,7 +2537,10 @@ fn refused_setting(text: Bytes, name: String) {
     )
     match moq.read_limits(text, decode) {
         Error(Range(key)) if key == name => {},
-        _ => fail("a MoQ session bound was accepted or refused under another name"),
+        Ok(..)
+            | Error(
+                moq.Data(..) | moq.Range(..),
+            ) => fail("a MoQ session bound was accepted or refused under another name"),
     }
 }
 
@@ -2547,17 +2604,26 @@ fn funded_session() -> Result[(), ()] {
                 fail("the capacity refusal did not carry the price and the grant")
             }
         },
-        _ => fail("a session opened on a grant one byte short of its reservation"),
+        Ok(..)
+            | Error(
+                moq.Unbound | moq.Setting(..) | moq.Grant(..),
+            ) => fail("a session opened on a grant one byte short of its reservation"),
     }
     let mut unbounded = limits
     unbounded.max_timeout_ms = 0
     match moq.link_session(c.io, link, Client, Subscriber, unbounded, price) {
         Error(Setting(key)) if key == "place.moq.max_timeout_ms" => {},
-        _ => fail("a session opened without a delivery time bound"),
+        Ok(..)
+            | Error(
+                moq.Unbound | moq.Setting(..) | moq.Grant(..),
+            ) => fail("a session opened without a delivery time bound"),
     }
     match moq.publisher(limits, 2, 2 * price - 1, b"moq.test", b"/funded") {
         Error(Grant(Capacity(requested: asked, ..))) if asked == 2 * price => {},
-        _ => fail("a two-session publisher opened on less than two reservations"),
+        Ok(..)
+            | Error(
+                moq.Unbound | moq.Setting(..) | moq.Grant(..),
+            ) => fail("a two-session publisher opened on less than two reservations"),
     }
     if let Error(_) = moq.publisher(limits, 2, 2 * price, b"moq.test", b"/funded") {
         fail("an exactly funded publisher was refused")
@@ -2616,12 +2682,34 @@ fn goaway_drains_once_and_only_a_server_redirects() -> Result[(), ()] {
         if let Some(mut cs) = c.sess {
             match moq.send_goaway(mut cs, mut c.io, next, 0) {
                 Error(InvalidParam) => {},
-                _ => fail("a client sent a New Session URI"),
+                Ok(..)
+                    | Error(
+                        moq.Closed
+                            | moq.Role
+                            | moq.State
+                            | moq.Limit
+                            | moq.Track
+                            | moq.InvalidParam
+                            | moq.Wire(..)
+                            | moq.Quic(..)
+                            | moq.Web(..),
+                    ) => fail("a client sent a New Session URI"),
             }
             result.unwrap(moq.send_goaway(mut cs, mut c.io, b"", 1000))
             match moq.send_goaway(mut cs, mut c.io, b"", 1000) {
                 Error(State) => {},
-                _ => fail("a session sent a second GOAWAY"),
+                Ok(..)
+                    | Error(
+                        moq.Closed
+                            | moq.Role
+                            | moq.State
+                            | moq.Limit
+                            | moq.Track
+                            | moq.InvalidParam
+                            | moq.Wire(..)
+                            | moq.Quic(..)
+                            | moq.Web(..),
+                    ) => fail("a session sent a second GOAWAY"),
             }
             let _ = result
                 .unwrap(moq.subscribe(mut cs, mut c.io, 10, clone(tr), NoFilter, 32, None))

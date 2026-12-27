@@ -518,7 +518,10 @@ fn pool_timing_refusals() -> Result[(), ()] {
         match pool_timing(input) {
             Error(InvalidTiming(Range(key))) if !relation && key == expected => {},
             Error(InvalidTiming(Relation(key))) if relation && key == expected => {},
-            _ => fail("invalid pool timing did not report the failed bound"),
+            Ok(..)
+                | Error(
+                    signal.Data(..) | signal.InvalidTiming(signal.Range(..) | signal.Relation(..)),
+                ) => fail("invalid pool timing did not report the failed bound"),
         }
     }
     Ok(())

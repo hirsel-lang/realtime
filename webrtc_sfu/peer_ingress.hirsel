@@ -750,7 +750,7 @@ fn rtcp_in(
                     }
                 }
             },
-            _ => (),
+            rtp.rtcp.Sdes(..) | rtp.rtcp.Bye(..) | rtp.rtcp.Other(..) => (),
         }
     }
     Ok(Control(take c))

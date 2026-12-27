@@ -107,7 +107,7 @@ fn drive_bridge[S, M](
     let (sent, frames) = match b.stage {
         Installing(sent: sent) => (sent, Some(b.max_frame_bytes)),
         Detaching(sent: sent) => (sent, None),
-        _ => return Ok(()),
+        signal.Seating | signal.Live | signal.Leaving(..) => return Ok(()),
     }
     let room = a.room
     let ticket = a.bridge_serial

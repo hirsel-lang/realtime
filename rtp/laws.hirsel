@@ -330,7 +330,16 @@ fn bounded_views() -> Result[(), ()] {
             Error(Short) if n < 12 => {},
             Error(Extension) if n >= 12 && n < 32 => {},
             Ok(h) if n >= 32 && h.end == 32 && h.len == n => {},
-            _ => fail("wrong result on Chrome packet prefix"),
+            Ok(..)
+                | Error(
+                    header.Short
+                        | header.Version
+                        | header.Csrc
+                        | header.Extension
+                        | header.Padding
+                        | header.Buffer
+                        | header.Index,
+                ) => fail("wrong result on Chrome packet prefix"),
         }
         n += 1
     }
@@ -592,7 +601,9 @@ fn repair(mut l: Leg, wire: u16, src: Bytes) -> Result[(Bytes, u64), history.Loo
     }
     let i = match history.get(mut l.sent, index, 2000000, 10000000) {
         Found(i) => i,
-        other => return Error(other),
+        Missing => return Error(Missing),
+        Throttled => return Error(Throttled),
+        BeforeSwitch => return Error(BeforeSwitch),
     }
     let w = leg_exts(mut l)
     let Some(s) = history.entry(l.sent, i) else {
@@ -719,7 +730,7 @@ fn sr_sdes(padded_sr: bool) -> Bytes {
 fn refused(pkt: Bytes, mode: rtcp.Mode, expected: rtcp.Error) {
     match rtcp.check(pkt, mode) {
         Error(e) if e == expected => {},
-        _ => fail("datagram refused with the wrong error or accepted"),
+        Ok(..) | Error(..) => fail("datagram refused with the wrong error or accepted"),
     }
 }
 
@@ -1078,7 +1089,17 @@ fn expect_refused(pkt: Bytes, expected: Bytes) {
         Error(Symbol) => b"Symbol",
         Error(Deltas) => b"Deltas",
         Error(Tail) => b"Tail",
-        _ => b"other",
+        Ok(..)
+            | Error(
+                twcc.Prefix
+                    | twcc.Chunk
+                    | twcc.Symbol
+                    | twcc.Deltas
+                    | twcc.Tail
+                    | twcc.Max
+                    | twcc.Full
+                    | twcc.Buffer,
+            ) => b"other",
     }
     let Error(_) = twcc.on_feedback(mut s, mut acked, pkt, p, 64) else {
         fail("invalid FCI fed")

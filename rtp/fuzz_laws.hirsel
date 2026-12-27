@@ -457,7 +457,7 @@ fn rtp_valid_oracle_law(c: RtpValidCase) -> Result[(), String] {
         Ok(()) => true,
         Error(Full) => false,
         Error(
-            _,
+            ext.BadId | ext.IdTaken | ext.KindTaken | ext.Value(..),
         ) => return Error(string.from("put_allocation rejected a valid generated Allocation")),
     }
     let f = header.Fields(marker: c.marker, pt: c.pt, seq: c.base_seq, ts: c.ts, ssrc: c.ssrc)
@@ -1016,7 +1016,9 @@ fn seq_wrap_oracle_law(c: SeqWrapCase) -> Result[(), String] {
             } else {
                 match r {
                     Index(got) if got == ex_u => {},
-                    _ => return Error(string.from(
+                    seq.Index(..)
+                        | seq.Before
+                        | seq.Beyond => return Error(string.from(
                         "seq.estimate disagreed with modular wraparound oracle",
                     )),
                 }

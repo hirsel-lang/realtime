@@ -226,7 +226,23 @@ fn filter_key(p: Param) -> Option[(u64, u64, u64)] {
             let s: u64 = int.widen(set)
             Some((range_code(kind), s, property))
         },
-        _ => None,
+        codec.ObjectDeliveryTimeout(..)
+            | codec.AuthorizationToken(..)
+            | codec.RendezvousTimeout(..)
+            | codec.SubgroupDeliveryTimeout(..)
+            | codec.Expires(..)
+            | codec.LargestObject(..)
+            | codec.FillTimeout(..)
+            | codec.Paused(..)
+            | codec.SubscriberPriority(..)
+            | codec.LocationFilter(..)
+            | codec.GroupOrder(..)
+            | codec.FillParameters(..)
+            | codec.RangeFilter(..)
+            | codec.NewGroupRequest(..)
+            | codec.TrackNamespacePrefix(..)
+            | codec.IncludeProperties(..)
+            | codec.SubscribeTracksId(..) => None,
     }
 }
 

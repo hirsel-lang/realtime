@@ -109,7 +109,13 @@ fn asked(mut c: Client, out: peer.Outbox, ssrc: u32) -> Asked {
                         }
                     }
                 },
-                _ => (),
+                rtp.rtcp.Sr(..)
+                    | rtp.rtcp.Rr(..)
+                    | rtp.rtcp.Sdes(..)
+                    | rtp.rtcp.Bye(..)
+                    | rtp.rtcp.Nack(..)
+                    | rtp.rtcp.Twcc(..)
+                    | rtp.rtcp.Other(..) => (),
             }
         }
     }

@@ -104,7 +104,8 @@ fn datagram_vector(wire: Bytes, payload_at: u64, expected: codec.Datagram) {
                 fail("moqt-23 datagram decode")
             }
         },
-        _ => fail("moqt-23 datagram refused"),
+        Ok(codec.DatagramObject(..) | codec.DatagramPadding)
+            | Error(..) => fail("moqt-23 datagram refused"),
     }
     let mut out: Bytes = list.new()
     if let Error(_) = codec.write_datagram(expected, copy_of(wire, payload_at, end), mut out) {
@@ -434,7 +435,8 @@ fn wire_vectors_from_the_draft() -> Result[(), ()] {
                 fail("padding datagram left bytes unread")
             }
         },
-        _ => fail("padding datagram type 0x132B3E29"),
+        Ok(codec.DatagramObject(..) | codec.DatagramPadding)
+            | Error(..) => fail("padding datagram type 0x132B3E29"),
     }
     datagram_refused(b"\x00\x01", MalformedObject)
     datagram_refused(b"\x10\x01\x02\x03", InvalidStreamHeader)

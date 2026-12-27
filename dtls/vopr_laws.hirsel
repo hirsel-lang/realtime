@@ -126,7 +126,7 @@ fn vopr_mutate(d: Bytes, m: Mutation) -> Bytes {
             } else {
                 n - 1
             },
-            _ => n / 2,
+            laws.Plus | laws.Half => n / 2,
         }
         list.truncate(mut out, keep)
         return out
@@ -140,7 +140,7 @@ fn vopr_mutate(d: Bytes, m: Mutation) -> Bytes {
         match m.field {
             Epoch => vopr_set(mut out, at + 3, 2, m.value),
             RecordLength => vopr_set(mut out, at + 11, 2, m.value),
-            _ => (),
+            laws.MessageSeq | laws.FragmentOffset | laws.FragmentLength | laws.Truncate => (),
         }
         if end > n {
             break
@@ -152,7 +152,7 @@ fn vopr_mutate(d: Bytes, m: Mutation) -> Bytes {
                     MessageSeq => vopr_set(mut out, f + 4, 2, m.value),
                     FragmentOffset => vopr_set(mut out, f + 6, 3, m.value),
                     FragmentLength => vopr_set(mut out, f + 9, 3, m.value),
-                    _ => (),
+                    laws.Epoch | laws.RecordLength | laws.Truncate => (),
                 }
                 f = f + 12 + vopr_get(d, f + 9, 3)
             }
@@ -192,7 +192,7 @@ fn vopr_close_class(c: dtls.Close) -> (u64, u8) {
         Timeout => (TIMEOUT, 0),
         SentAlert(code) => (SENT_ALERT, code),
         PeerAlert(code) => (PEER_ALERT, code),
-        _ => (OTHER_CLOSE, 0),
+        dtls.Local | dtls.PeerClosed => (OTHER_CLOSE, 0),
     }
 }
 
@@ -326,7 +326,7 @@ fn vopr_pump_endpoint(
                 end.out.idle = true
                 return VOPR_NONE
             },
-            _ => {
+            Ok(..) | Error(..) => {
                 end.out.idle = false
                 return VOPR_NONE
             },
@@ -380,7 +380,22 @@ fn vopr_inject_endpoint(mut e: dtls.Endpoint, mut end: End, now: u64, d: Bytes) 
             && vopr_close_class(c) == before
             && list.len(data) == 0
             && vopr_same_discards(discards_before, dtls.discards(e)),
-        _ => false,
+        Ok(..)
+            | Error(
+                Config
+                    | dtls.CookieSettings(..)
+                    | dtls.TransportProfile(..)
+                    | dtls.Setup
+                    | Fingerprint
+                    | dtls.Closed(..)
+                    | dtls.NotConnected
+                    | dtls.Taken
+                    | dtls.NoSrtp
+                    | dtls.Key(..)
+                    | dtls.Schedule(..)
+                    | dtls.Packet(..)
+                    | dtls.Capacity(..),
+            ) => false,
     }
     if !quiet {
         vopr_violate(mut end, "an injected datagram past ChangeCipherSpec was not a quiet discard")
@@ -725,7 +740,20 @@ fn vopr_end(take plan: Plan) -> Outcome waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("receive over sim.udp"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("receive over sim.udp"),
         }
         list.clear(mut data)
         list.clear(mut packets)

@@ -138,14 +138,14 @@ type Perm {
 fn perm_installed(phase: PermPhase) -> bool {
     match phase {
         Installing => false,
-        _ => true,
+        turn.Installed(..) | turn.Refreshing => true,
     }
 }
 
 fn perm_refresh_at(phase: PermPhase) -> Option[u64] {
     match phase {
         Installed(at) => Some(at),
-        _ => None,
+        turn.Installing | turn.Refreshing => None,
     }
 }
 
@@ -161,7 +161,7 @@ type Chan {
 fn chan_live(phase: ChanPhase) -> bool {
     match phase {
         Lapsed(_) => false,
-        _ => true,
+        Binding | turn.Bound(..) | turn.Rebinding => true,
     }
 }
 
@@ -169,14 +169,14 @@ fn chan_confirmed(phase: ChanPhase) -> bool {
     match phase {
         Bound(_) => true,
         Rebinding => true,
-        _ => false,
+        Binding | turn.Lapsed(..) => false,
     }
 }
 
 fn chan_refresh_at(phase: ChanPhase) -> Option[u64] {
     match phase {
         Bound(at) => Some(at),
-        _ => None,
+        Binding | turn.Rebinding | turn.Lapsed(..) => None,
     }
 }
 
@@ -385,7 +385,12 @@ fn fatal(mut c: Client, e: TurnError) -> TurnError {
             list.clear(mut c.txs)
             e
         },
-        _ => {
+        turn.ClientSetting(..)
+            | turn.RelaySetting(..)
+            | turn.Framing
+            | turn.Wire(..)
+            | turn.Secret(..)
+            | turn.Mac(..) => {
             let _ = fail(mut c, Local)
             e
         },
@@ -444,7 +449,7 @@ fn number_free(c: Client, n: u16, now_ns: u64) -> bool {
                         return false
                     }
                 },
-                _ => return false,
+                Binding | turn.Bound(..) | turn.Rebinding => return false,
             }
         }
     }
@@ -464,7 +469,7 @@ pub fn bind(mut c: Client, peer: Addr, now: Now) -> Result[u16, TurnError] {
                     continue
                 }
             },
-            _ => {
+            Binding | turn.Bound(..) | turn.Rebinding => {
                 if ch.peer == peer {
                     return Ok(ch.number)
                 }

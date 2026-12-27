@@ -193,7 +193,7 @@ fn source_dd(plain: Bytes) -> Bytes {
     result.unwrap(rtp.ext.bind(mut m, 13, DependencyDescriptor))
     match rtp.ext.find(m, plain, h, DependencyDescriptor) {
         Ok(Some(e)) => copy_of(list.slice(plain, e.at, e.at + e.len)),
-        _ => fail("a captured AV1 packet without its descriptor"),
+        Ok(None | Some(..)) | Error(..) => fail("a captured AV1 packet without its descriptor"),
     }
 }
 

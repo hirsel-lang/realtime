@@ -100,7 +100,7 @@ pub fn track_name(
     let kind: Bytes = match codec {
         Opus => b"audio",
         Red => b"audio",
-        _ => b"video",
+        sdp.Vp8 | sdp.Vp9 | sdp.H264 | sdp.Av1 | sdp.Rtx | sdp.Ulpfec | sdp.Flexfec => b"video",
     }
     let enc_u64: u64 = int.widen(encoding)
     let rid = decimal_bytes(enc_u64)
@@ -290,7 +290,12 @@ pub fn control(mut b: Bridge, now: u64, take c: router.Control) -> Option[router
             }
             Some(BridgeAck(room: room, serial: serial, unit: b.config.unit, answer: take answer))
         },
-        _ => None,
+        router.Ack(..)
+            | router.Fault(..)
+            | router.BridgeAck(..)
+            | router.CascadeOrder(..)
+            | router.CascadeAck(..)
+            | router.CascadePropose(..) => None,
     }
 }
 
@@ -319,7 +324,17 @@ pub fn carried(mut b: Bridge, now: u64, take msg: router.Carried) {
             m: m,
             ..,
         ) => on_media(mut b, now, room, p, src, m, packet),
-        _ => {
+        router.RemoteMedia(..)
+            | router.Wanted(..)
+            | router.Demand(..)
+            | router.Layers(..)
+            | router.Score(..)
+            | router.Ask(..)
+            | router.Reply(..)
+            | router.Key(..)
+            | router.Sender(..)
+            | router.Offer(..)
+            | router.Shut(..) => {
             b.counts.unwanted += 1
         },
     }
@@ -393,7 +408,7 @@ fn open_track(mut b: Bridge, d: router.DownInfo, max_frame_bytes: u64) {
         Vp9 => Vp9,
         Av1 => Av1,
         H264 => H264,
-        _ => return,
+        sdp.Rtx | sdp.Red | sdp.Ulpfec | sdp.Flexfec => return,
     }
     let video = info.shape.codec != Opus
     let tr = track_name(d.room, info.owner, info.shape.codec, info.section, enc)

@@ -356,7 +356,12 @@ fn revoke_run(net: Net, clock: Clock, held: Held, arm: Arm) waits {
                 fenced += 1
             },
             Offer(who: _, version: _, text: _) => (),
-            _ => fail(say(arm, held, "the revoke raised an event other than Fenced")),
+            units.Fault(..)
+                | units.Layers(..)
+                | units.Speakers(..)
+                | units.Shut(
+                    ..,
+                ) => fail(say(arm, held, "the revoke raised an event other than Fenced")),
         }
     }
     if fenced != 1 {

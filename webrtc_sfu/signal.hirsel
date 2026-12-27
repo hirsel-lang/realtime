@@ -638,7 +638,7 @@ fn end_seat[S, M](mut a: Adapter[M], i: u64, mut out: Output[S, M]) {
     match s.stage {
         Waiting => to_room(a, Fenced(int.widen(s.peer), s.epoch), mut out),
         Building => list.push(mut a.gone, (g, s.home)),
-        _ => {
+        Admitting | Live => {
             list.push(mut a.fencing, (g, s.peer))
             list.push(
                 mut a.jobs,
@@ -1008,7 +1008,13 @@ fn answered[S, M](
                     )
                     bridge_subscribe(mut a, id)
                 },
-                Ok(_) => (),
+                Ok(
+                    router.Done
+                        | router.Bound(..)
+                        | router.Stopped(..)
+                        | router.Collision(..)
+                        | router.Extended(..),
+                ) => (),
                 Error(e) => to_peer(a, p, Refused(code(e), ForPublish(section)), mut out),
             }
         },
@@ -1044,7 +1050,9 @@ fn answered[S, M](
                     }
                 },
                 Ok(Collision(offered)) => to_peer(a, p, Glare(offered), mut out),
-                Ok(_) => fail("the home returned no SDP decision"),
+                Ok(
+                    router.Done | router.Shaped(..) | router.Bound(..) | router.Stopped(..),
+                ) => fail("the home returned no SDP decision"),
                 Error(e) => to_peer(a, p, Refused(code(e), ForOffer(v)), mut out),
             }
         },
@@ -1102,7 +1110,13 @@ fn answered[S, M](
                     to_peer(a, p, Unsubscribed(id, stop), mut out)
                 }
             },
-            Ok(_) => fail("the unsubscribing home returned no packet bound"),
+            Ok(
+                router.Done
+                    | router.Shaped(..)
+                    | router.Bound(..)
+                    | router.Collision(..)
+                    | router.Extended(..),
+            ) => fail("the unsubscribing home returned no packet bound"),
             Error(e) => {
                 if let Some(i) = seat_of(a, g) {
                     let p = a.seats[i].peer

@@ -203,7 +203,7 @@ fn check_reattach_order(trace: List[cascade.FenceTrace], rn: u32) -> bool {
                 }
                 seen_grant = true
             },
-            _ => (),
+            cascade.TraceFence | cascade.TraceFenceAck => (),
         }
     }
     seen_ft && seen_ft_ack && seen_grant
@@ -1276,7 +1276,12 @@ fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut waits {
                 RoomDetached(..) => {
                     out.detached = true
                 },
-                _ => (),
+                cascade.LinkUp(..)
+                    | cascade.LinkDown(..)
+                    | cascade.LinkMtuReady(..)
+                    | cascade.ControlIn(..)
+                    | cascade.RoomIn(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         events = list.new()
@@ -1543,7 +1548,26 @@ fn kr_node_task(take cfg: KRNodePlan) -> KRNodeOut waits {
                         }
                     }
                 },
-                _ => (),
+                cascade.LinkUp(..)
+                    | cascade.LinkDown(..)
+                    | cascade.LinkMtuReady(..)
+                    | cascade.ControlIn(
+                        handle: _,
+                        msg: Hello(..)
+                            | cascade.Attach(..)
+                            | cascade.AttachAck(..)
+                            | cascade.Detach(..)
+                            | cascade.LeaseRequest(..)
+                            | cascade.LeaseGrant(..)
+                            | cascade.Fence(..)
+                            | cascade.FenceAck(..)
+                            | cascade.FenceTable(..)
+                            | cascade.FenceTableAck(..)
+                            | cascade.Layer(..),
+                    )
+                    | cascade.RoomIn(..)
+                    | cascade.RoomDetached(..)
+                    | cascade.MediaIn(..) => (),
             }
         }
         let cur = host.mono_ns(clock)
@@ -1731,7 +1755,15 @@ fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut waits {
                         out.refused += 1
                     }
                 },
-                _ => (),
+                quic.Opened(..)
+                    | quic.Readable(..)
+                    | quic.EarlyDataRejected(..)
+                    | quic.Writable(..)
+                    | quic.Acked(..)
+                    | quic.Stopped(..)
+                    | quic.Datagram(..)
+                    | quic.DatagramRoomChanged(..)
+                    | quic.Closed(..) => (),
             }
         }
         events = list.new()

@@ -1027,7 +1027,15 @@ fn rebalance_scope(r: Router, c: Change) -> RebalanceScope {
         },
         Leave(room: room, ..) => RebalanceRoom(room: room),
         Revoke(room: room, ..) => RebalanceRoom(room: room),
-        _ => NoRebalance,
+        router.Negotiate(..)
+            | router.Open(..)
+            | router.Close(..)
+            | router.Admit(..)
+            | router.Publish(..)
+            | router.PublishRemote(..)
+            | router.Suspend(..)
+            | router.SetLease(..)
+            | router.Playout(..) => NoRebalance,
     }
 }
 

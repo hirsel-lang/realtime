@@ -214,7 +214,7 @@ fn put_section(mut b: Bytes, s: Section, d: Description, tagged: bool) {
     list.push(mut b, b' ')
     let port: u16 = match s.port {
         Port(n) => n,
-        _ => 0
+        sdp.Rejected | sdp.BundleOnly => 0
     }
     number(mut b, int.widen(port))
     list.push(mut b, b' ')

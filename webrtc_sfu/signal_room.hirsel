@@ -42,7 +42,25 @@ fn lose[M](mut a: Adapter[M]) {
         scoped fn(j: Job) -> bool {
             match j.change {
                 Suspend(room: _, cause: Signaling, on: false) => false,
-                _ => true,
+                router.Negotiate(..)
+                    | router.Open(..)
+                    | router.Close(..)
+                    | router.Admit(..)
+                    | router.Publish(..)
+                    | router.PublishRemote(..)
+                    | router.Subscribe(..)
+                    | router.Retarget(..)
+                    | router.Rebind(..)
+                    | router.Unsubscribe(..)
+                    | router.Leave(..)
+                    | router.Revoke(..)
+                    | router.Suspend(
+                        room: _,
+                        cause: router.Signaling | router.Lease | router.Term,
+                        on: _,
+                    )
+                    | router.SetLease(..)
+                    | router.Playout(..) => true,
             }
         },
     )

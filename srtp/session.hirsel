@@ -68,7 +68,7 @@ fn schedule_error(e: schedule.ScheduleError) -> SrtpError noalloc {
         Invalid => Direction,
         Issued => Retired,
         Capacity(c) => Capacity(c),
-        _ => Schedule(e),
+        Denied | Spent => Schedule(e),
     }
 }
 

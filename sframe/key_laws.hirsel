@@ -48,7 +48,20 @@ fn ratchet_resume() -> Result[(), ()] {
         l,
     ) {
         Error((Invalid, take keys)) => take keys,
-        _ => fail("a sender with at past its step is not Invalid"),
+        Ok(..)
+            | Error(
+                (
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                    _,
+                ),
+            ) => fail("a sender with at past its step is not Invalid"),
     }
     let mut s = made(sframe.sender(
         suite(),
@@ -72,7 +85,20 @@ fn ratchet_resume() -> Result[(), ()] {
         receiving(counting()),
     ) {
         Error((Invalid, _)) => {},
-        _ => fail("a Follow with at past its step is not Invalid"),
+        Ok(..)
+            | Error(
+                (
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                    _,
+                ),
+            ) => fail("a Follow with at past its step is not Invalid"),
     }
     let mut r = follower(
         sframe.Follow(generation: 1, bits: 2, step: 3, at: 0, forward: 1, floor: 0),
@@ -99,7 +125,17 @@ fn ratchet_atomic() -> Result[(), ()] {
         bound bytes 1039 {
             match sframe.ratchet(mut s) {
                 Error(Schedule(Capacity(c))) => c.requested == 1040,
-                _ => false,
+                Ok(..)
+                    | Error(
+                        sframe.Invalid
+                            | sframe.Setting(..)
+                            | sframe.Framing
+                            | sframe.Unreserved
+                            | sframe.Exhausted
+                            | sframe.Keys
+                            | sframe.Schedule(Denied | Invalid | Issued | Spent | Capacity(..))
+                            | sframe.Capacity(..),
+                    ) => false,
             }
         },
     )
@@ -159,13 +195,39 @@ fn forward_bounds() -> Result[(), ()] {
     let mut short_receiver = result.unwrap(sframe.receiver(suite(), Rfc, short))
     match sframe.install_ratcheted(mut short_receiver, follow, receiving(counting())) {
         Error((Setting(key), _)) if key == "place.sframe.kept_steps" => {},
-        _ => fail("a generation admitted retention below its forward allowance"),
+        Ok(..)
+            | Error(
+                (
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                    _,
+                ),
+            ) => fail("a generation admitted retention below its forward allowance"),
     }
     let mut narrow = result.unwrap(sframe.receiver(suite(), Rfc, l))
     let bad = sframe.Follow(generation: 9, bits: 2, step: 0, at: 0, forward: 2, floor: 0)
     match sframe.install_ratcheted(mut narrow, bad, receiving(counting())) {
         Error((Setting(key), _)) if key == "place.sframe.kept_steps" => {},
-        _ => fail("a generation admitted a retention and forward span that aliases KIDs"),
+        Ok(..)
+            | Error(
+                (
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                    _,
+                ),
+            ) => fail("a generation admitted a retention and forward span that aliases KIDs"),
     }
     held(sframe.advance(mut r, 4, 3, 8, receiving(counting()), 0, 0))
     check(opened(open_rfc(mut r, b"", step_frame(6, 1))), "advance dropped a step within keep")
@@ -241,7 +303,8 @@ fn candidate_cases() -> Result[(), ()] {
         bound bytes 2047 {
             match sframe.open(mut q, b"", genuine, mut first) {
                 Error(Capacity(c)) => c.requested == 1024,
-                _ => false,
+                Ok(..)
+                    | Error(sframe.NoKey(..) | sframe.Discarded(..) | sframe.Capacity(..)) => false,
             }
         },
     )
@@ -274,7 +337,20 @@ fn send_block_overlap() -> Result[(), ()] {
         bound bytes 0 {
             match sframe.install_ratcheted(mut q, follow, take install_keys) {
                 Error((Invalid, _)) => true,
-                _ => false,
+                Ok(..)
+                    | Error(
+                        (
+                            sframe.Invalid
+                                | sframe.Setting(..)
+                                | sframe.Framing
+                                | sframe.Unreserved
+                                | sframe.Exhausted
+                                | sframe.Keys
+                                | sframe.Schedule(..)
+                                | sframe.Capacity(..),
+                            _,
+                        ),
+                    ) => false,
             }
         },
     )
@@ -285,7 +361,20 @@ fn send_block_overlap() -> Result[(), ()] {
         bound bytes 0 {
             match sframe.advance(mut a, 4, 3, 8, take advance_keys, 5, 0) {
                 Error((Invalid, _)) => true,
-                _ => false,
+                Ok(..)
+                    | Error(
+                        (
+                            sframe.Invalid
+                                | sframe.Setting(..)
+                                | sframe.Framing
+                                | sframe.Unreserved
+                                | sframe.Exhausted
+                                | sframe.Keys
+                                | sframe.Schedule(..)
+                                | sframe.Capacity(..),
+                            _,
+                        ),
+                    ) => false,
             }
         },
     )
@@ -313,25 +402,65 @@ fn receiver_operator_settings() -> Result[(), ()] {
     limits.window = 63
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Setting(key)) if key == "place.sframe.window" => {},
-        _ => fail("a receiver admitted a window below 64"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a receiver admitted a window below 64"),
     }
     limits.window = 4097
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Setting(key)) if key == "place.sframe.window" => {},
-        _ => fail("a receiver admitted a window above 4096"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a receiver admitted a window above 4096"),
     }
     limits.window = 64
     limits.jump = 63
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Setting(key)) if key == "place.sframe.jump" => {},
-        _ => fail("a finite jump admitted a value smaller than the window"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a finite jump admitted a value smaller than the window"),
     }
     limits.jump = 0
     for frame_bytes in [0u64, (1u64 << 30) + 1] {
         limits.frame_bytes = frame_bytes
         match sframe.receiver(suite(), Rfc, limits) {
             Error(Setting(key)) if key == "place.sframe.frame_bytes" => {},
-            _ => fail("a receiver admitted an unrepresentable frame limit"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("a receiver admitted an unrepresentable frame limit"),
         }
     }
     limits.frame_bytes = 1
@@ -339,25 +468,65 @@ fn receiver_operator_settings() -> Result[(), ()] {
         limits.keys = keys
         match sframe.receiver(suite(), Rfc, limits) {
             Error(Setting(key)) if key == "place.sframe.keys" => {},
-            _ => fail("a receiver admitted an invalid key slot limit"),
+            Ok(..)
+                | Error(
+                    sframe.Invalid
+                        | sframe.Setting(..)
+                        | sframe.Framing
+                        | sframe.Unreserved
+                        | sframe.Exhausted
+                        | sframe.Keys
+                        | sframe.Schedule(..)
+                        | sframe.Capacity(..),
+                ) => fail("a receiver admitted an invalid key slot limit"),
         }
     }
     limits.keys = 2
     limits.ranges = 1025
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Setting(key)) if key == "place.sframe.ranges" => {},
-        _ => fail("a receiver admitted an unrepresentable layout"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a receiver admitted an unrepresentable layout"),
     }
     limits.ranges = 0
     limits.kept_steps = 17
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Setting(key)) if key == "place.sframe.kept_steps" => {},
-        _ => fail("a receiver admitted retention above 16"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a receiver admitted retention above 16"),
     }
     limits.kept_steps = 2
     match sframe.receiver(suite(), Rfc, limits) {
         Error(Keys) => {},
-        _ => fail("a receiver admitted more retained keys than slots"),
+        Ok(..)
+            | Error(
+                sframe.Invalid
+                    | sframe.Setting(..)
+                    | sframe.Framing
+                    | sframe.Unreserved
+                    | sframe.Exhausted
+                    | sframe.Keys
+                    | sframe.Schedule(..)
+                    | sframe.Capacity(..),
+            ) => fail("a receiver admitted more retained keys than slots"),
     }
     let decode = std.data.Limits(
         input_bytes: 256,
@@ -378,7 +547,18 @@ fn receiver_operator_settings() -> Result[(), ()] {
     let wire = seal_rfc(mut send, b"", b"an authenticated frame past the receiver wire bound")
     match open_rfc(mut recv, b"", wire) {
         Error(Discarded(Malformed)) => {},
-        _ => fail("a frame beyond the configured wire envelope opened"),
+        Ok(..)
+            | Error(
+                sframe.NoKey(..)
+                    | sframe.Discarded(
+                        sframe.Malformed
+                            | sframe.Replayed
+                            | sframe.TooOld
+                            | sframe.TooFar
+                            | sframe.Tampered,
+                    )
+                    | sframe.Capacity(..),
+            ) => fail("a frame beyond the configured wire envelope opened"),
     }
     Ok(())
 }

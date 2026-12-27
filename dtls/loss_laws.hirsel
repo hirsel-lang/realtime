@@ -44,7 +44,7 @@ fn pump(mut e: dtls.Endpoint, r: Random, now: u64, mut out: List[Bytes]) -> u64 
         match dtls.poll(mut e, now, r, mut d) {
             Ok(Send(_)) => list.push(mut out, take d),
             Ok(WakeAt(at)) => return at,
-            _ => return NEVER,
+            Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => return NEVER,
         }
     }
     NEVER
@@ -53,7 +53,15 @@ fn pump(mut e: dtls.Endpoint, r: Random, now: u64, mut out: List[Bytes]) -> u64 
 fn closed_by_timeout(e: dtls.Endpoint) -> bool {
     match dtls.state(e) {
         Closed(Timeout) => true,
-        _ => false,
+        dtls.Handshaking
+            | dtls.Connected
+            | dtls.Closed(
+                dtls.Local
+                    | dtls.PeerClosed
+                    | dtls.PeerAlert(..)
+                    | dtls.SentAlert(..)
+                    | dtls.Timeout,
+            ) => false,
     }
 }
 
@@ -149,7 +157,7 @@ fn lossy_handshake(seed: u64, loss: u64, c: dtls.Config) -> bool {
         // (4): no ClientHello reached the server.
         match dtls.state(server) {
             Handshaking => (),
-            _ => fail("server left Handshaking with no ClientHello"),
+            dtls.Connected | dtls.Closed(..) => fail("server left Handshaking with no ClientHello"),
         }
         return false
     }
@@ -189,7 +197,7 @@ fn handshake_survives_loss() -> Result[(), ()] {
     let _ = deliver(mut server, rs, 0, flight5)
     match dtls.state(server) {
         Handshaking => (),
-        _ => fail("reordered flight 5 closed the server"),
+        dtls.Connected | dtls.Closed(..) => fail("reordered flight 5 closed the server"),
     }
     if dtls.discards(server).overflow != 1 {
         fail("early ChangeCipherSpec not counted as overflow")

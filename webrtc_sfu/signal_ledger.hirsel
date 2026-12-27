@@ -278,7 +278,7 @@ pub fn release_remote[S, M](
                 owner: _,
                 publication: p,
             ) => l.held[i].room == room && s == sub && p == publication,
-            _ => false,
+            signal.Whole | signal.Session(..) | signal.Cascade(..) | signal.Bridge => false,
         }
         if mine {
             refund(mut l, i)
@@ -366,7 +366,7 @@ pub fn release_cascade[S, M](mut l: Ledger[S, M], room: peer.RoomId, link: u64) 
         let mine = l.held[i].room == room
             && match l.held[i].what {
                 Cascade(link: k) => k == link,
-                _ => false,
+                signal.Whole | signal.Session(..) | signal.Remote(..) | signal.Bridge => false,
             }
         if mine {
             refund(mut l, i)
@@ -412,7 +412,7 @@ pub fn release_bridge[S, M](mut l: Ledger[S, M], room: peer.RoomId) {
         let mine = l.held[i].room == room
             && match l.held[i].what {
                 Bridge => true,
-                _ => false,
+                signal.Whole | signal.Session(..) | signal.Remote(..) | signal.Cascade(..) => false,
             }
         if mine {
             refund(mut l, i)

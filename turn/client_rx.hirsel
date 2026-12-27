@@ -89,7 +89,18 @@ fn tag_holds(mut c: Client, packet: Bytes, take key: Secret[Bytes]) -> Result[bo
     match stun_ice.verify_key(packet, Long(take key), mut c.scratch) {
         Ok(_) => Ok(true),
         Error(Mac(e)) => Error(Mac(e)),
-        Error(_) => Ok(false),
+        Error(
+            stun_ice.BadHeader
+                | stun_ice.UnsupportedMethod(..)
+                | stun_ice.BadAttribute(..)
+                | stun_ice.UnknownRequired(..)
+                | stun_ice.BadFingerprint
+                | stun_ice.MissingIntegrity
+                | stun_ice.BadIntegrity
+                | stun_ice.BufferTooSmall(..)
+                | stun_ice.BadUsername
+                | stun_ice.BadErrorCode,
+        ) => Ok(false),
     }
 }
 

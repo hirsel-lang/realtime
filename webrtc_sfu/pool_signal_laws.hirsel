@@ -46,13 +46,42 @@ fn pool_outs(mut t: PoolSig, room: peer.RoomId) {
             ToRoom(take s) => match take s {
                 Published(p, id, _, _) => list.push(mut t.pubs, (room, int.narrow(p), id)),
                 Fenced(p, _) => list.push(mut t.fenced, (room, p)),
-                _ => (),
+                signal.Offer(..)
+                    | signal.Answer(..)
+                    | signal.Candidate(..)
+                    | signal.EndOfCandidates
+                    | signal.Glare(..)
+                    | signal.Subscribe(..)
+                    | signal.Target(..)
+                    | signal.Unsubscribe(..)
+                    | signal.Unpublished(..)
+                    | signal.Layers(..)
+                    | signal.Speakers(..)
+                    | signal.Refused(..)
+                    | signal.Servers(..)
+                    | signal.Subscribed(..)
+                    | signal.Unsubscribed(..)
+                    | signal.Targeted(..) => (),
             },
             ToPeer(p, take s) => match take s {
                 Answer(_, _) => list.push(mut t.answered, (room, p)),
                 Offer(v, _) => list.push(mut t.offers, (room, p, v)),
                 Refused(c, _) => list.push(mut t.refused, (room, p, c)),
-                _ => (),
+                signal.Candidate(..)
+                    | signal.EndOfCandidates
+                    | signal.Glare(..)
+                    | signal.Subscribe(..)
+                    | signal.Target(..)
+                    | signal.Unsubscribe(..)
+                    | signal.Published(..)
+                    | signal.Unpublished(..)
+                    | signal.Layers(..)
+                    | signal.Speakers(..)
+                    | signal.Fenced(..)
+                    | signal.Servers(..)
+                    | signal.Subscribed(..)
+                    | signal.Unsubscribed(..)
+                    | signal.Targeted(..) => (),
             },
         }
     }

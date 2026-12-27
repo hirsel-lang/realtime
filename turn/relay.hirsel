@@ -836,7 +836,10 @@ fn allocate(
             Some(Some(V6)) => {
                 partial = true
             },
-            _ => return relay_error(v, h, 400, None, mut out, mut r.scratch),
+            None
+                | Some(
+                    None | Some(turn.V4 | turn.V6),
+                ) => return relay_error(v, h, 400, None, mut out, mut r.scratch),
         }
     }
     // 10. The subject's quota, under any of its usernames.

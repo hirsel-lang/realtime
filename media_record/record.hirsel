@@ -164,7 +164,21 @@ pub fn control(
             )
             let paused = match change {
                 Suspend(room: room, cause: _, on: true) if allowed => Some(room),
-                _ => None,
+                webrtc_sfu.router.Negotiate(..)
+                    | webrtc_sfu.router.Open(..)
+                    | webrtc_sfu.router.Close(..)
+                    | webrtc_sfu.router.Admit(..)
+                    | webrtc_sfu.router.Publish(..)
+                    | webrtc_sfu.router.PublishRemote(..)
+                    | webrtc_sfu.router.Subscribe(..)
+                    | webrtc_sfu.router.Retarget(..)
+                    | webrtc_sfu.router.Rebind(..)
+                    | webrtc_sfu.router.Unsubscribe(..)
+                    | webrtc_sfu.router.Leave(..)
+                    | webrtc_sfu.router.Revoke(..)
+                    | webrtc_sfu.router.Suspend(..)
+                    | webrtc_sfu.router.SetLease(..)
+                    | webrtc_sfu.router.Playout(..) => None,
             }
             let answer = webrtc_sfu.router.observer_apply(mut rec.r, order_room, seq, change)
             if let Ok(_) = answer {
@@ -180,7 +194,13 @@ pub fn control(
             let unit = webrtc_sfu.router.observer_unit(rec.r)
             Some(Ack(room: order_room, seq: seq, unit: unit, answer: take answer))
         },
-        _ => None,
+        webrtc_sfu.router.Ack(..)
+            | webrtc_sfu.router.Fault(..)
+            | webrtc_sfu.router.BridgeOrder(..)
+            | webrtc_sfu.router.BridgeAck(..)
+            | webrtc_sfu.router.CascadeOrder(..)
+            | webrtc_sfu.router.CascadeAck(..)
+            | webrtc_sfu.router.CascadePropose(..) => None,
     }
 }
 
@@ -203,7 +223,16 @@ pub fn carried(mut rec: Recorder, now: u64, take msg: webrtc_sfu.router.Carried)
             source: source,
             info: info,
         ) => sender(mut rec, room, p, owner, source, info),
-        _ => {
+        webrtc_sfu.router.RemoteMedia(..)
+            | webrtc_sfu.router.Wanted(..)
+            | webrtc_sfu.router.Demand(..)
+            | webrtc_sfu.router.Layers(..)
+            | webrtc_sfu.router.Score(..)
+            | webrtc_sfu.router.Ask(..)
+            | webrtc_sfu.router.Reply(..)
+            | webrtc_sfu.router.Key(..)
+            | webrtc_sfu.router.Offer(..)
+            | webrtc_sfu.router.Shut(..) => {
             rec.counts.unwanted += 1
         },
     }
@@ -293,7 +322,11 @@ fn open(mut rec: Recorder, d: webrtc_sfu.router.DownInfo) {
         Vp8 => Vp8,
         Vp9 => Vp9,
         Av1 => Av1,
-        _ => H264,
+        webrtc_sfu.sdp.H264
+            | webrtc_sfu.sdp.Rtx
+            | webrtc_sfu.sdp.Red
+            | webrtc_sfu.sdp.Ulpfec
+            | webrtc_sfu.sdp.Flexfec => H264,
     }
     let video = info.shape.codec != Opus
     let rate = if video {

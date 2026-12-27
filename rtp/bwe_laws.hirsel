@@ -762,7 +762,10 @@ fn funded_estimator() -> Result[(), ()] {
         + option.unwrap(charge.seq(bytes[Member], 22))
     match bwe(plan, expected - 1) {
         Error(Capacity(cap)) if cap.requested == expected && cap.available == expected - 1 => {},
-        _ => fail("a one-byte-short grant did not report the full price"),
+        Ok(..)
+            | Error(
+                bwe.Rates | bwe.Arrivals | bwe.Size | bwe.Capacity(..),
+            ) => fail("a one-byte-short grant did not report the full price"),
     }
     let mut b = result.unwrap(bwe(plan, expected))
     let Some(cluster) = probe(mut b, 1600000, 0) else {
@@ -828,7 +831,8 @@ fn funded_estimator() -> Result[(), ()] {
     for (input, expected_key) in bad {
         match profile.read(input, envelope) {
             Error(Bound(key)) if key == expected_key => {},
-            _ => fail("wrong probe bound refusal"),
+            Ok(..)
+                | Error(profile.Data(..) | profile.Bound(..)) => fail("wrong probe bound refusal"),
         }
     }
     Ok(())

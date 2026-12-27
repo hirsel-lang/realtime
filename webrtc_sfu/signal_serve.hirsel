@@ -202,7 +202,7 @@ fn wait_until(wake: Option[u64], now: u64, tick_ns: u64, until: u64) -> u64 {
     let cap = order.min(int.saturating_add(now, tick_ns), until)
     match wake {
         Some(t) if t < cap => t,
-        _ => cap,
+        None | Some(..) => cap,
     }
 }
 
@@ -477,7 +477,7 @@ fn run_room_client[S: codec + send, M: codec + send](
                 Ok(Some(true)) => {
                     took = true
                 },
-                _ => {
+                Ok(..) | Error(..) => {
                     down = true
                     retry_at = int.saturating_add(now, retry_ns)
                     retry_ns = order.min(int.saturating_mul(retry_ns, 2u64), timing.rejoin_max_ns)

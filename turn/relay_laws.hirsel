@@ -307,7 +307,7 @@ fn relayed_to(
             range,
         ) => Some((relayed, peer, copy_of(list.slice(p, range.lo, range.hi)))),
         Nothing => None,
-        _ => fail("an indication or ChannelData was answered"),
+        turn.ToClient(..) | turn.Reply(..) => fail("an indication or ChannelData was answered"),
     }
 }
 
@@ -334,7 +334,8 @@ fn from_peer_bytes(
     match result.unwrap(forwarded) {
         ToClient(o, range) => Some((o, copy_of(list.slice(slot, range.lo, range.hi)))),
         Nothing => None,
-        _ => fail("from_peer answered other than ToClient or Nothing"),
+        turn.ToPeer(..)
+            | turn.Reply(..) => fail("from_peer answered other than ToClient or Nothing"),
     }
 }
 
@@ -421,7 +422,23 @@ fn relay_table_budget(take case: BudgetCase) -> bool {
         take pool,
     ) {
         Error(Capacity(short)) => short.requested >= 32768,
-        _ => false,
+        Ok(..)
+            | Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(..)
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => false,
     }
 }
 

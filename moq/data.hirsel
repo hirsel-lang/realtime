@@ -127,7 +127,7 @@ fn status_code(s: ObjectStatus) -> u64 noalloc {
 fn is_normal(s: ObjectStatus) -> bool noalloc {
     match s {
         Normal => true,
-        _ => false,
+        codec.EndOfGroup | codec.EndOfTrack => false,
     }
 }
 
@@ -405,7 +405,7 @@ pub fn read_subgroup_object(
         None => delta,
         Some(p) => match int.checked_add(p, delta) {
             Some(n) if n < LAST_ID => n + 1,
-            _ => return Error(DeltaEncodingOverflow),
+            None | Some(..) => return Error(DeltaEncodingOverflow),
         },
     }
     let props = if header.properties {

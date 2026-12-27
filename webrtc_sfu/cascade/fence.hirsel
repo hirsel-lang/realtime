@@ -634,7 +634,23 @@ pub fn begin_revoke(
     match commit_fence(mut dir, room_name, a.node, term, participant, epoch, head_boot_ns) {
         Ok(()) => (),
         Error(LeaseRefused(Stale(t))) => return Error(Term(t)),
-        Error(_) => return Error(Router(Suspended)),
+        Error(
+            cascade.LeaseRefused(
+                lease_directory.Stale(..)
+                    | lease_directory.Held(..)
+                    | lease_directory.Quarantined(..)
+                    | lease_directory.DriftExceeded(..)
+                    | lease_directory.OutOfPartition
+                    | lease_directory.InvalidConfig
+                    | lease_directory.Unknown
+                    | lease_directory.StoreErr
+                    | lease_directory.Expired
+                    | lease_directory.StaleSequence(..)
+                    | lease_directory.Overflow
+                    | lease_directory.RegressedHead,
+            )
+                | cascade.Unavailable,
+        ) => return Error(Router(Suspended)),
     }
     let now = router.monotonic_time(a.clock)
     // Step 1: propose local RTC-7 Revoke barrier and immediately purge staged/queued media & repair.
@@ -1187,6 +1203,10 @@ pub fn on_fence_ctrl_msg(
                 ),
             )
         },
-        _ => (),
+        Hello(..)
+            | cascade.Attach(..)
+            | cascade.AttachAck(..)
+            | cascade.Detach(..)
+            | cascade.Layer(..) => (),
     }
 }

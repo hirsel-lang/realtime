@@ -152,7 +152,7 @@ fn ext_value(g: Got, id: u8, k: rtp.ext.Kind) -> Option[Bytes] {
     result.unwrap(rtp.ext.bind(mut m, id, k))
     match rtp.ext.find(m, g.pkt, g.h, k) {
         Ok(Some(e)) => Some(copy_of(list.slice(g.pkt, e.at, e.at + e.len))),
-        _ => None,
+        Ok(None | Some(..)) | Error(..) => None,
     }
 }
 

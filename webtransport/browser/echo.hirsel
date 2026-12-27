@@ -129,7 +129,24 @@ fn report_quic(raw: List[quic.Event], out: Stdout) waits {
             Connected(..) => line(out, "QUIC connected"),
             Closed(_, Application(code: code)) => report_code(out, "QUIC application close ", code),
             Closed(_, Transport(code: code, ..)) => report_code(out, "QUIC transport close ", code),
-            _ => (),
+            quic.Connected(..)
+                | quic.Opened(..)
+                | quic.Readable(..)
+                | quic.EarlyDataRejected(..)
+                | quic.Writable(..)
+                | quic.Acked(..)
+                | quic.Reset(..)
+                | quic.Stopped(..)
+                | quic.Datagram(..)
+                | quic.DatagramRoomChanged(..)
+                | quic.Closed(
+                    _,
+                    quic.Transport(..)
+                        | quic.Application(..)
+                        | quic.Idle
+                        | quic.Reset
+                        | quic.Refused(..),
+                ) => (),
         }
     }
 }
@@ -273,7 +290,13 @@ pub fn main(
                     line(out, msg)
                     return Ok(())
                 },
-                _ => (),
+                webtransport.Ready(..)
+                    | webtransport.Refused(..)
+                    | webtransport.Stream(..)
+                    | webtransport.Reset(..)
+                    | webtransport.Stopped(..)
+                    | webtransport.Acked(..)
+                    | webtransport.Draining(..) => (),
             }
         }
         list.clear(mut events)

@@ -5,7 +5,7 @@
 fn is_annexb(f: ranges.Framing) -> bool noalloc {
     match f {
         Ranged(AnnexB) => true,
-        _ => false,
+        ranges.Rfc | ranges.Ranged(ranges.Bare | ranges.AnnexB) => false,
     }
 }
 
@@ -83,7 +83,7 @@ pub fn seal_ranged(
         let nals = match ranges.working(frame) {
             Ok(take x) => take x,
             Error(Capacity(c)) => return Error(Capacity(c)),
-            Error(_) => return Error(Invalid),
+            Error(ranges.Malformed | ranges.TooMany | ranges.Unstable) => return Error(Invalid),
         }
         seal_work(mut s, layout, metadata, nals.work, nals, mut out)
     } else {
@@ -164,7 +164,9 @@ pub fn open_ranged(
         let nals = match ranges.try_unwire(frame) {
             Ok(take x) => take x,
             Error(Capacity(c)) => return Error(Capacity(c)),
-            Error(_) => return Error(Discarded(Malformed)),
+            Error(
+                ranges.Malformed | ranges.TooMany | ranges.Unstable,
+            ) => return Error(Discarded(Malformed)),
         }
         open_work(mut r, metadata, nals.work, nals, mut out)
     } else {

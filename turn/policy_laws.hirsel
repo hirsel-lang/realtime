@@ -529,7 +529,21 @@ fn stream_full(r: Result[(), turn.TurnError]) -> bool {
     match r {
         Ok(()) => false,
         Error(StreamsFull) => true,
-        Error(_) => fail("connected refused for another reason"),
+        Error(
+            turn.Config
+                | turn.ClientSetting(..)
+                | turn.RelaySetting(..)
+                | turn.Clock
+                | turn.Closed(..)
+                | turn.NotAllocated
+                | turn.Unpermitted(..)
+                | turn.ChannelsFull
+                | turn.Framing
+                | turn.Wire(..)
+                | turn.Secret(..)
+                | turn.Mac(..)
+                | turn.Capacity(..),
+        ) => fail("connected refused for another reason"),
     }
 }
 

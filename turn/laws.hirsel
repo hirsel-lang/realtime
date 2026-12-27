@@ -710,7 +710,7 @@ fn flood(
                     ))
                 }
             },
-            _ => (),
+            turn.Reply(..) | turn.Dropped => (),
         }
     }
     Ok(authentic)
@@ -886,7 +886,30 @@ fn challenge_exchange() -> Result[(), turn.TurnError] {
     )?
     match drive(mut wrong, mut wrong_rl, at(1000), rnd) {
         Error(Closed(Credentials)) => (),
-        _ => fail("wrong password did not end Closed(Credentials)"),
+        Ok(..)
+            | Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(
+                        turn.Local
+                            | turn.Rejected(..)
+                            | turn.Timeout
+                            | turn.Credentials
+                            | turn.Mismatch
+                            | turn.Disconnected,
+                    )
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => fail("wrong password did not end Closed(Credentials)"),
     }
     if list.len(wrong_rl.sent) != 2 || turn.client_derivations(wrong) != 1 {
         fail("wrong password retried more than once")
@@ -958,7 +981,30 @@ fn schedule(transport: turn.Transport, rnd: Random) -> Result[(), turn.TurnError
     }
     match turn.poll(mut cl, turn.Now(mono_ns: end, unix_s: UNIX), rnd, mut out) {
         Error(Closed(Timeout)) => (),
-        _ => fail("unanswered Allocate did not time out"),
+        Ok(..)
+            | Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(
+                        turn.Local
+                            | turn.Rejected(..)
+                            | turn.Timeout
+                            | turn.Credentials
+                            | turn.Mismatch
+                            | turn.Disconnected,
+                    )
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => fail("unanswered Allocate did not time out"),
     }
     Ok(())
 }
@@ -985,7 +1031,23 @@ fn require_client_refusal(c: turn.ClientConfig, field: turn.ClientSettingsError)
 fn client_channel_budget(take c: turn.ClientConfig) -> bool {
     match turn.client(c, SERVER, username(), user_password()) {
         Error(Capacity(short)) => short.requested >= 65536,
-        _ => false,
+        Ok(..)
+            | Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(..)
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Framing
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => false,
     }
 }
 

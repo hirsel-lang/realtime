@@ -305,7 +305,20 @@ fn red_listen(take end: RedListener) -> RedHeard waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("a receiver's receive failed"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("a receiver's receive failed"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -500,7 +513,20 @@ fn red_bursty(tasks: Tasks, enter: u64, seed: u64, sends_red: bool) -> (RedCount
                     }
                 },
                 Error(TimedOut) => (),
-                Error(_) => fail("the SFU's receive failed"),
+                Error(
+                    Denied
+                        | Refused
+                        | Unreachable
+                        | InUse
+                        | Reset
+                        | Aborted
+                        | Other(..)
+                        | Tls(..)
+                        | BoundNotListening(..)
+                        | Oversize(..)
+                        | Exhausted
+                        | NoSpace,
+                ) => fail("the SFU's receive failed"),
             }
             list.clear(mut data)
             list.clear(mut packets)

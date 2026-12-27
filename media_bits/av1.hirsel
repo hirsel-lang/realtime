@@ -18,7 +18,9 @@ fn leb128(data: Bytes, mut at: u64, end: u64) -> Result[u64, Error] noalloc {
     let value = bitpack.take_uleb128(mut reader, policy)
         ?=> |e| match e {
             MissingOctet(_) => Truncated,
-            _ => InvalidLength,
+            bitpack.OctetLimit(..)
+                | bitpack.ValueOverflow(..)
+                | bitpack.NonMinimal(..) => InvalidLength,
         }
     if value > 0xffffffff {
         return Error(InvalidLength)

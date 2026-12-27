@@ -96,7 +96,11 @@ fn peer_goaway(mut w: Endpoint, mut e: quic.Endpoint, i: u64, n: u64, mut out: L
             let quic.StreamId(sid) = w.conns[i].sessions[k].id
             let unsent = match w.conns[i].sessions[k].phase {
                 Unsent(..) => true,
-                _ => false,
+                webtransport.Reading
+                    | webtransport.Held(..)
+                    | webtransport.Asked(..)
+                    | webtransport.Live
+                    | webtransport.Awaiting(..) => false,
             }
             if unsent || sid >= n {
                 end_session(mut w, mut e, i, k, true, 0, list.new(), mut out)

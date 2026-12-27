@@ -218,6 +218,33 @@ fn signal[S, M](mut a: Adapter[M], p: u32, take s: Signal, mut out: Output[S, M]
                 ),
             )
         },
-        _ => to_peer(a, p, Refused(REFUSED_NOT_TAKEN, req), mut out),
+        signal.Offer(..)
+            | signal.Answer(..)
+            | signal.Candidate(..)
+            | signal.EndOfCandidates
+            | signal.Glare(..)
+            | signal.Subscribe(..)
+            | signal.Target(..)
+            | signal.Unsubscribe(..)
+            | signal.Published(..)
+            | signal.Unpublished(..)
+            | signal.Layers(..)
+            | signal.Speakers(..)
+            | signal.Fenced(..)
+            | signal.Refused(
+                _,
+                signal.ForJoin
+                    | signal.ForOffer(..)
+                    | signal.ForAnswer(..)
+                    | signal.ForSubscribe(..)
+                    | signal.ForTarget(..)
+                    | signal.ForUnsubscribe(..)
+                    | signal.ForPublish(..)
+                    | signal.OtherSignal,
+            )
+            | signal.Servers(..)
+            | signal.Subscribed(..)
+            | signal.Unsubscribed(..)
+            | signal.Targeted(..) => to_peer(a, p, Refused(REFUSED_NOT_TAKEN, req), mut out),
     }
 }

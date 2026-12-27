@@ -54,7 +54,21 @@ fn framing_at(input: Bytes) -> u64 {
             Ok(Pending) => (),
             Ok(Message(_)) => fail("the framer framed bytes that start no message"),
             Error(Framing) => return i + 1,
-            Error(_) => fail("the framer answered another error"),
+            Error(
+                turn.Config
+                    | turn.ClientSetting(..)
+                    | turn.RelaySetting(..)
+                    | turn.Clock
+                    | turn.Closed(..)
+                    | turn.NotAllocated
+                    | turn.Unpermitted(..)
+                    | turn.ChannelsFull
+                    | turn.StreamsFull
+                    | turn.Wire(..)
+                    | turn.Secret(..)
+                    | turn.Mac(..)
+                    | turn.Capacity(..),
+            ) => fail("the framer answered another error"),
         }
     }
     fail("the framer never answered Framing")
@@ -142,7 +156,7 @@ fn stream_relay(take end: StreamRelay) -> Relayed waits {
                     list.push(mut seen.payloads, take p)
                     send_all(mut writer, list.slice(slot, framed.lo, framed.hi), "relay echo")
                 },
-                _ => fail("the relay discarded a client message"),
+                turn.ToClient(..) | turn.Nothing => fail("the relay discarded a client message"),
             }
         }
         turn.frame_consumed(mut f, mut buf)
@@ -490,12 +504,25 @@ fn loss_relay(take end: LossRelay) -> RelayLog waits {
                             to,
                             range,
                         ) => transmit(mut pool, to, list.slice(packet, range.lo, range.hi)),
-                        _ => (),
+                        turn.ToClient(..) | turn.Nothing => (),
                     }
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("relay receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("relay receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -528,7 +555,20 @@ fn loss_relay(take end: LossRelay) -> RelayLog waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("relay pool receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("relay pool receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -555,7 +595,20 @@ fn echo_peer(take end: EchoPeer) waits {
                 }
             },
             Error(TimedOut) => break,
-            Error(_) => fail("peer receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("peer receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -652,7 +705,21 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
                     sent += 1
                 },
                 Error(Unpermitted(_)) => (),
-                Error(_) => {
+                Error(
+                    turn.Config
+                        | turn.ClientSetting(..)
+                        | turn.RelaySetting(..)
+                        | turn.Clock
+                        | turn.Closed(..)
+                        | turn.NotAllocated
+                        | turn.ChannelsFull
+                        | turn.StreamsFull
+                        | turn.Framing
+                        | turn.Wire(..)
+                        | turn.Secret(..)
+                        | turn.Mac(..)
+                        | turn.Capacity(..),
+                ) => {
                     sending = false
                 },
             }
@@ -667,7 +734,8 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
                     wake = order.min(wake, t)
                     break
                 },
-                _ => break,
+                Ok(turn.Send(..) | turn.WakeAt(..) | turn.Close(..) | turn.Idle)
+                    | Error(..) => break,
             }
         }
         if binding_sent && sending && next_send < send_until {
@@ -698,7 +766,20 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("client receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("client receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)

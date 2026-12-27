@@ -259,7 +259,7 @@ fn serve_room(mut hub: LinkHub, i: u64, ri: u64, mut budget: u64, mut out: List[
         hub.links[i].rooms[ri].rx_ended = ended
         match drain_room(mut hub, i, ri, mut budget, mut out) {
             RoomEnded => return,
-            _ => (),
+            cascade.RoomCapped | cascade.RoomIdle => (),
         }
         let (
             new_at,
@@ -356,10 +356,21 @@ fn serve_unbound(mut hub: LinkHub, i: u64, ui: u64, mut budget: u64, mut out: Li
             Some((tag, start, end)),
         ) => match decode_room_msg(tag, hub.links[i].unbound_streams[ui].rx, start, end) {
             Ok(RoomOpen(room_num: rn, term: term, seq: _)) => Some((rn, term)),
-            _ => None,
+            Ok(
+                cascade.RoomOpen(..)
+                    | cascade.AdmitReq(..)
+                    | cascade.AdmitResp(..)
+                    | cascade.Subscribe(..)
+                    | cascade.WantedMask(..)
+                    | cascade.SwitchReq(..)
+                    | cascade.Score(..)
+                    | cascade.SenderReport(..)
+                    | cascade.Nack(..),
+            )
+                | Error(..) => None,
         },
         Ok(None) if !ended => return,
-        _ => None,
+        Ok(None | Some(..)) | Error(..) => None,
     }
     let UnboundStream(rx: take buf, ..) = list.remove(mut hub.links[i].unbound_streams, ui)
     let Some((rn, term)) = opened else {

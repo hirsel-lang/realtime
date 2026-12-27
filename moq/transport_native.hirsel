@@ -149,11 +149,17 @@ fn native_link_event(
             let code = match reason {
                 Application(code: code) => code,
                 Transport(code: code, ..) => code,
-                _ => ERR_NO_ERROR,
+                quic.Idle | quic.Reset | quic.Refused(..) => ERR_NO_ERROR,
             }
             Some((c, Closed(code: code)))
         },
-        _ => None,
+        quic.Opened(..)
+            | quic.Readable(..)
+            | quic.EarlyDataRejected(..)
+            | quic.Reset(..)
+            | quic.Stopped(..)
+            | quic.Datagram(..)
+            | quic.DatagramRoomChanged(..) => None,
     }
 }
 

@@ -1246,7 +1246,19 @@ fn cache_bounded_and_fetch_served() -> Result[(), ()] {
                     g5_count += 1
                 }
             },
-            _ => {},
+            moq.Setup(..)
+                | moq.Subscribe(..)
+                | moq.Publish(..)
+                | moq.Fetch(..)
+                | moq.TrackStatus(..)
+                | moq.PublishNamespace(..)
+                | moq.SubscribeNamespace(..)
+                | moq.SubscribeTracks(..)
+                | moq.Malformed(..)
+                | moq.Done(..)
+                | moq.NewGroup(..)
+                | moq.Goaway(..)
+                | moq.Closed(..) => {},
         }
     }
     if !saw_unknown || !saw_held_g5 {
@@ -1578,7 +1590,7 @@ fn rig_take_decisions(mut rig: RelayRig) -> List[(u32, moq.RequestId)] {
             SubscribeTracks(session: s, id: id, ..) => {
                 list.push(mut asked, (s, id))
             },
-            _ => {},
+            moq.Authorize(..) | moq.Evicted(..) | moq.Ended(..) => {},
         }
     }
     list.clear(mut rig.events)
@@ -2135,7 +2147,19 @@ fn relay_request_decisions() -> Result[(), ()] {
                 routed = t == live
             },
             Done(..) => fail("a granted PUBLISH_NAMESPACE was refused"),
-            _ => {},
+            moq.Setup(..)
+                | moq.Publish(..)
+                | moq.Fetch(..)
+                | moq.TrackStatus(..)
+                | moq.PublishNamespace(..)
+                | moq.SubscribeNamespace(..)
+                | moq.SubscribeTracks(..)
+                | moq.Received(..)
+                | moq.Unknown(..)
+                | moq.Malformed(..)
+                | moq.NewGroup(..)
+                | moq.Goaway(..)
+                | moq.Closed(..) => {},
         }
     }
     if !routed {

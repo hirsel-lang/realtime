@@ -235,7 +235,8 @@ fn unauthenticated_changes_nothing() -> Result[(), peer.PeerError] {
     let mut moved_slot = copy_of(after)
     match peer.receive(mut a.p, now, stranger(), mut moved_slot, mut a.out) {
         Ok(Media(m)) if m.index == 65539 => (),
-        _ => fail("media on the moved path was not taken at index 65539"),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail("media on the moved path was not taken at index 65539"),
     }
     dropped(mut a, now, client_addr(), stale, OFF_PATH, "media from the old source after the move")
     let _ = peer.poll(mut a.p, 6000 * MS, mut a.out)
@@ -449,7 +450,8 @@ fn below_window_arrival_requests_no_keyframe() -> Result[(), peer.PeerError] {
     let mut repair_slot = media_carrying(mut a.cs, MEDIA_SSRC + 1, 1, 4803000, b"a", 97, body)
     match peer.receive(mut a.p, now + 2 * MS, client_addr(), mut repair_slot, mut a.out) {
         Ok(Repair(m)) if m.index == 1601 => (),
-        _ => fail("the RTX repair was not taken"),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail("the RTX repair was not taken"),
     }
     let late = media_at(mut a, now + 3 * MS, late_packet)
     if late.reset {
@@ -510,7 +512,8 @@ fn deliver_peer_b(mut b: Rig, track: u16, step: u64, now: u64) -> (u64, Bytes, u
     peer.clear_outbox(mut b.out)
     let m = match peer.receive(mut b.p, now, peer_b_addr(), mut slot, mut b.out) {
         Ok(Media(take m)) => take m,
-        _ => fail("peer B did not accept authenticated media"),
+        Ok(peer.Nothing | peer.Replied | peer.Media(..) | peer.Repair(..) | peer.Control(..))
+            | Error(..) => fail("peer B did not accept authenticated media"),
     }
     if m.section != 0
         || m.index != int.widen(seq)
@@ -605,13 +608,27 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
                     && same(list.slice(s1, m.payload_at, m.payload_at + m.payload_len), body) => {
                     parses += 1
                 },
-                _ => fail("peer A valid media packet 1 failed"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("peer A valid media packet 1 failed"),
             }
             match peer.receive(mut a.p, now + MS, peer_a_addr(), mut s2, mut a.out) {
                 Ok(Media(m)) if m.index == 11 && m.section == 0 => {
                     parses += 1
                 },
-                _ => fail("peer A valid media packet 2 failed"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("peer A valid media packet 2 failed"),
             }
             let d = peer.drops(a.p)
             if d.srtp != 0
@@ -630,7 +647,14 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
                 Ok(Media(m)) if m.index == 1000 => {
                     parses += 1
                 },
-                _ => fail("peer A warm-up packet failed"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("peer A warm-up packet failed"),
             }
             let tampered = flip(valid2, list.len(valid2) - 1)
             dropped(
@@ -654,7 +678,14 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
                 Ok(Media(m)) if m.index == 1001 => {
                     parses += 1
                 },
-                _ => fail("peer A valid continuation after auth/replay drops failed"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("peer A valid continuation after auth/replay drops failed"),
             }
             let d = peer.drops(a.p)
             if d.srtp != 2
@@ -672,7 +703,14 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
             let mut s1 = copy_of(bad1)
             match peer.receive(mut a.p, now, peer_a_addr(), mut s1, mut a.out) {
                 Ok(Nothing) => (),
-                _ => fail("post-auth bad padding was not dropped cleanly"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("post-auth bad padding was not dropped cleanly"),
             }
             let d1 = peer.drops(a.p)
             if d1.srtp != 0
@@ -723,7 +761,14 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
                 Ok(Media(m)) if m.index == 30 => {
                     parses += 1
                 },
-                _ => fail("NoCell warm-up packet failed"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(..) => fail("NoCell warm-up packet failed"),
             }
             let mut sb = copy_of(blocked)
             let refused = result.unwrap(
@@ -756,7 +801,16 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
                 Ok(Media(m)) if m.index == 32 => {
                     parses += 1
                 },
-                _ => fail("peer A did not recover for next valid packet after entry refusal"),
+                Ok(
+                    peer.Nothing
+                        | peer.Replied
+                        | peer.Media(..)
+                        | peer.Repair(..)
+                        | peer.Control(..),
+                )
+                    | Error(
+                        ..,
+                    ) => fail("peer A did not recover for next valid packet after entry refusal"),
             }
         },
         CountedNoCell => {
@@ -777,7 +831,7 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
             let mut s = copy_of(pkt)
             parses += peer.ingress_fixture_rtp(mut a.p, now, mut s, row, expected_site, mut a.out)
         },
-        _ => (),
+        peer.BOnly | peer.CancelDecode => (),
     }
     if let Some(_) = peer.take_ingress_failure(mut a.p) {
         fail("peer A retained an unclaimed ingress diagnostic")
@@ -802,7 +856,13 @@ fn sfu_peer_schedule(
             cancel_sfu_ingress(tasks)
             0u64
         },
-        _ => result.unwrap(
+        peer.ValidMedia
+            | peer.BadAuthAndReplay
+            | peer.TypedParseRefusal
+            | peer.NoCell
+            | peer.CountedNoCell
+            | peer.Checked
+            | peer.NoSteps => result.unwrap(
             bound bytes 8388608 {
                 run_peer_a_row(row, expected_site)
             },

@@ -492,7 +492,16 @@ fn web_events(mut b: Bridge, now: u64, events: List[webtransport.Event]) {
                     webtransport.close(mut w, mut b.io.driver.q, s, 1, b"bridge link limit")
                 }
             },
-            _ => (),
+            webtransport.Refused(..)
+                | webtransport.Stream(..)
+                | webtransport.Readable(..)
+                | webtransport.Writable(..)
+                | webtransport.Reset(..)
+                | webtransport.Stopped(..)
+                | webtransport.Acked(..)
+                | webtransport.Datagram(..)
+                | webtransport.Draining(..)
+                | webtransport.Closed(..) => (),
         }
     }
     let mut addressed: List[moq.AddressedEvent] = list.new()
@@ -521,7 +530,7 @@ pub fn admit(mut b: Bridge) {
 fn earlier(a: Option[u64], b: Option[u64]) -> Option[u64] {
     match (a, b) {
         (Some(x), Some(y)) => Some(order.min(x, y)),
-        (None, _) => b,
+        (None, None | Some(..)) => b,
         _ => a,
     }
 }

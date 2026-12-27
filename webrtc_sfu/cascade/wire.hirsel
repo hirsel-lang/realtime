@@ -454,12 +454,52 @@ pub fn take_raw_frame(buf: Bytes, mut at: u64) -> Result[Option[(u64, u64, u64)]
     let tag = match quic.codec.read_varint(buf, mut cur, total) {
         Ok(v) => v,
         Error(Truncated) => return Ok(None),
-        Error(_) => return Error(Malformed),
+        Error(
+            quic.codec.Bounds
+                | quic.codec.VarintOverflow
+                | quic.codec.PacketNumber
+                | quic.codec.FixedBit
+                | quic.codec.ReservedBits
+                | quic.codec.ConnectionIdLength
+                | quic.codec.VersionList
+                | quic.codec.RetryToken
+                | quic.codec.NoPacketNumber
+                | quic.codec.SampleTooShort
+                | quic.codec.DatagramTooShort
+                | quic.codec.SmallUnsupportedVersion
+                | quic.codec.UnsupportedVersion
+                | quic.codec.CoalescedDestination
+                | quic.codec.CoalescedUnnumbered
+                | quic.codec.InvalidValue
+                | quic.codec.FrameEncodingError(..)
+                | quic.codec.ProtocolViolation(..)
+                | quic.codec.RangeRoom(..),
+        ) => return Error(Malformed),
     }
     let len = match quic.codec.read_varint(buf, mut cur, total) {
         Ok(v) => v,
         Error(Truncated) => return Ok(None),
-        Error(_) => return Error(Malformed),
+        Error(
+            quic.codec.Bounds
+                | quic.codec.VarintOverflow
+                | quic.codec.PacketNumber
+                | quic.codec.FixedBit
+                | quic.codec.ReservedBits
+                | quic.codec.ConnectionIdLength
+                | quic.codec.VersionList
+                | quic.codec.RetryToken
+                | quic.codec.NoPacketNumber
+                | quic.codec.SampleTooShort
+                | quic.codec.DatagramTooShort
+                | quic.codec.SmallUnsupportedVersion
+                | quic.codec.UnsupportedVersion
+                | quic.codec.CoalescedDestination
+                | quic.codec.CoalescedUnnumbered
+                | quic.codec.InvalidValue
+                | quic.codec.FrameEncodingError(..)
+                | quic.codec.ProtocolViolation(..)
+                | quic.codec.RangeRoom(..),
+        ) => return Error(Malformed),
     }
     if len > MAX_FRAME_LEN {
         return Error(Malformed)

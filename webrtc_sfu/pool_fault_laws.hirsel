@@ -144,7 +144,22 @@ fn room_fault_run(net: Net, clock: Clock) waits {
     }
     match closed_why(reports, a) {
         Some(Fault(Limit(7))) => (),
-        _ => fail("room a was not reported closed for its fault"),
+        None
+            | Some(
+                signal.Asked
+                    | signal.Fault(
+                        router.NoRoom
+                            | router.NoParticipant
+                            | router.NoPublication
+                            | router.Fenced
+                            | router.Suspended
+                            | router.Exists
+                            | router.Limit(..)
+                            | router.Unrepresentable
+                            | router.Peer(..)
+                            | router.Capacity(..),
+                    ),
+            ) => fail("room a was not reported closed for its fault"),
     }
     if let Some(_) = closed_why(reports, b) {
         fail("room b was closed by room a's fault")

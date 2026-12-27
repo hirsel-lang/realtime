@@ -480,7 +480,14 @@ fn reviewed_rtp_packet(raw: Bytes) -> (String, Bytes) {
     let h = match header.parse(raw) {
         Ok(h) => h,
         Error(Extension) => return ("extension", b""),
-        Error(_) => fail("unexpected reviewed RTP header refusal"),
+        Error(
+            header.Short
+                | header.Version
+                | header.Csrc
+                | header.Padding
+                | header.Buffer
+                | header.Index,
+        ) => fail("unexpected reviewed RTP header refusal"),
     }
     let mut shown: Bytes = list.new()
     let (start, size) = match header.payload(h, raw) {
@@ -489,7 +496,14 @@ fn reviewed_rtp_packet(raw: Bytes) -> (String, Bytes) {
             list.put_word_be(mut shown, h.end)
             return ("padding", take shown)
         },
-        Error(_) => fail("unexpected reviewed RTP payload refusal"),
+        Error(
+            header.Short
+                | header.Version
+                | header.Csrc
+                | header.Extension
+                | header.Buffer
+                | header.Index,
+        ) => fail("unexpected reviewed RTP payload refusal"),
     }
     let mut extension: Option[(u64, u64)] = None
     match h.block {
@@ -498,7 +512,7 @@ fn reviewed_rtp_packet(raw: Bytes) -> (String, Bytes) {
             list.push(mut shown, 1u8)
             extension = Some((at, len))
         },
-        _ => fail("unexpected reviewed RTP extension"),
+        header.TwoByte(..) | header.Opaque(..) => fail("unexpected reviewed RTP extension"),
     }
     list.put_word_be(mut shown, start)
     list.put_word_be(mut shown, h.len)
@@ -551,7 +565,16 @@ fn reviewed_rtp_case(surface: String, raw: Bytes) -> (String, Bytes) {
             list.put_word_be(mut shown, at)
             ("length", take shown)
         },
-        _ => fail("unexpected reviewed RTCP result"),
+        Ok(None | Some(..))
+            | Error(
+                rtcp.Version
+                    | rtcp.Length
+                    | rtcp.Padding
+                    | rtcp.NotCompound
+                    | rtcp.Body(..)
+                    | rtcp.Buffer
+                    | rtcp.Index,
+            ) => fail("unexpected reviewed RTCP result"),
     }
 }
 

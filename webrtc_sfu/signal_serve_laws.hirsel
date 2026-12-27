@@ -180,7 +180,7 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
     while host.mono_ns(clock) < until && !answered {
         match runner.room_client.next(mut room, mut into) {
             Ok(true) => (),
-            _ => break,
+            Ok(..) | Error(..) => break,
         }
         let m = runner.room_client.member(room)
         if !offered && m.you != None && list.len(m.roster.peers) >= 1 {
@@ -199,7 +199,37 @@ fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
                     answer = Some(take text)
                     answered = true
                 },
-                _ => (),
+                runner.room_client.Part(..)
+                    | runner.room_client.PartEnd
+                    | runner.room_client.Joined(..)
+                    | runner.room_client.State(..)
+                    | runner.room_client.Left(..)
+                    | runner.room_client.Message(
+                        _,
+                        _,
+                        signal.Offer(..)
+                            | signal.Answer(..)
+                            | signal.Candidate(..)
+                            | signal.EndOfCandidates
+                            | signal.Glare(..)
+                            | signal.Subscribe(..)
+                            | signal.Target(..)
+                            | signal.Unsubscribe(..)
+                            | signal.Published(..)
+                            | signal.Unpublished(..)
+                            | signal.Layers(..)
+                            | signal.Speakers(..)
+                            | signal.Fenced(..)
+                            | signal.Refused(..)
+                            | signal.Servers(..)
+                            | signal.Subscribed(..)
+                            | signal.Unsubscribed(..)
+                            | signal.Targeted(..),
+                    )
+                    | runner.room_client.Gap(..)
+                    | runner.room_client.Dropped(..)
+                    | runner.room_client.Full(..)
+                    | runner.room_client.Lost => (),
             }
         }
     }
@@ -266,7 +296,15 @@ fn bridge_order(take work: BridgeOrders) -> bool waits {
                 return close_and_reseat(orders, c, until, name, random, take key)
             },
             Ok(BridgeRefused(..)) => return false,
-            Ok(_) => (),
+            Ok(
+                signal.Opened(..)
+                    | signal.Refused(..)
+                    | signal.Occupied(..)
+                    | signal.Empty(..)
+                    | signal.Closed(..)
+                    | signal.BridgeAttached(..)
+                    | signal.BridgeDetached(..),
+            ) => (),
             Error(_) => host.sleep_until(c, host.mono_ns(c) + MS),
         }
     }
@@ -312,7 +350,7 @@ fn close_and_reseat(
                 list.clear(mut entries)
             },
             Ok(None) => host.sleep_until(c, host.mono_ns(c) + MS),
-            _ => break,
+            Ok(..) | Error(..) => break,
         }
     }
     let _ = runner.room_local.leave(take member)
@@ -339,7 +377,19 @@ fn service_answers_over_the_room(
         let (take pool, take reported) = startup_pool(c, random, tasks, net, Some(ip))
         match signal.serve_pool(take pool) {
             Error(AdvertisedAddress) => (),
-            _ => fail("the pool must refuse an unspecified advertised IP before binding"),
+            Ok(..)
+                | Error(
+                    signal.Router(..)
+                        | signal.Bind(..)
+                        | signal.Identity
+                        | signal.Spawn
+                        | signal.Units
+                        | signal.FundingBound(..)
+                        | signal.Timers(..)
+                        | signal.Queues
+                        | signal.Bridge(..)
+                        | signal.AdvertisedAddress,
+                ) => fail("the pool must refuse an unspecified advertised IP before binding"),
         }
         if let Ok(_) = channel.try_receive(reported) {
             fail("refused pool emitted a room report")
@@ -633,7 +683,7 @@ fn guest(take g: Guest) -> GuestHeard waits {
     while host.mono_ns(clock) < until && list.len(heard.published) < 2 {
         match runner.room_client.next(mut room, mut into) {
             Ok(true) => (),
-            _ => break,
+            Ok(..) | Error(..) => break,
         }
         let m = runner.room_client.member(room)
         heard.you = m.you
@@ -655,7 +705,37 @@ fn guest(take g: Guest) -> GuestHeard waits {
                 Message(_, _, Offer(_, _)) => {
                     heard.offers += 1
                 },
-                _ => (),
+                runner.room_client.Part(..)
+                    | runner.room_client.PartEnd
+                    | runner.room_client.Joined(..)
+                    | runner.room_client.State(..)
+                    | runner.room_client.Left(..)
+                    | runner.room_client.Message(
+                        _,
+                        _,
+                        signal.Offer(..)
+                            | signal.Answer(..)
+                            | signal.Candidate(..)
+                            | signal.EndOfCandidates
+                            | signal.Glare(..)
+                            | signal.Subscribe(..)
+                            | signal.Target(..)
+                            | signal.Unsubscribe(..)
+                            | signal.Published(..)
+                            | signal.Unpublished(..)
+                            | signal.Layers(..)
+                            | signal.Speakers(..)
+                            | signal.Fenced(..)
+                            | signal.Refused(..)
+                            | signal.Servers(..)
+                            | signal.Subscribed(..)
+                            | signal.Unsubscribed(..)
+                            | signal.Targeted(..),
+                    )
+                    | runner.room_client.Gap(..)
+                    | runner.room_client.Dropped(..)
+                    | runner.room_client.Full(..)
+                    | runner.room_client.Lost => (),
             }
         }
         if heard.told >= 1 {

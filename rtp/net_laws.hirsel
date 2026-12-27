@@ -138,7 +138,9 @@ fn sender(take end: Sender) -> u64 waits {
                     break
                 },
                 Idle => break,
-                _ => fail("the pacer answered a probe or padding"),
+                pacer.Send(..)
+                    | pacer.Probe(..)
+                    | pacer.Pad(..) => fail("the pacer answered a probe or padding"),
             }
         }
         if next < PACKETS {
@@ -180,7 +182,20 @@ fn sender(take end: Sender) -> u64 waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("sender receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("sender receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -275,7 +290,20 @@ fn receiver(take end: Receiver) -> Log waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("receiver receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("receiver receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -590,7 +618,20 @@ fn cc_sender(take end: CcSender) -> Targets waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("sender receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("sender receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -667,7 +708,20 @@ fn bottleneck(take end: Bottleneck) -> List[u64] waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("bottleneck receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("bottleneck receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)
@@ -716,7 +770,20 @@ fn cc_receiver(take end: CcReceiver) -> u64 waits {
                 }
             },
             Error(TimedOut) => (),
-            Error(_) => fail("receiver receive"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("receiver receive"),
         }
         list.clear(mut data)
         list.clear(mut packets)

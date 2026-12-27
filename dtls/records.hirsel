@@ -175,7 +175,7 @@ pub fn records_connected(mut r: Records) noalloc {
 fn explicit_nonce(suite: schedule.Suite12) -> u64 noalloc {
     match suite {
         ChaCha20Poly1305Sha256 => 0,
-        _ => EXPLICIT_NONCE,
+        Aes128GcmSha256 | Aes256GcmSha384 => EXPLICIT_NONCE,
     }
 }
 
@@ -552,7 +552,7 @@ pub fn write_verify_request(
 fn record_overhead(r: Records, protected: bool) -> u64 noalloc {
     match r.write {
         Some(k) if protected => RECORD_HEADER + TAG + k.explicit,
-        _ => RECORD_HEADER,
+        None | Some(..) => RECORD_HEADER,
     }
 }
 
@@ -639,7 +639,7 @@ pub fn write_record_in(
                     list.truncate(mut out, at)
                     return match e {
                         Capacity(c) => Error(Capacity(c)),
-                        _ => Error(Packet(e)),
+                        Reused | Range | TooLong | Tampered => Error(Packet(e)),
                     }
                 },
             }

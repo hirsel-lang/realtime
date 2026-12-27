@@ -29,7 +29,7 @@ const LIMB: u64 = 1 << 32
 pub fn wire_bound(f: Framing, n: u64) -> u64 noalloc {
     match f {
         Ranged(AnnexB) => n + n / 2 + 1,
-        _ => n,
+        Rfc | Ranged(Bare | AnnexB) => n,
     }
 }
 

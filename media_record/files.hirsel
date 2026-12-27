@@ -43,7 +43,10 @@ pub fn writer(codec: webrtc_sfu.sdp.Codec) -> Option[Writer] {
         Vp9 => Webm,
         Av1 => Webm,
         H264 => Mp4,
-        _ => return None,
+        webrtc_sfu.sdp.Rtx
+            | webrtc_sfu.sdp.Red
+            | webrtc_sfu.sdp.Ulpfec
+            | webrtc_sfu.sdp.Flexfec => return None,
     }
     let mut scratch: Bytes = list.with_capacity(1024)
     Some(Writer(
@@ -255,7 +258,12 @@ fn webm_codec(
             let (w, h, config) = av1_config(key)?
             Ok((Av1(w, h), config))
         },
-        _ => Error(Params),
+        webrtc_sfu.sdp.Opus
+            | webrtc_sfu.sdp.H264
+            | webrtc_sfu.sdp.Rtx
+            | webrtc_sfu.sdp.Red
+            | webrtc_sfu.sdp.Ulpfec
+            | webrtc_sfu.sdp.Flexfec => Error(Params),
     }
 }
 

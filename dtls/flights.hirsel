@@ -7,7 +7,7 @@ fn draw_random(r: Random) -> Bytes {
 fn key_failure(k: KeyError) -> Failure {
     match k {
         Capacity(c) => Retry(c),
-        _ => Alert(HANDSHAKE_FAILURE, Key(k)),
+        Denied | Invalid | Tampered => Alert(HANDSHAKE_FAILURE, Key(k)),
     }
 }
 
@@ -118,7 +118,7 @@ fn schedule_failure(x: schedule.ScheduleError) -> Failure {
     match x {
         Capacity(c) => Retry(c),
         Invalid => refuse(ILLEGAL_PARAMETER),
-        _ => Alert(HANDSHAKE_FAILURE, Schedule(x)),
+        Denied | Issued | Spent => Alert(HANDSHAKE_FAILURE, Schedule(x)),
     }
 }
 

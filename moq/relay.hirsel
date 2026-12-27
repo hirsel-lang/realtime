@@ -644,7 +644,7 @@ fn handle_relay_session_event[D](
         Closed(code: code) => {
             on_relay_session_closed(mut r, mut io, sid, code, mut out)
         },
-        _ => {},
+        moq.Setup(..) | moq.Unknown(..) | moq.Goaway(..) => {},
     }
 }
 

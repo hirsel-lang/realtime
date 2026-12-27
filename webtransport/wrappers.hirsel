@@ -33,7 +33,10 @@ fn usable(conn: Conn, k: u64) -> bool noalloc {
     match conn.sessions[k].phase {
         Live => true,
         Awaiting(_) => conn.client,
-        _ => false,
+        webtransport.Reading
+            | webtransport.Held(..)
+            | webtransport.Asked(..)
+            | webtransport.Unsent(..) => false,
     }
 }
 

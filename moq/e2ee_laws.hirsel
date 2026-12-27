@@ -215,7 +215,18 @@ fn relay_never_sees_plaintext() -> Result[(), ()] {
                     Error(Discarded(Tampered)) => {
                         tampered_checked = true
                     },
-                    _ => fail("M10: tampered object routing metadata was not rejected"),
+                    Ok(..)
+                        | Error(
+                            sframe.NoKey(..)
+                                | sframe.Discarded(
+                                    sframe.Malformed
+                                        | sframe.Replayed
+                                        | sframe.TooOld
+                                        | sframe.TooFar
+                                        | sframe.Tampered,
+                                )
+                                | sframe.Capacity(..),
+                        ) => fail("M10: tampered object routing metadata was not rejected"),
                 }
             }
             let (take plain_obj, opened) = result.unwrap(moq.open_object_bound(mut recv_live, o))
@@ -249,7 +260,10 @@ fn relay_never_sees_plaintext() -> Result[(), ()] {
                     }
                     nokey_seen += 1
                 },
-                _ => fail(
+                Ok(..)
+                    | Error(
+                        sframe.NoKey(..) | sframe.Discarded(..) | sframe.Capacity(..),
+                    ) => fail(
                     "M10: unauthorized subscriber without key opened or misclassified object",
                 ),
             }

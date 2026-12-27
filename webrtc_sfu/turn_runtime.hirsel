@@ -141,7 +141,21 @@ fn send_all(mut writer: WriteHalf, data: Bytes, until: Until) -> StreamWrite wai
                 pos += count
             },
             Error(TimedOut) if pos == 0 => return Backpressured,
-            Error(_) => return Failed,
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | TimedOut
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => return Failed,
         }
     }
     Sent
@@ -268,7 +282,7 @@ fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.Turn
                 continue
             },
             WakeAt(at) => order.min(at, until),
-            _ => until,
+            turn.Send(..) | turn.Idle => until,
         }
         sync_allocations(mut s)?
         report_refusals(mut s)
@@ -375,7 +389,7 @@ fn from_client(
             )?
         },
         Error(e) => report_error(s.out, e),
-        _ => (),
+        Ok(turn.ToClient(..) | turn.ToPeer(..) | turn.Reply(..) | turn.Nothing) | Error(..) => (),
     }
     Ok(())
 }

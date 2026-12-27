@@ -43,7 +43,16 @@ fn reading_version(e: Endpoint) -> RecordVersion {
     match e.want {
         ServerHello => BeforeServerHello,
         ClientHello => ClientHelloOnly,
-        _ => Fixed,
+        dtls.ServerCertificate
+            | dtls.ServerKeyExchange
+            | dtls.Request
+            | dtls.HelloDone
+            | dtls.ClientCertificate
+            | dtls.ClientKeyExchange
+            | dtls.Verify
+            | dtls.CipherSpec
+            | dtls.PeerFinished
+            | dtls.Done => Fixed,
     }
 }
 
@@ -175,7 +184,7 @@ fn receive_records(
                 n += list.len(b)
                 list.append(mut data, b)
             },
-            _ => (),
+            dtls.Discarded | dtls.Held | dtls.Ignored => (),
         }
         if let Some(_) = e.closed {
             return Ok(n)
@@ -213,7 +222,7 @@ fn on_handshake(
                 }
             },
             Ok(Retransmission) => retransmitted(mut e, epoch, kind)?,
-            Ok(_) => (),
+            Ok(dtls.Duplicate | dtls.FragmentOverflow) => (),
             Error(x) => {
                 return Error(handshake_failure(x))
             },
@@ -242,7 +251,18 @@ fn retransmitted(mut e: Endpoint, epoch: u16, kind: u8) -> Result[(), Failure] {
             send_flight(mut e)
         },
         Done if epoch == 1 && kind == FINISHED && list.len(e.flight) != 0 => send_flight(mut e),
-        _ => Ok(()),
+        dtls.ServerHello
+            | dtls.ServerCertificate
+            | dtls.ServerKeyExchange
+            | dtls.Request
+            | dtls.HelloDone
+            | dtls.ClientHello
+            | dtls.ClientCertificate
+            | dtls.ClientKeyExchange
+            | dtls.Verify
+            | dtls.CipherSpec
+            | dtls.PeerFinished
+            | dtls.Done => Ok(()),
     }
 }
 
@@ -322,7 +342,18 @@ fn on_message(mut e: Endpoint, now: u64, m: HandshakeMessage) -> Result[(), Fail
         },
         Verify if m.kind == CERTIFICATE_VERIFY => server_verify(mut e, m),
         PeerFinished if m.kind == FINISHED => peer_finished(mut e, m),
-        _ => Error(refuse(UNEXPECTED_MESSAGE)),
+        dtls.ServerHello
+            | dtls.ServerCertificate
+            | dtls.ServerKeyExchange
+            | dtls.Request
+            | dtls.HelloDone
+            | dtls.ClientHello
+            | dtls.ClientCertificate
+            | dtls.ClientKeyExchange
+            | dtls.Verify
+            | dtls.CipherSpec
+            | dtls.PeerFinished
+            | dtls.Done => Error(refuse(UNEXPECTED_MESSAGE)),
     }
 }
 
@@ -396,7 +427,7 @@ fn certificate_message(mut e: Endpoint, m: HandshakeMessage, next: Want) -> Resu
             e.peer_key = point
             e.peer_p384 = true
         },
-        _ => {
+        std.x509_key.Invalid | std.x509_key.Ed25519(..) => {
             return Error(refuse(BAD_CERTIFICATE))
         },
     }

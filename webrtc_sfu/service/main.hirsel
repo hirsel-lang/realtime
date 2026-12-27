@@ -367,7 +367,7 @@ fn run(
         V4(0, 0, 0, 0) => match endpoints.turn.bind.ip {
             V4(0, 0, 0, 0) => std.net.LOCALHOST_V4,
             V4(o1, o2, o3, o4) => V4(o1, o2, o3, o4),
-            _ => std.net.LOCALHOST_V4,
+            V6(..) => std.net.LOCALHOST_V4,
         },
         ip => ip,
     }

@@ -938,7 +938,14 @@ pub fn process_events(mut hub: LinkHub, take raw: List[quic.Event], mut out: Lis
                 }
                 on_closed(mut hub, h, reason, mut out)
             },
-            _ => (),
+            quic.Opened(..)
+                | quic.Readable(..)
+                | quic.EarlyDataRejected(..)
+                | quic.Acked(..)
+                | quic.Reset(..)
+                | quic.Stopped(..)
+                | quic.Datagram(..)
+                | quic.DatagramRoomChanged(..) => (),
         }
     }
     let links = list.len(hub.links)

@@ -100,7 +100,11 @@ fn place(conn: Conn, sid: u64) -> Place noalloc {
     if let Some(k) = session_index(conn, target) {
         return match conn.sessions[k].phase {
             Live => At(k),
-            _ => Wait,
+            webtransport.Reading
+                | webtransport.Held(..)
+                | webtransport.Asked(..)
+                | webtransport.Unsent(..)
+                | webtransport.Awaiting(..) => Wait,
         }
     }
     if !conn.client {

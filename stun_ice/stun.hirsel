@@ -624,7 +624,7 @@ fn finish_size(
         match integrity {
             NoIntegrity => 0u64,
             Both => at + 24,
-            _ => at,
+            Sha1 | Sha256 => at,
         }
     } else if integrity == Sha1 || integrity == Both {
         at + 64
