@@ -20,8 +20,8 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-58019dfa
-      seed-sha256: 57c1cc629cdcaf8cb7afcf2c9d92f0f6905f33e3d1feff682e928c16ae15750b
+      seed: bootstrap-4f231391
+      seed-sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
       paths: |-
         media_bits
         media_container
@@ -456,8 +456,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-58019dfa
-          sha256: 57c1cc629cdcaf8cb7afcf2c9d92f0f6905f33e3d1feff682e928c16ae15750b
+          seed: bootstrap-4f231391
+          sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
       - name: Select the installed Hirsel executable
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}

@@ -632,20 +632,20 @@ fn start_call(mut u: Unit, now: u64, i: u64, take c: router.Change, fence: bool)
             id: router.next_publication(mut u.r),
             shape: None,
         )
-    } else if let PublishRemote(room: room, who: who, section: section, id: id, shape: shape, via: via) = c {
+    } else if let PublishRemote(
+        room: room,
+        who: who,
+        section: section,
+        id: id,
+        shape: shape,
+        via: via,
+    ) = c {
         let assigned = if id == PublicationId(0) {
             router.next_publication(mut u.r)
         } else {
             id
         }
-        PublishRemote(
-            room: room,
-            who: who,
-            section: section,
-            id: assigned,
-            shape: shape,
-            via: via,
-        )
+        PublishRemote(room: room, who: who, section: section, id: assigned, shape: shape, via: via)
     } else {
         c
     }

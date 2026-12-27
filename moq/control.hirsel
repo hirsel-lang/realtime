@@ -271,49 +271,49 @@ fn max_control_value(value: Bytes) -> Result[u64, WireError] {
         Ok(n) => n,
         Error(Truncated) => return Error(MalformedKeyValue),
         Error(codec.Bounds) => {
-        return Error(codec.Bounds)
+            return Error(codec.Bounds)
         },
         Error(codec.ProtocolViolation) => {
-        return Error(codec.ProtocolViolation)
+            return Error(codec.ProtocolViolation)
         },
         Error(codec.MalformedKeyValue) => {
-        return Error(codec.MalformedKeyValue)
+            return Error(codec.MalformedKeyValue)
         },
         Error(codec.MalformedAuthToken) => {
-        return Error(codec.MalformedAuthToken)
+            return Error(codec.MalformedAuthToken)
         },
         Error(codec.InvalidStreamHeader) => {
-        return Error(codec.InvalidStreamHeader)
+            return Error(codec.InvalidStreamHeader)
         },
         Error(codec.MalformedObject) => {
-        return Error(codec.MalformedObject)
+            return Error(codec.MalformedObject)
         },
         Error(codec.InvalidObjectStatus) => {
-        return Error(codec.InvalidObjectStatus)
+            return Error(codec.InvalidObjectStatus)
         },
         Error(codec.MalformedMessage) => {
-        return Error(codec.MalformedMessage)
+            return Error(codec.MalformedMessage)
         },
         Error(codec.InvalidTrackNamespace) => {
-        return Error(codec.InvalidTrackNamespace)
+            return Error(codec.InvalidTrackNamespace)
         },
         Error(codec.UnexpectedMessage) => {
-        return Error(codec.UnexpectedMessage)
+            return Error(codec.UnexpectedMessage)
         },
         Error(codec.InvalidParameter) => {
-        return Error(codec.InvalidParameter)
+            return Error(codec.InvalidParameter)
         },
         Error(codec.DeltaEncodingOverflow) => {
-        return Error(codec.DeltaEncodingOverflow)
+            return Error(codec.DeltaEncodingOverflow)
         },
         Error(codec.FieldLengthExceeded) => {
-        return Error(codec.FieldLengthExceeded)
+            return Error(codec.FieldLengthExceeded)
         },
         Error(codec.InvalidFilter) => {
-        return Error(codec.InvalidFilter)
+            return Error(codec.InvalidFilter)
         },
         Error(codec.NoCapacity(c)) => {
-        return Error(codec.NoCapacity(c))
+            return Error(codec.NoCapacity(c))
         },
     }
     if c.at != c.end {

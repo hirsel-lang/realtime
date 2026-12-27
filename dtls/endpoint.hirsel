@@ -642,12 +642,22 @@ fn queue_flight(mut e: Endpoint) -> Result[(), Failure] {
                     Error(IllegalParameter) => return Error(handshake_failure(IllegalParameter)),
                     Error(HandshakeFailure) => return Error(handshake_failure(HandshakeFailure)),
                     Error(Capacity(c)) => return Error(handshake_failure(Capacity(c))),
-                    Error(Record(Capacity(c))) => return Error(handshake_failure(Record(Capacity(c)))),
+                    Error(
+                        Record(Capacity(c)),
+                    ) => return Error(handshake_failure(Record(Capacity(c)))),
                     Error(Record(Packet(x))) => return Error(handshake_failure(Record(Packet(x)))),
-                    Error(Record(Schedule(x))) => return Error(handshake_failure(Record(Schedule(x)))),
-                    Error(Record(DatagramFull)) => return Error(handshake_failure(Record(DatagramFull))),
-                    Error(Record(SequenceExhausted)) => return Error(handshake_failure(Record(SequenceExhausted))),
-                    Error(Record(InvalidRecord)) => return Error(handshake_failure(Record(InvalidRecord))),
+                    Error(
+                        Record(Schedule(x)),
+                    ) => return Error(handshake_failure(Record(Schedule(x)))),
+                    Error(
+                        Record(DatagramFull),
+                    ) => return Error(handshake_failure(Record(DatagramFull))),
+                    Error(
+                        Record(SequenceExhausted),
+                    ) => return Error(handshake_failure(Record(SequenceExhausted))),
+                    Error(
+                        Record(InvalidRecord),
+                    ) => return Error(handshake_failure(Record(InvalidRecord))),
                     Error(Record(Closed(c))) => return Error(handshake_failure(Record(Closed(c)))),
                 }
             }
