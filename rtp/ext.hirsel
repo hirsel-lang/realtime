@@ -28,6 +28,9 @@ pub type Element {
 pub opaque type ExtMap {
     form: Form,
     ids: Inline[u8, 11],
+    // One-byte extension IDs are at most 14. Keep their kind slots indexed so
+    // the packet scan does not linearly compare every negotiated kind.
+    fast: u64,
     voice: bool
 }
 
@@ -47,7 +50,7 @@ pub opaque type ExtWriter {
 }
 
 pub fn map(form: Form) -> ExtMap {
-    ExtMap(form: form, ids: [0u8; 11], voice: false)
+    ExtMap(form: form, ids: [0u8; 11], fast: 0xffffffffffffffffu64, voice: false)
 }
 
 fn slot(k: Kind) -> u64 noalloc {
@@ -84,6 +87,11 @@ pub fn bind(mut m: ExtMap, id: u8, k: Kind) -> Result[(), MapError] {
         return Error(KindTaken)
     }
     m.ids[at] = id
+    if id <= 14 {
+        let shift: u64 = int.widen(id * 4)
+        let mask = 15u64 << shift
+        m.fast = (m.fast & ~mask) | (int.widen(at) << shift)
+    }
     Ok(())
 }
 
@@ -198,17 +206,23 @@ pub fn scan(m: ExtMap, pkt: Bytes, h: header.Header) -> Result[Found, Error] noa
         if size > len - pos {
             return Error(Overrun)
         }
-        // Bound ids are distinct and nonzero, and an element's id is never 0.
-        let mut s = 0u64
-        while s < 11 {
-            if m.ids[s] == id {
-                if f.at[s] == 0 {
-                    f.at[s] = int.narrow(pos)
-                    f.len[s] = octets
-                }
-                break
+        // One-byte IDs use the indexed map. Two-byte IDs above 14 retain the
+        // old scan because their wire range is larger than the compact table.
+        let mut s = if one_byte {
+            let shift: u64 = int.widen(id * 4)
+            (m.fast >> shift) & 15
+        } else {
+            11u64
+        }
+        if !one_byte {
+            s = 0
+            while s < 11 && m.ids[s] != id {
+                s += 1
             }
-            s += 1
+        }
+        if s < 11 && f.at[s] == 0 {
+            f.at[s] = int.narrow(pos)
+            f.len[s] = octets
         }
         pos += size
     }
