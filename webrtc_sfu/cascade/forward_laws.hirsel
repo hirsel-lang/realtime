@@ -106,8 +106,15 @@ fn knode_apply(
     c: router.Change,
 ) -> Result[router.Answer, router.RouterError] {
     let ans = router.apply(mut n.r, now_ns, clone(c), mut n.out)?
-    let resolved: router.Change = match c {
-        PublishRemote(room: room, who: who, section: sec, id: _, shape: sh, via: via) => match ans {
+    let resolved: router.Change = if let PublishRemote(
+        room: room,
+        who: who,
+        section: sec,
+        id: _,
+        shape: sh,
+        via: via,
+    ) = c {
+        match ans {
             Shaped(
                 id: assigned,
                 shape: _,
@@ -124,8 +131,9 @@ fn knode_apply(
                 | router.Stopped(..)
                 | router.Collision(..)
                 | router.Extended(..) => clone(c),
-        },
-        Publish(room: room, who: who, section: sec, id: id, shape: _) => match ans {
+        }
+    } else if let Publish(room: room, who: who, section: sec, id: id, shape: _) = c {
+        match ans {
             Shaped(
                 id: assigned,
                 shape: sh,
@@ -135,8 +143,9 @@ fn knode_apply(
                 | router.Stopped(..)
                 | router.Collision(..)
                 | router.Extended(..) => clone(c),
-        },
-        other => clone(other),
+        }
+    } else {
+        clone(c)
     }
     let room = router.change_room(resolved)
     let seq = knode_next_seq(mut n, room)
