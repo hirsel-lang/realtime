@@ -573,7 +573,16 @@ pub fn admit(
         Error(
             BadIntegrity,
         ) => return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch),
-        Error(e) => return Error(Wire(e)),
+        Error(BadHeader) => return Error(Wire(BadHeader)),
+        Error(UnsupportedMethod(x)) => return Error(Wire(UnsupportedMethod(x))),
+        Error(BadAttribute(x)) => return Error(Wire(BadAttribute(x))),
+        Error(UnknownRequired(x)) => return Error(Wire(UnknownRequired(x))),
+        Error(BadFingerprint) => return Error(Wire(BadFingerprint)),
+        Error(MissingIntegrity) => return Error(Wire(MissingIntegrity)),
+        Error(BufferTooSmall(x)) => return Error(Wire(BufferTooSmall(x))),
+        Error(BadUsername) => return Error(Wire(BadUsername)),
+        Error(BadErrorCode) => return Error(Wire(BadErrorCode)),
+        Error(Mac(x)) => return Error(Wire(Mac(x))),
     }
     let respond: stun_ice.Integrity = if legacy {
         Sha1

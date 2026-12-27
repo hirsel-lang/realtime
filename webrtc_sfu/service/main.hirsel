@@ -367,9 +367,10 @@ fn run(
         V4(0, 0, 0, 0) => match endpoints.turn.bind.ip {
             V4(0, 0, 0, 0) => std.net.LOCALHOST_V4,
             V4(o1, o2, o3, o4) => V4(o1, o2, o3, o4),
-            V6(..) => std.net.LOCALHOST_V4,
+            V6(a, b, c, d, e, f, g, h) => std.net.LOCALHOST_V4,
         },
-        ip => ip,
+        V4(o1, o2, o3, o4) => V4(o1, o2, o3, o4),
+        V6(a, b, c, d, e, f, g, h) => V6(a, b, c, d, e, f, g, h),
     }
     let media_route = webrtc_sfu.turn_runtime.MediaRoute(
         local: local_ip,
@@ -537,22 +538,18 @@ fn run(
     match webrtc_sfu.signal.serve_pool(take pool) {
         Ok(_) => (),
         Error(Bind(e, addr)) => say(out, webrtc_sfu.signal.net_error(e, UdpBind, addr)),
-        Error(e) => {
-            let code: u64 = match e {
-                Router(re) => int.widen(webrtc_sfu.signal.code(re)),
-                Bind(_, _) => 100,
-                Identity => 101,
-                Spawn => 102,
-                Units => 103,
-                Timers(_) => 104,
-                FundingBound(_) => 108,
-                Queues => 105,
-                Bridge(_) => 106,
-                AdvertisedAddress => 109,
-            }
-            let line = "served error \(code)"
-            say(out, line)
+        Error(Router(re)) => {
+            let code: u64 = int.widen(webrtc_sfu.signal.code(re))
+            say(out, "served error \(code)")
         },
+        Error(Identity) => say(out, "served error 101"),
+        Error(Spawn) => say(out, "served error 102"),
+        Error(Units) => say(out, "served error 103"),
+        Error(Timers(_)) => say(out, "served error 104"),
+        Error(FundingBound(_)) => say(out, "served error 108"),
+        Error(Queues) => say(out, "served error 105"),
+        Error(Bridge(_)) => say(out, "served error 106"),
+        Error(AdvertisedAddress) => say(out, "served error 109"),
     }
     let _ = channel.send(halt, ())
     let _ = task.join(take relaying)

@@ -374,7 +374,18 @@ pub fn home_renew_term(
             list.push(mut a.changes, Suspend(room: room, cause: Term, on: true))
             Error(LeaseRefused(Stale(t)))
         },
-        Error(e) => Error(e),
+        Error(LeaseRefused(Held(t))) => Error(LeaseRefused(Held(t))),
+        Error(LeaseRefused(Quarantined(t))) => Error(LeaseRefused(Quarantined(t))),
+        Error(LeaseRefused(DriftExceeded(a, b))) => Error(LeaseRefused(DriftExceeded(a, b))),
+        Error(LeaseRefused(OutOfPartition)) => Error(LeaseRefused(OutOfPartition)),
+        Error(LeaseRefused(InvalidConfig)) => Error(LeaseRefused(InvalidConfig)),
+        Error(LeaseRefused(Unknown)) => Error(LeaseRefused(Unknown)),
+        Error(LeaseRefused(StoreErr)) => Error(LeaseRefused(StoreErr)),
+        Error(LeaseRefused(Expired)) => Error(LeaseRefused(Expired)),
+        Error(LeaseRefused(StaleSequence(n))) => Error(LeaseRefused(StaleSequence(n))),
+        Error(LeaseRefused(Overflow)) => Error(LeaseRefused(Overflow)),
+        Error(LeaseRefused(RegressedHead)) => Error(LeaseRefused(RegressedHead)),
+        Error(Unavailable) => Error(Unavailable),
     }
 }
 

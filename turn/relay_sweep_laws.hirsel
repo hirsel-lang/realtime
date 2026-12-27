@@ -24,11 +24,21 @@ fn relay_offer_swept(
             let r = turn.from_client(mut rl, now, rnd, o, mut again, mut fresh)?
             Ok((r, take fresh))
         },
-        Ok(take r) => {
-            let done = (take r)?
-            Ok((done, take out))
-        },
-        Error(_) => fail("sweep: the relay bound was refused on entry"),
+        Ok(Error(Config)) => Error(Config),
+        Ok(Error(ClientSetting(e))) => Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => Error(RelaySetting(e)),
+        Ok(Error(Clock)) => Error(Clock),
+        Ok(Error(Closed(e))) => Error(Closed(e)),
+        Ok(Error(NotAllocated)) => Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => Error(StreamsFull),
+        Ok(Error(Framing)) => Error(Framing),
+        Ok(Error(Wire(e))) => Error(Wire(e)),
+        Ok(Error(Secret(e))) => Error(Secret(e)),
+        Ok(Error(Mac(e))) => Error(Mac(e)),
+        Ok(Ok(take done)) => Ok((take done, take out)),
+        Error(_) => fail("relay bound was refused on entry"),
     }
 }
 
@@ -69,7 +79,20 @@ fn relay_revoke_swept(
             sweep_refused(mut k, b, c)
             turn.revoke(mut rl, b"alice", 1700000001, now)
         },
-        Ok(take r) => take r,
+        Ok(Error(Config)) => Error(Config),
+        Ok(Error(ClientSetting(e))) => Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => Error(RelaySetting(e)),
+        Ok(Error(Clock)) => Error(Clock),
+        Ok(Error(Closed(e))) => Error(Closed(e)),
+        Ok(Error(NotAllocated)) => Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => Error(StreamsFull),
+        Ok(Error(Framing)) => Error(Framing),
+        Ok(Error(Wire(e))) => Error(Wire(e)),
+        Ok(Error(Secret(e))) => Error(Secret(e)),
+        Ok(Error(Mac(e))) => Error(Mac(e)),
+        Ok(Ok(take r)) => Ok(take r),
         Error(_) => fail("sweep: the revoke bound was refused on entry"),
     }
 }
@@ -91,7 +114,20 @@ fn relay_connected_swept(
             sweep_refused(mut k, b, c)
             turn.connected(mut rl, 7, SERVER, HOST_C, now)
         },
-        Ok(take r) => take r,
+        Ok(Error(Config)) => Error(Config),
+        Ok(Error(ClientSetting(e))) => Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => Error(RelaySetting(e)),
+        Ok(Error(Clock)) => Error(Clock),
+        Ok(Error(Closed(e))) => Error(Closed(e)),
+        Ok(Error(NotAllocated)) => Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => Error(StreamsFull),
+        Ok(Error(Framing)) => Error(Framing),
+        Ok(Error(Wire(e))) => Error(Wire(e)),
+        Ok(Error(Secret(e))) => Error(Secret(e)),
+        Ok(Error(Mac(e))) => Error(Mac(e)),
+        Ok(Ok(take r)) => Ok(take r),
         Error(_) => fail("sweep: the connected bound was refused on entry"),
     }
 }

@@ -5,7 +5,23 @@ fn native_open(
 ) -> Result[LinkStream, MoqError] {
     match quic.open(mut q, c, bidi) {
         Ok(v) => Ok(link_stream(v)),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -19,7 +35,22 @@ fn native_read(
     match quic.read(mut q, c, transport_stream(stream), mut into) {
         Ok(fin) => Ok((list.len(into) - before, fin)),
         Error(StreamReset(code)) => Error(StreamReset(code)),
-        Error(e) => Error(Refused(Quic(e))),
+        Error(quic.Config) => Error(Refused(Quic(quic.Config))),
+        Error(quic.RetrySetting(x)) => Error(Refused(Quic(quic.RetrySetting(x)))),
+        Error(quic.AckSetting(x)) => Error(Refused(Quic(quic.AckSetting(x)))),
+        Error(quic.PathSetting(x)) => Error(Refused(Quic(quic.PathSetting(x)))),
+        Error(quic.Capacity(x)) => Error(Refused(Quic(quic.Capacity(x)))),
+        Error(quic.CidSetting(x)) => Error(Refused(Quic(quic.CidSetting(x)))),
+        Error(quic.CidExhausted) => Error(Refused(Quic(quic.CidExhausted))),
+        Error(quic.ReceiveWindow) => Error(Refused(Quic(quic.ReceiveWindow))),
+        Error(quic.Limit) => Error(Refused(Quic(quic.Limit))),
+        Error(quic.Handshake(x)) => Error(Refused(Quic(quic.Handshake(x)))),
+        Error(quic.UnknownConnection) => Error(Refused(Quic(quic.UnknownConnection))),
+        Error(quic.UnknownStream) => Error(Refused(Quic(quic.UnknownStream))),
+        Error(quic.StreamState) => Error(Refused(Quic(quic.StreamState))),
+        Error(quic.TooLarge(x)) => Error(Refused(Quic(quic.TooLarge(x)))),
+        Error(quic.Unsupported) => Error(Refused(Quic(quic.Unsupported))),
+        Error(quic.Path(x)) => Error(Refused(Quic(quic.Path(x)))),
     }
 }
 
@@ -32,7 +63,23 @@ fn native_write(
 ) -> Result[u64, MoqError] {
     match quic.write(mut q, c, transport_stream(stream), data, fin) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -45,7 +92,23 @@ fn native_write_slice(
 ) -> Result[u64, MoqError] {
     match quic.write_shared_prefix(mut q, c, transport_stream(stream), take data, fin) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -58,7 +121,23 @@ fn native_reset(
 ) -> Result[(), MoqError] {
     match quic.reset(mut q, c, transport_stream(stream), code, reliable) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -70,7 +149,23 @@ fn native_stop(
 ) -> Result[(), MoqError] {
     match quic.stop(mut q, c, transport_stream(stream), code) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -82,7 +177,23 @@ fn native_priority(
 ) -> Result[(), MoqError] {
     match quic.priority(mut q, c, transport_stream(stream), p) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 
@@ -95,7 +206,23 @@ fn native_send_datagram(
 ) -> Result[(), MoqError] {
     match quic.send_datagram(mut q, c, take data, p, quic.DatagramTag(owner: 0, tag: tag)) {
         Ok(v) => Ok(v),
-        Error(e) => Error(Quic(e)),
+        Error(quic.Config) => Error(Quic(quic.Config)),
+        Error(quic.RetrySetting(x)) => Error(Quic(quic.RetrySetting(x))),
+        Error(quic.AckSetting(x)) => Error(Quic(quic.AckSetting(x))),
+        Error(quic.PathSetting(x)) => Error(Quic(quic.PathSetting(x))),
+        Error(quic.Capacity(x)) => Error(Quic(quic.Capacity(x))),
+        Error(quic.CidSetting(x)) => Error(Quic(quic.CidSetting(x))),
+        Error(quic.CidExhausted) => Error(Quic(quic.CidExhausted)),
+        Error(quic.ReceiveWindow) => Error(Quic(quic.ReceiveWindow)),
+        Error(quic.Limit) => Error(Quic(quic.Limit)),
+        Error(quic.Handshake(x)) => Error(Quic(quic.Handshake(x))),
+        Error(quic.UnknownConnection) => Error(Quic(quic.UnknownConnection)),
+        Error(quic.UnknownStream) => Error(Quic(quic.UnknownStream)),
+        Error(quic.StreamState) => Error(Quic(quic.StreamState)),
+        Error(quic.TooLarge(x)) => Error(Quic(quic.TooLarge(x))),
+        Error(quic.Unsupported) => Error(Quic(quic.Unsupported)),
+        Error(quic.Path(x)) => Error(Quic(quic.Path(x))),
+        Error(StreamReset(code)) => Error(Quic(StreamReset(code))),
     }
 }
 

@@ -618,36 +618,36 @@ fn admit(mut u: Unit, now: u64) {
 }
 
 fn start_call(mut u: Unit, now: u64, i: u64, take c: router.Change, fence: bool) {
-    let change: router.Change = match take c {
+    let change: router.Change = if let Publish(
+        room: room,
+        who: who,
+        section: section,
+        id: _,
+        shape: _,
+    ) = c {
         Publish(
-            room: room,
-            who: who,
-            section: section,
-            id: _,
-            shape: _,
-        ) => Publish(
             room: room,
             who: who,
             section: section,
             id: router.next_publication(mut u.r),
             shape: None,
-        ),
-        PublishRemote(room: room, who: who, section: section, id: id, shape: shape, via: via) => {
-            let assigned = if id == PublicationId(0) {
-                router.next_publication(mut u.r)
-            } else {
-                id
-            }
-            PublishRemote(
-                room: room,
-                who: who,
-                section: section,
-                id: assigned,
-                shape: shape,
-                via: via,
-            )
-        },
-        take other => take other,
+        )
+    } else if let PublishRemote(room: room, who: who, section: section, id: id, shape: shape, via: via) = c {
+        let assigned = if id == PublicationId(0) {
+            router.next_publication(mut u.r)
+        } else {
+            id
+        }
+        PublishRemote(
+            room: room,
+            who: who,
+            section: section,
+            id: assigned,
+            shape: shape,
+            via: via,
+        )
+    } else {
+        c
     }
     let first = router.first(u.r, change)
     let home = if (u.virtual_mask >> int.widen(first)) & 1 != 0 {
@@ -807,15 +807,16 @@ fn answered(
         },
     }
     u.calls[i].answer = Some(take a)
-    let given: router.Change = match take change {
-        Publish(
-            room: _,
-            who: who,
-            section: section,
-            id: id,
-            shape: _,
-        ) => Publish(room: room, who: who, section: section, id: id, shape: shape),
-        take other => take other,
+    let given: router.Change = if let Publish(
+        room: _,
+        who: who,
+        section: section,
+        id: id,
+        shape: _,
+    ) = change {
+        Publish(room: room, who: who, section: section, id: id, shape: shape)
+    } else {
+        change
     }
     u.calls[i].change = Some(clone(given))
     u.calls[i].fmtp = clone(fmtp)
@@ -1063,7 +1064,15 @@ fn routed(mut u: Unit, room: peer.RoomId, take got: Result[(), router.RouterErro
     match take got {
         Ok(()) => (),
         Error(Peer(_)) => (),
-        Error(take e) => fault(mut u, room, take e),
+        Error(NoRoom) => fault(mut u, room, NoRoom),
+        Error(NoParticipant) => fault(mut u, room, NoParticipant),
+        Error(NoPublication) => fault(mut u, room, NoPublication),
+        Error(Fenced) => fault(mut u, room, Fenced),
+        Error(Suspended) => fault(mut u, room, Suspended),
+        Error(Exists) => fault(mut u, room, Exists),
+        Error(Limit(n)) => fault(mut u, room, Limit(n)),
+        Error(Unrepresentable) => fault(mut u, room, Unrepresentable),
+        Error(Capacity(c)) => fault(mut u, room, Capacity(c)),
     }
 }
 

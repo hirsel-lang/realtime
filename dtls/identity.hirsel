@@ -60,6 +60,9 @@ pub fn identity(
         Error(Capacity(c)) => {
             return Error(Capacity(c))
         },
+        Error(Denied) => return Error(Key(Denied)),
+        Error(Invalid) => return Error(Key(Invalid)),
+        Error(Tampered) => return Error(Key(Tampered)),
         Error(e) => {
             return Error(Key(e))
         },

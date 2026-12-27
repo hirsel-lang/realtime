@@ -59,9 +59,79 @@ fn finish_uni_header[D](
             }
             return
         },
-        Ok(Ok(Error(e))) => {
+        Ok(Ok(Error(codec.Bounds))) => {
             let _ = remove_row(mut s.uni_heads, idx)
-            fail_session(mut s, mut io, refusal_code(e), b"invalid stream header", mut out)
+            fail_session(mut s, mut io, refusal_code(codec.Bounds), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.ProtocolViolation))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.ProtocolViolation), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.MalformedKeyValue))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.MalformedKeyValue), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.MalformedAuthToken))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.MalformedAuthToken), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.InvalidStreamHeader))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.InvalidStreamHeader), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.MalformedObject))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.MalformedObject), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.InvalidObjectStatus))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.InvalidObjectStatus), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.MalformedMessage))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.MalformedMessage), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.InvalidTrackNamespace))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.InvalidTrackNamespace), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.UnexpectedMessage))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.UnexpectedMessage), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.InvalidParameter))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.InvalidParameter), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.DeltaEncodingOverflow))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.DeltaEncodingOverflow), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.FieldLengthExceeded))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.FieldLengthExceeded), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.InvalidFilter))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.InvalidFilter), b"invalid stream header", mut out)
+            return
+        },
+        Ok(Ok(Error(codec.NoCapacity(c)))) => {
+            let _ = remove_row(mut s.uni_heads, idx)
+            fail_session(mut s, mut io, refusal_code(codec.NoCapacity(c)), b"invalid stream header", mut out)
             return
         },
     }
@@ -430,8 +500,64 @@ fn rx_subgroup_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out:
                     }
                     break
                 },
-                Error(e) => {
-                    fail_session(mut s, mut io, refusal_code(e), b"bad subgroup object", mut out)
+                Error(codec.Bounds) => {
+                    fail_session(mut s, mut io, refusal_code(codec.Bounds), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.ProtocolViolation) => {
+                    fail_session(mut s, mut io, refusal_code(codec.ProtocolViolation), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.MalformedKeyValue) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedKeyValue), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.MalformedAuthToken) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedAuthToken), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.InvalidStreamHeader) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidStreamHeader), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.MalformedObject) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedObject), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.InvalidObjectStatus) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidObjectStatus), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.MalformedMessage) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedMessage), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.InvalidTrackNamespace) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidTrackNamespace), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.UnexpectedMessage) => {
+                    fail_session(mut s, mut io, refusal_code(codec.UnexpectedMessage), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.InvalidParameter) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidParameter), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.DeltaEncodingOverflow) => {
+                    fail_session(mut s, mut io, refusal_code(codec.DeltaEncodingOverflow), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.FieldLengthExceeded) => {
+                    fail_session(mut s, mut io, refusal_code(codec.FieldLengthExceeded), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.InvalidFilter) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidFilter), b"bad subgroup object", mut out)
+                    return
+                },
+                Error(codec.NoCapacity(c)) => {
+                    fail_session(mut s, mut io, refusal_code(codec.NoCapacity(c)), b"bad subgroup object", mut out)
                     return
                 },
             }
@@ -661,8 +787,64 @@ fn rx_fetch_readable[D](mut s: Session, mut io: LinkIo[D], idx: u64, mut out: Li
                     }
                     break
                 },
-                Error(e) => {
-                    fail_session(mut s, mut io, refusal_code(e), b"bad fetch entry", mut out)
+                Error(codec.Bounds) => {
+                    fail_session(mut s, mut io, refusal_code(codec.Bounds), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.ProtocolViolation) => {
+                    fail_session(mut s, mut io, refusal_code(codec.ProtocolViolation), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.MalformedKeyValue) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedKeyValue), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.MalformedAuthToken) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedAuthToken), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.InvalidStreamHeader) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidStreamHeader), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.MalformedObject) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedObject), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.InvalidObjectStatus) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidObjectStatus), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.MalformedMessage) => {
+                    fail_session(mut s, mut io, refusal_code(codec.MalformedMessage), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.InvalidTrackNamespace) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidTrackNamespace), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.UnexpectedMessage) => {
+                    fail_session(mut s, mut io, refusal_code(codec.UnexpectedMessage), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.InvalidParameter) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidParameter), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.DeltaEncodingOverflow) => {
+                    fail_session(mut s, mut io, refusal_code(codec.DeltaEncodingOverflow), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.FieldLengthExceeded) => {
+                    fail_session(mut s, mut io, refusal_code(codec.FieldLengthExceeded), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.InvalidFilter) => {
+                    fail_session(mut s, mut io, refusal_code(codec.InvalidFilter), b"bad fetch entry", mut out)
+                    return
+                },
+                Error(codec.NoCapacity(c)) => {
+                    fail_session(mut s, mut io, refusal_code(codec.NoCapacity(c)), b"bad fetch entry", mut out)
                     return
                 },
             }
@@ -710,8 +892,68 @@ fn on_datagram[D](
     let dg = match codec.read_datagram(quic.payload_bytes(data), mut at, end) {
         Ok(DatagramPadding) => return,
         Ok(DatagramObject(d)) => d,
-        Error(e) => {
-            fail_session(mut s, mut io, refusal_code(e), b"bad datagram", mut out)
+        Error(Truncated) => {
+            fail_session(mut s, mut io, refusal_code(Truncated), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.Bounds) => {
+            fail_session(mut s, mut io, refusal_code(codec.Bounds), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.ProtocolViolation) => {
+            fail_session(mut s, mut io, refusal_code(codec.ProtocolViolation), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.MalformedKeyValue) => {
+            fail_session(mut s, mut io, refusal_code(codec.MalformedKeyValue), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.MalformedAuthToken) => {
+            fail_session(mut s, mut io, refusal_code(codec.MalformedAuthToken), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.InvalidStreamHeader) => {
+            fail_session(mut s, mut io, refusal_code(codec.InvalidStreamHeader), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.MalformedObject) => {
+            fail_session(mut s, mut io, refusal_code(codec.MalformedObject), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.InvalidObjectStatus) => {
+            fail_session(mut s, mut io, refusal_code(codec.InvalidObjectStatus), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.MalformedMessage) => {
+            fail_session(mut s, mut io, refusal_code(codec.MalformedMessage), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.InvalidTrackNamespace) => {
+            fail_session(mut s, mut io, refusal_code(codec.InvalidTrackNamespace), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.UnexpectedMessage) => {
+            fail_session(mut s, mut io, refusal_code(codec.UnexpectedMessage), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.InvalidParameter) => {
+            fail_session(mut s, mut io, refusal_code(codec.InvalidParameter), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.DeltaEncodingOverflow) => {
+            fail_session(mut s, mut io, refusal_code(codec.DeltaEncodingOverflow), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.FieldLengthExceeded) => {
+            fail_session(mut s, mut io, refusal_code(codec.FieldLengthExceeded), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.InvalidFilter) => {
+            fail_session(mut s, mut io, refusal_code(codec.InvalidFilter), b"bad datagram", mut out)
+            return
+        },
+        Error(codec.NoCapacity(c)) => {
+            fail_session(mut s, mut io, refusal_code(codec.NoCapacity(c)), b"bad datagram", mut out)
             return
         },
     }

@@ -175,13 +175,61 @@ fn drain_ctrl(mut hub: LinkHub, i: u64, mut budget: u64, mut out: List[LinkEvent
                 // Reported even if unknown here: this batch may hold the room's `Attach`.
                 list.push(mut out, RoomDetached(handle: h, room_num: rn, malformed: false))
             },
-            Ok(take msg) => {
-                // CAS-2: nothing on the control stream counts before a verified `Hello`.
+            Ok(Attach(room_num: rn, term: term, seq: seq, room_name: name)) => {
                 if hub.links[i].peer == None {
                     fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
                     return
                 }
-                list.push(mut out, ControlIn(handle: h, msg: take msg))
+                list.push(mut out, ControlIn(handle: h, msg: Attach(room_num: rn, term: term, seq: seq, room_name: take name)))
+            },
+            Ok(AttachAck(room_num: rn, term: term, seq: seq, ok: ok, reason: reason)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: AttachAck(room_num: rn, term: term, seq: seq, ok: ok, reason: reason)))
+            },
+            Ok(LeaseRequest(room_num: rn, term: term, seq: seq)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: LeaseRequest(room_num: rn, term: term, seq: seq)))
+            },
+            Ok(LeaseGrant(room_num: rn, term: term, seq: seq, remaining_ms: rem)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: LeaseGrant(room_num: rn, term: term, seq: seq, remaining_ms: rem)))
+            },
+            Ok(Fence(room_num: rn, term: term, seq: seq, participant: participant, epoch: epoch)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: Fence(room_num: rn, term: term, seq: seq, participant: participant, epoch: epoch)))
+            },
+            Ok(FenceAck(room_num: rn, term: term, seq: seq)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: FenceAck(room_num: rn, term: term, seq: seq)))
+            },
+            Ok(FenceTable(room_num: rn, term: term, seq: seq, fences: fences)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: FenceTable(room_num: rn, term: term, seq: seq, fences: take fences)))
+            },
+            Ok(FenceTableAck(room_num: rn, term: term, seq: seq)) => {
+                if hub.links[i].peer == None {
+                    fail_link(mut hub, i, ERR_BAD_PEER, b"message before hello")
+                    return
+                }
+                list.push(mut out, ControlIn(handle: h, msg: FenceTableAck(room_num: rn, term: term, seq: seq)))
             },
             Error(_) => {
                 // CAS-2 / CAS-7: malformed message on link control stream closes the link.

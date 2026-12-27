@@ -769,7 +769,62 @@ fn on_ctrl_msg(
                 send_upstream_wanted_if_changed(mut a, mut hub, ri, pi)
             }
         },
-        other => on_fence_ctrl_msg(mut a, mut hub, h, take other, now),
+        Hello(version: v, node: node) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            Hello(version: v, node: take node),
+            now,
+        ),
+        Detach(room_num: rn, term: term, seq: seq, reason: reason) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            Detach(room_num: rn, term: term, seq: seq, reason: reason),
+            now,
+        ),
+        LeaseRequest(room_num: rn, term: term, seq: seq) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            LeaseRequest(room_num: rn, term: term, seq: seq),
+            now,
+        ),
+        LeaseGrant(room_num: rn, term: term, seq: seq, remaining_ms: rem) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            LeaseGrant(room_num: rn, term: term, seq: seq, remaining_ms: rem),
+            now,
+        ),
+        Fence(room_num: rn, term: term, seq: seq, participant: participant, epoch: epoch) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            Fence(room_num: rn, term: term, seq: seq, participant: participant, epoch: epoch),
+            now,
+        ),
+        FenceAck(room_num: rn, term: term, seq: seq) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            FenceAck(room_num: rn, term: term, seq: seq),
+            now,
+        ),
+        FenceTable(room_num: rn, term: term, seq: seq, fences: fences) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            FenceTable(room_num: rn, term: term, seq: seq, fences: take fences),
+            now,
+        ),
+        FenceTableAck(room_num: rn, term: term, seq: seq) => on_fence_ctrl_msg(
+            mut a,
+            mut hub,
+            h,
+            FenceTableAck(room_num: rn, term: term, seq: seq),
+            now,
+        ),
     }
 }
 

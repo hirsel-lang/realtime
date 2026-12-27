@@ -466,7 +466,9 @@ pub fn take_srtp(mut e: Endpoint) -> Result[schedule.Schedule, DtlsError] {
             Ok(take s) => Ok(take s),
             Error(Issued) => Error(Taken),
             Error(Capacity(c)) => Error(Capacity(c)),
-            Error(x) => Error(Schedule(x)),
+            Error(Denied) => Error(Schedule(Denied)),
+            Error(Invalid) => Error(Schedule(Invalid)),
+            Error(Spent) => Error(Schedule(Spent)),
         }
     }
     Error(NotConnected)
@@ -609,9 +611,13 @@ fn queue_flight(mut e: Endpoint) -> Result[(), Failure] {
                 match write_record_in(mut e.layer, mtu, false, CCS, b"\x01", mut d) {
                     Ok(_) => break,
                     Error(DatagramFull) if list.len(d) != 0 => flush(mut e, mut d)?,
-                    Error(x) => {
-                        return Error(record_failure(x))
-                    },
+                    Error(Capacity(c)) => return Error(record_failure(Capacity(c))),
+                    Error(Packet(x)) => return Error(record_failure(Packet(x))),
+                    Error(Schedule(x)) => return Error(record_failure(Schedule(x))),
+                    Error(DatagramFull) => return Error(record_failure(DatagramFull)),
+                    Error(SequenceExhausted) => return Error(record_failure(SequenceExhausted)),
+                    Error(InvalidRecord) => return Error(record_failure(InvalidRecord)),
+                    Error(Closed(c)) => return Error(record_failure(Closed(c))),
                 }
             }
         } else {
@@ -633,9 +639,16 @@ fn queue_flight(mut e: Endpoint) -> Result[(), Failure] {
                     Ok(true) => break,
                     Ok(false) => flush(mut e, mut d)?,
                     Error(Record(DatagramFull)) if list.len(d) != 0 => flush(mut e, mut d)?,
-                    Error(x) => {
-                        return Error(handshake_failure(x))
-                    },
+                    Error(IllegalParameter) => return Error(handshake_failure(IllegalParameter)),
+                    Error(HandshakeFailure) => return Error(handshake_failure(HandshakeFailure)),
+                    Error(Capacity(c)) => return Error(handshake_failure(Capacity(c))),
+                    Error(Record(Capacity(c))) => return Error(handshake_failure(Record(Capacity(c)))),
+                    Error(Record(Packet(x))) => return Error(handshake_failure(Record(Packet(x)))),
+                    Error(Record(Schedule(x))) => return Error(handshake_failure(Record(Schedule(x)))),
+                    Error(Record(DatagramFull)) => return Error(handshake_failure(Record(DatagramFull))),
+                    Error(Record(SequenceExhausted)) => return Error(handshake_failure(Record(SequenceExhausted))),
+                    Error(Record(InvalidRecord)) => return Error(handshake_failure(Record(InvalidRecord))),
+                    Error(Record(Closed(c))) => return Error(handshake_failure(Record(Closed(c)))),
                 }
             }
         }
@@ -876,9 +889,17 @@ pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsErr
                     e.closed = Some(Local)
                     return Error(Packet(Range))
                 },
-                Error(x) => {
-                    return Error(record_error(x))
-                },
+                Error(Packet(Capacity(c))) => return Error(record_error(Packet(Capacity(c)))),
+                Error(Packet(Reused)) => return Error(record_error(Packet(Reused))),
+                Error(Packet(TooLong)) => return Error(record_error(Packet(TooLong))),
+                Error(Packet(Tampered)) => return Error(record_error(Packet(Tampered))),
+                Error(Capacity(c)) => return Error(record_error(Capacity(c))),
+                Error(Packet(x)) => return Error(record_error(Packet(x))),
+                Error(Schedule(x)) => return Error(record_error(Schedule(x))),
+                Error(DatagramFull) => return Error(record_error(DatagramFull)),
+                Error(SequenceExhausted) => return Error(record_error(SequenceExhausted)),
+                Error(InvalidRecord) => return Error(record_error(InvalidRecord)),
+                Error(Closed(c)) => return Error(record_error(Closed(c))),
             }
             left -= end - at
             count -= 1

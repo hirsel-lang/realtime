@@ -35,7 +35,14 @@ pub fn deliver(mut r: Router, now: u64, from: Addr, mut slot: Bytes, mut out: pe
         Ok(()) => (),
         Error(Peer(_)) => (),
         Error(NoParticipant) => (),
-        Error(take e) => fault(mut r, room, take e, mut out),
+        Error(NoRoom) => fault(mut r, room, NoRoom, mut out),
+        Error(NoPublication) => fault(mut r, room, NoPublication, mut out),
+        Error(Fenced) => fault(mut r, room, Fenced, mut out),
+        Error(Suspended) => fault(mut r, room, Suspended, mut out),
+        Error(Exists) => fault(mut r, room, Exists, mut out),
+        Error(Limit(n)) => fault(mut r, room, Limit(n), mut out),
+        Error(Unrepresentable) => fault(mut r, room, Unrepresentable, mut out),
+        Error(Capacity(c)) => fault(mut r, room, Capacity(c), mut out),
     }
 }
 

@@ -1117,8 +1117,52 @@ fn flush_dtls(mut p: PeerSession, now: u64, mut out: Outbox) -> Result[Option[u6
             },
             Ok(Idle) => break,
             Error(Closed(_)) => break,
-            Error(take x) => {
-                wake = Error(Dtls(take x))
+            Error(Config) => {
+                wake = Error(Dtls(Config))
+                break
+            },
+            Error(CookieSettings(take x)) => {
+                wake = Error(Dtls(CookieSettings(take x)))
+                break
+            },
+            Error(TransportProfile(take x)) => {
+                wake = Error(Dtls(TransportProfile(take x)))
+                break
+            },
+            Error(Setup) => {
+                wake = Error(Dtls(Setup))
+                break
+            },
+            Error(Fingerprint) => {
+                wake = Error(Dtls(Fingerprint))
+                break
+            },
+            Error(NotConnected) => {
+                wake = Error(Dtls(NotConnected))
+                break
+            },
+            Error(Taken) => {
+                wake = Error(Dtls(Taken))
+                break
+            },
+            Error(NoSrtp) => {
+                wake = Error(Dtls(NoSrtp))
+                break
+            },
+            Error(Key(take x)) => {
+                wake = Error(Dtls(Key(take x)))
+                break
+            },
+            Error(Schedule(take x)) => {
+                wake = Error(Dtls(Schedule(take x)))
+                break
+            },
+            Error(Packet(take x)) => {
+                wake = Error(Dtls(Packet(take x)))
+                break
+            },
+            Error(Capacity(c)) => {
+                wake = Error(Dtls(Capacity(c)))
                 break
             },
         }

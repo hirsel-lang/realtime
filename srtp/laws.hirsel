@@ -620,7 +620,15 @@ fn swept(
             k.next = Some(std.refuse.past(b, c))
             sweep_op(mut s, mut buf, op)
         },
-        Ok(take x) => take x,
+        Ok(Ok(take x)) => Ok(take x),
+        Ok(Error(Discarded(take e))) => Error(Discarded(take e)),
+        Ok(Error(Reused)) => Error(Reused),
+        Ok(Error(Exhausted)) => Error(Exhausted),
+        Ok(Error(Streams)) => Error(Streams),
+        Ok(Error(Retired)) => Error(Retired),
+        Ok(Error(Short)) => Error(Short),
+        Ok(Error(Direction)) => Error(Direction),
+        Ok(Error(Schedule(take e))) => Error(Schedule(take e)),
         Error(_) => fail("sweep: the bound was refused on entry"),
     }
 }

@@ -349,7 +349,9 @@ fn drive(
                     let _ = turn.receive(mut cl, now, rnd, mut reply)?
                 }
             },
-            p => return Ok(p),
+            WakeAt(t) => return Ok(WakeAt(t)),
+            Close(c) => return Ok(Close(c)),
+            Idle => return Ok(Idle),
         }
     }
     fail("turn.client kept sending")
@@ -1337,7 +1339,20 @@ fn sweep_poll(
             sweep_refused(mut k, b, c)
             turn.poll(mut cl, now, rnd, mut out)
         },
-        Ok(take p) => take p,
+        Ok(Error(Config)) => Error(Config),
+        Ok(Error(ClientSetting(e))) => Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => Error(RelaySetting(e)),
+        Ok(Error(Clock)) => Error(Clock),
+        Ok(Error(Closed(e))) => Error(Closed(e)),
+        Ok(Error(NotAllocated)) => Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => Error(StreamsFull),
+        Ok(Error(Framing)) => Error(Framing),
+        Ok(Error(Wire(e))) => Error(Wire(e)),
+        Ok(Error(Secret(e))) => Error(Secret(e)),
+        Ok(Error(Mac(e))) => Error(Mac(e)),
+        Ok(Ok(take r)) => Ok(take r),
         Error(_) => fail("sweep: the bound was refused on entry"),
     }
 }
@@ -1366,9 +1381,20 @@ fn sweep_take(
             let mut again = copy_of(reply)
             let _ = turn.receive(mut cl, now, rnd, mut again)?
         },
-        Ok(take r) => {
-            let _ = (take r)?
-        },
+        Ok(Error(Config)) => return Error(Config),
+        Ok(Error(ClientSetting(e))) => return Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => return Error(RelaySetting(e)),
+        Ok(Error(Clock)) => return Error(Clock),
+        Ok(Error(Closed(e))) => return Error(Closed(e)),
+        Ok(Error(NotAllocated)) => return Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => return Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => return Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => return Error(StreamsFull),
+        Ok(Error(Framing)) => return Error(Framing),
+        Ok(Error(Wire(e))) => return Error(Wire(e)),
+        Ok(Error(Secret(e))) => return Error(Secret(e)),
+        Ok(Error(Mac(e))) => return Error(Mac(e)),
+        Ok(Ok(Data(..) | Control | Discarded)) => (),
         Error(_) => fail("sweep: the bound was refused on entry"),
     }
     Ok(())
@@ -1396,7 +1422,9 @@ fn sweep_drive(
                     sweep_take(mut cl, now, rnd, reply, mut k)?
                 }
             },
-            p => return Ok(p),
+            WakeAt(t) => return Ok(WakeAt(t)),
+            Close(c) => return Ok(Close(c)),
+            Idle => return Ok(Idle),
         }
     }
     fail("turn.client kept sending")
@@ -1459,7 +1487,20 @@ fn sweep_ask(
             sweep_refused(mut k, b, c)
             sweep_request(mut cl, peer, channel, now)
         },
-        Ok(take r) => take r,
+        Ok(Error(Config)) => Error(Config),
+        Ok(Error(ClientSetting(e))) => Error(ClientSetting(e)),
+        Ok(Error(RelaySetting(e))) => Error(RelaySetting(e)),
+        Ok(Error(Clock)) => Error(Clock),
+        Ok(Error(Closed(e))) => Error(Closed(e)),
+        Ok(Error(NotAllocated)) => Error(NotAllocated),
+        Ok(Error(Unpermitted(a))) => Error(Unpermitted(a)),
+        Ok(Error(ChannelsFull)) => Error(ChannelsFull),
+        Ok(Error(StreamsFull)) => Error(StreamsFull),
+        Ok(Error(Framing)) => Error(Framing),
+        Ok(Error(Wire(e))) => Error(Wire(e)),
+        Ok(Error(Secret(e))) => Error(Secret(e)),
+        Ok(Error(Mac(e))) => Error(Mac(e)),
+        Ok(Ok(take r)) => Ok(take r),
         Error(_) => fail("sweep: the bound was refused on entry"),
     }
 }

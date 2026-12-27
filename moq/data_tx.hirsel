@@ -468,7 +468,8 @@ pub fn publish_at[D](
             }
             let st_opt: Option[codec.ObjectStatus] = match o.status {
                 Normal => None,
-                other => Some(other),
+                EndOfGroup => Some(EndOfGroup),
+                EndOfTrack => Some(EndOfTrack),
             }
             let dg = codec.Datagram(
                 alias: alias,

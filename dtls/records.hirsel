@@ -203,7 +203,10 @@ pub fn start_sending_protected(
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
-        Error(e) => Error(Schedule(e)),
+        Error(Denied) => Error(Schedule(Denied)),
+        Error(Invalid) => Error(Schedule(Invalid)),
+        Error(Issued) => Error(Schedule(Issued)),
+        Error(Spent) => Error(Schedule(Spent)),
     }
 }
 
@@ -232,7 +235,10 @@ pub fn start_receiving_protected(
             Ok(())
         },
         Error(Capacity(c)) => Error(Capacity(c)),
-        Error(e) => Error(Schedule(e)),
+        Error(Denied) => Error(Schedule(Denied)),
+        Error(Invalid) => Error(Schedule(Invalid)),
+        Error(Issued) => Error(Schedule(Issued)),
+        Error(Spent) => Error(Schedule(Spent)),
     }
 }
 
@@ -437,6 +443,8 @@ fn receive_protected(
         Error(Capacity(c)) => {
             return Error(Capacity(c))
         },
+        Error(Reused) => return Error(Packet(Reused)),
+        Error(TooLong) => return Error(Packet(TooLong)),
         Error(e) => {
             return Error(Packet(e))
         },

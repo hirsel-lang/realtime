@@ -545,8 +545,78 @@ fn control_readable[D](mut s: Session, mut io: LinkIo[D], mut out: List[Event]) 
                     }
                 },
                 Error(Truncated) => break,
-                Error(e) => {
-                    let code = refusal_code(e)
+                Error(codec.Bounds) => {
+                    let code = refusal_code(codec.Bounds)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.ProtocolViolation) => {
+                    let code = refusal_code(codec.ProtocolViolation)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.MalformedKeyValue) => {
+                    let code = refusal_code(codec.MalformedKeyValue)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.MalformedAuthToken) => {
+                    let code = refusal_code(codec.MalformedAuthToken)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.InvalidStreamHeader) => {
+                    let code = refusal_code(codec.InvalidStreamHeader)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.MalformedObject) => {
+                    let code = refusal_code(codec.MalformedObject)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.InvalidObjectStatus) => {
+                    let code = refusal_code(codec.InvalidObjectStatus)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.MalformedMessage) => {
+                    let code = refusal_code(codec.MalformedMessage)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.InvalidTrackNamespace) => {
+                    let code = refusal_code(codec.InvalidTrackNamespace)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.UnexpectedMessage) => {
+                    let code = refusal_code(codec.UnexpectedMessage)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.InvalidParameter) => {
+                    let code = refusal_code(codec.InvalidParameter)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.DeltaEncodingOverflow) => {
+                    let code = refusal_code(codec.DeltaEncodingOverflow)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.FieldLengthExceeded) => {
+                    let code = refusal_code(codec.FieldLengthExceeded)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.InvalidFilter) => {
+                    let code = refusal_code(codec.InvalidFilter)
+                    fail_session(mut s, mut io, code, b"malformed control message", mut out)
+                    return
+                },
+                Error(codec.NoCapacity(c)) => {
+                    let code = refusal_code(codec.NoCapacity(c))
                     fail_session(mut s, mut io, code, b"malformed control message", mut out)
                     return
                 },

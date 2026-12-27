@@ -223,9 +223,21 @@ fn server_keys(mut e: Endpoint) -> Result[(), Failure] {
             e.share = take rest
             Error(Retry(c))
         },
-        Error((x, take rest)) => {
+        Error((Denied, take rest)) => {
             drop(take rest)
-            Error(schedule_failure(x))
+            Error(schedule_failure(Denied))
+        },
+        Error((Invalid, take rest)) => {
+            drop(take rest)
+            Error(schedule_failure(Invalid))
+        },
+        Error((Issued, take rest)) => {
+            drop(take rest)
+            Error(schedule_failure(Issued))
+        },
+        Error((Spent, take rest)) => {
+            drop(take rest)
+            Error(schedule_failure(Spent))
         },
     }
 }
