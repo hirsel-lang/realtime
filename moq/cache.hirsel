@@ -355,45 +355,34 @@ fn cache_insert(mut c: Cache, ti: u64, take o: Object, mut out: List[RelayEvent]
             }
         }
     }
-    // Never self-evict `o.group` or evict newer groups: verify `charge` fits after evicting only
-    // strictly older groups on `ti` before performing any eviction.
-    let mut evictable_ti = 0u64
-    for k in 0u64 .. deque.len(c.tracks[ti].group_order) {
-        let Some(gid) = option.copied(deque.get(c.tracks[ti].group_order, k)) else {
-            break
+    // Only older groups of this track may make room for `o`. If they can't, evict nothing.
+    if charge > c.limits.per_track_cache_bytes - c.tracks[ti].used
+        || charge > c.limits.cache_bytes - c.total_bytes {
+        let mut older = 0u64
+        for k in 0u64 .. deque.len(c.tracks[ti].group_order) {
+            let Some(gid) = option.copied(deque.get(c.tracks[ti].group_order, k)) else {
+                break
+            }
+            if gid >= o.group {
+                break
+            }
+            if let Some(gi) = row_of(c.tracks[ti].groups, gid) {
+                older += c.tracks[ti].groups.rows[gi].used
+            }
         }
-        if gid >= o.group {
-            break
+        let kept = c.tracks[ti].used - older
+        if charge > c.limits.per_track_cache_bytes - kept || charge > c.limits.cache_bytes - kept {
+            return
         }
-        if let Some(gi) = row_of(c.tracks[ti].groups, gid) {
-            evictable_ti += c.tracks[ti].groups.rows[gi].used
-        }
-    }
-    let kept_ti = c.tracks[ti].used - evictable_ti
-    if charge > c.limits.per_track_cache_bytes - kept_ti
-        || charge > c.limits.cache_bytes - kept_ti {
-        return
     }
     if existing_gi == None {
         while list.len(c.tracks[ti].groups.rows) >= max_g
             && list.len(c.tracks[ti].groups.rows) > 0 {
-            let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) else {
-                return
-            }
-            if oldest >= o.group {
-                return
-            }
             let _ = evict_oldest_group(mut c, ti, mut out)
         }
     }
-    // Enforce per-track byte bound without evicting `o.group` or newer groups.
+    // Enforce per-track byte bound. The older groups are known to hold enough.
     while charge > c.limits.per_track_cache_bytes - c.tracks[ti].used {
-        let Some(oldest) = option.copied(deque.front(c.tracks[ti].group_order)) else {
-            return
-        }
-        if oldest >= o.group {
-            return
-        }
         if !evict_oldest_group(mut c, ti, mut out) {
             return
         }

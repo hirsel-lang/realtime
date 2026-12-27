@@ -260,9 +260,8 @@ fn hold_outgoing[D](
         }
     }
     if charge > s.limits.max_buffered - s.outgoing_bytes {
-        if is_obj {
-            abort_buffered(mut s, mut io, stream, reliable)
-        }
+        // Part of this write may already be with the transport, so the stream can't go on.
+        abort_buffered(mut s, mut io, stream, reliable)
         return false
     }
     let i = match idx {

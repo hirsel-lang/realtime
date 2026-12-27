@@ -967,6 +967,59 @@ fn stalled_subgroup_charges_backing_until_fence() -> Result[(), ()] {
     Ok(())
 }
 
+/// oracle: MOQ-7. A write that can't fit `max_buffered` resets its stream with DELIVERY_TIMEOUT, so
+/// each of eight requests either arrives whole or is reset. None is cut short in silence.
+fn requests_past_the_budget_reset(lim: moq.Limits) {
+    let mut transport = moq.transport_config(lim)
+    transport.send_bytes = 2400
+    let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
+    list.push(
+        mut profiles,
+        quic.ListenerProfile(identity: Some(moq_identity()), transport: take transport),
+    )
+    let q = result.unwrap(quic.endpoint(provide.random(9506), moq_endpoint_config(), take profiles))
+    let mut server = Peer(
+        io: moq.mixed_driver(take q, None, 1),
+        sess: None,
+        pooled: None,
+        pooled_events: list.new(),
+        events: list.new(),
+        raw: list.new(),
+        wt_events: list.new(),
+    )
+    let mut client = native_client(9505)
+    establish_native(mut client, mut server, lim, b"fresh.test", b"/live", None)
+    list.clear(mut client.events)
+    list.clear(mut client.raw)
+    if let Some(mut ss) = server.sess {
+        for n in 0u64 .. 8 {
+            let _ = result
+                .unwrap(moq.subscribe(
+                mut ss,
+                mut server.io,
+                10,
+                track(ns1(b"fresh"), [int.truncate(n)]),
+                NoFilter,
+                10,
+                Some(make_tagged_payload(int.truncate(n), 2000)),
+            ))
+        }
+    }
+    settle_pair(mut client, mut server, 11)
+    let whole = list.len(subscribed_tracks(client.events))
+    let mut cut = 0u64
+    for ev in client.raw {
+        if let Reset(code: code, ..) = ev {
+            if code == moq.RESET_DELIVERY_TIMEOUT {
+                cut += 1
+            }
+        }
+    }
+    if whole == 0 || cut == 0 || whole + cut != 8 {
+        fail("a request past max_buffered neither arrived whole nor reset its stream")
+    }
+}
+
 /// bug: a slow reader's backlog of stale object bodies saturates the retry queue or QUIC send
 /// budget so control (GOAWAY, URGENCY_CONTROL=0) or request (PUBLISH_DONE, URGENCY_REQUEST=1)
 /// messages reset their own stream, lose priority behind object bodies, or block reconnect.
@@ -988,6 +1041,7 @@ fn stale_bodies_never_block_control_or_reconnect() -> Result[(), ()] {
         max_buffered: 6144,
         duplicate: moq.DEFAULT_DUPLICATES,
     )
+    requests_past_the_budget_reset(lim)
     let mut transport = moq.transport_config(lim)
     transport.send_bytes = 2400
     let mut profiles: List[quic.ListenerProfile] = list.with_capacity(1)
