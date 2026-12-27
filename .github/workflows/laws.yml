@@ -272,6 +272,7 @@ jobs:
         hirsel.ai/turn@1/laws/unsupported_answers
         hirsel.ai/turn@1/laws/userhash_vector
         hirsel.ai/turn@1/laws/vopr_allocations_keep_their_tuple
+        hirsel.ai/webrtc_sfu@2/cascade/room_demand_matches_each_key
         hirsel.ai/webrtc_sfu@2/laws/active_speaker_scores
         hirsel.ai/webrtc_sfu@2/laws/allocation_drops_a_stream
         hirsel.ai/webrtc_sfu@2/laws/attach_cost_is_exact

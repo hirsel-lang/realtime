@@ -1,0 +1,243 @@
+type DemandPublication {
+    key: PubKey,
+    // The unit that forwards it here, for a publication from another unit.
+    via: Option[u16]
+}
+
+type DemandLink {
+    key: PubKey,
+    announced: bool,
+    handle: u32
+}
+
+type DemandEdge {
+    handle: u32,
+    attached: bool,
+    wanted: List[(PubKey, u8)]
+}
+
+type DemandRoom {
+    unit: u16,
+    home: bool,
+    // Whether the observer has the room.
+    observed: bool,
+    publications: List[DemandPublication],
+    links: List[DemandLink],
+    edges: List[DemandEdge],
+    local_wanted: List[(PubKey, u8)]
+}
+
+fn demand_key(mut src: std.prop.Source) -> PubKey {
+    PubKey(
+        participant: 1 + std.prop.below(mut src, 3),
+        epoch: 1,
+        pub_slot: int.truncate(std.prop.below(mut src, 40)),
+    )
+}
+
+fn demand_wanted(mut src: std.prop.Source) -> List[(PubKey, u8)] {
+    let mut out: List[(PubKey, u8)] = list.new()
+    for _ in 0u64 .. std.prop.below(mut src, 60) {
+        let key = demand_key(mut src)
+        list.push(mut out, (key, int.truncate(std.prop.below(mut src, 8))))
+    }
+    take out
+}
+
+/// Rooms on both sides of `DEMAND_SCAN_ROWS`, where a publication and links may share a key.
+fn demand_room_gen() -> std.prop.Gen[DemandRoom] {
+    std.prop.make(
+        fn(mut src: std.prop.Source) -> DemandRoom {
+            let unit: u16 = int.truncate(std.prop.below(mut src, 2))
+            let mut publications: List[DemandPublication] = list.new()
+            for _ in 0u64 .. std.prop.below(mut src, 40) {
+                let key = demand_key(mut src)
+                let via: Option[u16] = match std.prop.below(mut src, 6) {
+                    0 => Some(unit),
+                    1 => Some(9),
+                    _ => None,
+                }
+                list.push(mut publications, DemandPublication(key: key, via: via))
+            }
+            let mut links: List[DemandLink] = list.new()
+            for _ in 0u64 .. std.prop.below(mut src, 30) {
+                let key = demand_key(mut src)
+                let announced = std.prop.below(mut src, 4) != 0
+                let handle: u32 = int.truncate(std.prop.below(mut src, 5))
+                list.push(mut links, DemandLink(key: key, announced: announced, handle: handle))
+            }
+            let mut edges: List[DemandEdge] = list.new()
+            for _ in 0u64 .. std.prop.below(mut src, 5) {
+                let handle: u32 = int.truncate(std.prop.below(mut src, 5))
+                let attached = std.prop.below(mut src, 4) != 0
+                let wanted = demand_wanted(mut src)
+                list.push(mut edges, DemandEdge(handle: handle, attached: attached, wanted: wanted))
+            }
+            DemandRoom(
+                unit: unit,
+                home: std.prop.below(mut src, 3) != 0,
+                observed: std.prop.below(mut src, 20) != 0,
+                publications: publications,
+                links: links,
+                edges: edges,
+                local_wanted: demand_wanted(mut src),
+            )
+        },
+        fn(r: DemandRoom, mut out: String) {
+            string.push(
+                mut out, "home \(r.home), observed \(r.observed), \(list.len(r.publications)) publications, ",
+            )
+            string.push(mut out, "\(list.len(r.links)) links, \(list.len(r.edges)) edges")
+        },
+    )
+}
+
+fn demand_adapter(r: DemandRoom) -> CascadeAdapter {
+    let (clock, _) = provide.clock(0, 0)
+    let limits = router.RoomLimits(
+        participants: 8,
+        ids: 128,
+        publications: 128,
+        down_tracks: 8,
+        audio_forward: 4,
+        pause_delay_ms: 5000,
+        pause: false,
+    )
+    let room: peer.RoomId = RoomId(7)
+    let mut a = cascade_adapter(clock, r.unit, node_id(b"self"), default_link_limits())
+    let _ = open_home_room(mut a, room, b"room", 1, limits)
+    if !r.home {
+        a.rooms[0].role = Edge
+    }
+    let mut changes: List[router.Change] = list.new()
+    if r.observed {
+        list.push(mut changes, Open(room: room, limits: limits))
+    }
+    for id in 1u64 .. 4 {
+        list.push(
+            mut changes,
+            Admit(who: peer.Participant(gen: Gen(id: id, epoch: 1), room: room), home: 3),
+        )
+    }
+    let shape = router.Shape(codec: Vp8, pli: true, fir: true, encodings: 3)
+    for i in 0u64 .. list.len(r.publications) {
+        let p = r.publications[i]
+        let who: peer.Gen = Gen(id: p.key.participant, epoch: 1)
+        // A key holds the low 32 bits, so two publications may share one.
+        let id: router.PublicationId = PublicationId(
+            (i + 1) * 0x100000000 + int.widen(p.key.pub_slot),
+        )
+        list.push(
+            mut changes,
+            match p.via {
+                Some(
+                    via,
+                ) => PublishRemote(
+                    room: room,
+                    who: who,
+                    section: 0,
+                    id: id,
+                    shape: shape,
+                    via: via,
+                ),
+                None => Publish(room: room, who: who, section: 0, id: id, shape: Some(shape)),
+            },
+        )
+    }
+    let mut seq = 0u64
+    for c in take changes {
+        seq += 1
+        let _ = router.observer_apply(mut a.obs, room, seq, c)
+    }
+    for i in 0u64 .. list.len(r.links) {
+        let l = r.links[i]
+        let id: router.PublicationId = PublicationId(100 + i)
+        list.push(
+            mut a.rooms[0].remote_links,
+            RemoteLink(
+                key: l.key,
+                kind: Vp8,
+                total_encodings: 3,
+                local_section: 0,
+                pub_id: if l.announced {
+                    Some(id)
+                } else {
+                    None
+                },
+                proposed: true,
+                source_handle: ConnectionHandle(l.handle),
+                source_room_num: 1,
+                layers: list.new(),
+                published_mask: 0,
+                last_sent_mask: 0,
+            ),
+        )
+    }
+    for e in r.edges {
+        let mut edge = EdgeAttachment(
+            peer: node_id(b"edge"),
+            handle: ConnectionHandle(e.handle),
+            room_num: 1,
+            attached: e.attached,
+            outbound_layers: list.new(),
+            wanted: list.new(),
+        )
+        for (key, mask) in e.wanted {
+            set_edge_wanted_mask(mut edge, key, mask)
+        }
+        list.push(mut a.rooms[0].edges, take edge)
+    }
+    for (key, mask) in r.local_wanted {
+        set_local_wanted_mask(mut a.rooms[0], key, mask)
+    }
+    take a
+}
+
+fn demand_posts(mut a: CascadeAdapter) -> List[(u16, router.PublicationId, peer.Gen, u8)] {
+    let mut out: List[(u16, router.PublicationId, peer.Gen, u8)] = list.new()
+    let posts = take_posts(mut a)
+    for p in posts {
+        if let Demand(publication: id, src: src, mask: mask, ..) = p.carried.carry {
+            list.push(mut out, (p.to, id, src, mask))
+        } else {
+            fail("a room's demand posted something else")
+        }
+    }
+    take out
+}
+
+fn room_demand_law(r: DemandRoom) -> Result[(), String] {
+    let mut a = demand_adapter(r)
+    let mut keys: List[PubKey] = list.new()
+    if let Some(pubs) = router.observer_publications(a.obs, a.rooms[0].room) {
+        for p in pubs {
+            if p.info.origin != Remote(via: a.unit) {
+                list.push(mut keys, pub_key_of(p.info.owner, p.id))
+            }
+        }
+    }
+    for l in r.links {
+        list.push(mut keys, l.key)
+    }
+    for key in keys {
+        recompute_key_demand(mut a, 0, key)
+    }
+    let expected = demand_posts(mut a)
+    recompute_room_demand(mut a, 0)
+    let posted = demand_posts(mut a)
+    if posted != expected {
+        return Error(
+            "\(list.len(posted)) posts are not the \(list.len(expected)) one key at a time",
+        )
+    }
+    Ok(())
+}
+
+/// bug: After an attach or detach, a home unit is told to stop a layer an edge still wants, or to send one only the publication's own edge wants.
+/// oracle: The posts of `recompute_key_demand`, which looks up one key and shares no table, for each local publication and then each remote link.
+@test
+fn room_demand_matches_each_key() -> Result[(), ()] {
+    let mut c = std.prop.config()
+    c.cases = 400
+    std.prop.check(c, demand_room_gen(), room_demand_law)
+}

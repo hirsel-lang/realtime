@@ -379,15 +379,13 @@ pub fn on_switch_req(mut a: CascadeAdapter, ri: u64, h: quic.ConnectionHandle, l
         return
     }
     // Check local/non-cascade publications in `router.Observer`.
-    for (pub_id, info) in router.observer_publications(a.obs, room) {
-        if info.origin != Remote(via: a.unit) && pub_key_of(info.owner, pub_id) == key {
-            post_carried(
-                mut a,
-                info.home,
-                Key(room: room, publication: pub_id, encoding: enc, why: why),
-            )
-            return
-        }
+    if let Some(p) = find_local_publication(a, room, key) {
+        post_carried(
+            mut a,
+            p.info.home,
+            Key(room: room, publication: p.id, encoding: enc, why: why),
+        )
+        return
     }
     // Check remote publications (`Origin.Remote` homed on Unit 0).
     let mut remote_pub: Option[router.PublicationId] = None

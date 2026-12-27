@@ -610,18 +610,18 @@ fn on_ctrl_msg(
             on_home_edge_attached(mut a, mut hub, ri, h, rn, peer, boot)
             // Announce all existing local publications from `router.Observer` and remote publications to this edge.
             let room = a.rooms[ri].room
-            for (pub_id, info) in router.observer_publications(a.obs, room) {
-                if info.origin != Remote(via: a.unit) {
-                    let key = pub_key_of(info.owner, pub_id)
-                    announce_pub_to_edge(
-                        mut a,
-                        mut hub,
-                        ri,
-                        ei,
-                        key,
-                        info.shape.codec,
-                        info.shape.encodings,
-                    )
+            if let Some(pubs) = router.observer_publications(a.obs, room) {
+                for p in pubs {
+                    if p.info.origin != Remote(via: a.unit) {
+                        announce_pub_to_edge(
+                            mut a.rooms[ri],
+                            mut hub,
+                            ei,
+                            pub_key_of(p.info.owner, p.id),
+                            p.info.shape.codec,
+                            p.info.shape.encodings,
+                        )
+                    }
                 }
             }
             let n_remote = list.len(a.rooms[ri].remote_links)
@@ -632,7 +632,7 @@ fn on_ctrl_msg(
                 let key = a.rooms[ri].remote_links[pi].key
                 let kind = a.rooms[ri].remote_links[pi].kind
                 let total = a.rooms[ri].remote_links[pi].total_encodings
-                announce_pub_to_edge(mut a, mut hub, ri, ei, key, kind, total)
+                announce_pub_to_edge(mut a.rooms[ri], mut hub, ei, key, kind, total)
             }
         },
         AttachAck(room_num: rn, term: term, seq: _, ok: ok, reason: _) => {

@@ -79,7 +79,8 @@ type ObservedSeat {
     fence: Option[u64]
 }
 
-type ObservedPublication: key {
+/// One publication the observer has seen published.
+pub type ObservedPublication: key {
     id: PublicationId,
     info: PublicationInfo
 }
@@ -172,17 +173,13 @@ pub fn observer_publication(
     None
 }
 
+/// The room's live publications in the order they were published.
 pub fn observer_publications(
     o: Observer,
     room: peer.RoomId,
-) -> List[(PublicationId, PublicationInfo)] {
-    let mut out: List[(PublicationId, PublicationInfo)] = list.new()
-    if let Some(i) = observed_room(o, room) {
-        for x in o.rooms[i].publications {
-            list.push(mut out, (x.id, x.info))
-        }
-    }
-    take out
+) -> Option[View[List[ObservedPublication]]] in o {
+    let i = observed_room(o, room)?
+    Some(view o.rooms[i].publications)
 }
 
 pub fn observer_fences(o: Observer, room: peer.RoomId) -> List[(u64, u64)] {

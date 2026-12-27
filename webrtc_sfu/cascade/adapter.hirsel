@@ -221,10 +221,11 @@ pub fn pub_key_of(owner: peer.Gen, id: router.PublicationId) -> PubKey {
 }
 
 fn post_carried(mut a: CascadeAdapter, to: u16, take c: router.Carry) {
-    list.push(
-        mut a.posts,
-        router.Post(to: to, carried: router.Carried(carry: take c, packet: shared.share(a.empty))),
-    )
+    list.push(mut a.posts, bare_post(a.empty, to, take c))
+}
+
+fn bare_post(empty: Shared[Bytes], to: u16, take c: router.Carry) -> router.Post {
+    router.Post(to: to, carried: router.Carried(carry: take c, packet: shared.share(empty)))
 }
 
 fn find_room(a: CascadeAdapter, room_name: Bytes) -> Option[u64] {
@@ -774,27 +775,28 @@ fn ensure_remote_publications(mut a: CascadeAdapter, ri: u64) {
 /// Announce every non-cascade-origin publication in `a.obs` for room `ri` on attached links.
 pub fn sync_room_publications(mut a: CascadeAdapter, mut hub: LinkHub, ri: u64) {
     let room = a.rooms[ri].room
-    let pubs = router.observer_publications(a.obs, room)
-    for (pub_id, info) in pubs {
-        if info.origin == Remote(via: a.unit) {
+    let Some(pubs) = router.observer_publications(a.obs, room) else {
+        return
+    }
+    for p in pubs {
+        if p.info.origin == Remote(via: a.unit) {
             continue
         }
-        let key = pub_key_of(info.owner, pub_id)
+        let key = pub_key_of(p.info.owner, p.id)
         if a.rooms[ri].role == Edge {
             if a.rooms[ri].edge_attached {
-                announce_local_pub_to_home(mut a, mut hub, ri, pub_id, key, info.shape)
+                announce_local_pub_to_home(mut a.rooms[ri], mut hub, p.id, key, p.info.shape)
             }
         } else {
             for ei in 0u64 .. list.len(a.rooms[ri].edges) {
                 if a.rooms[ri].edges[ei].attached {
                     announce_pub_to_edge(
-                        mut a,
+                        mut a.rooms[ri],
                         mut hub,
-                        ri,
                         ei,
                         key,
-                        info.shape.codec,
-                        info.shape.encodings,
+                        p.info.shape.codec,
+                        p.info.shape.encodings,
                     )
                 }
             }
@@ -857,24 +859,23 @@ fn default_rid(enc: u8) -> Bytes {
 }
 
 fn announce_local_pub_to_home(
-    mut a: CascadeAdapter,
+    mut room: RoomBinding,
     mut hub: LinkHub,
-    ri: u64,
     pub_id: router.PublicationId,
     key: PubKey,
     shape: router.Shape,
 ) {
-    let Some(h) = a.rooms[ri].home_handle else {
+    let Some(h) = room.home_handle else {
         return
     }
-    let rn = a.rooms[ri].edge_room_num
-    let term = a.rooms[ri].term
+    let rn = room.edge_room_num
+    let term = room.term
     for e in 0u8 .. shape.encodings {
-        if find_local_upstream_layer(a.rooms[ri], pub_id, e) != None {
+        if find_local_upstream_layer(room, pub_id, e) != None {
             continue
         }
-        let seq = a.rooms[ri].next_ctrl_seq
-        a.rooms[ri].next_ctrl_seq += 1
+        let seq = room.next_ctrl_seq
+        room.next_ctrl_seq += 1
         let rid = encode_pub_rid(key.pub_slot, e, shape.encodings, default_rid(e))
         if let Ok(
             ln,
@@ -889,35 +890,34 @@ fn announce_local_pub_to_home(
             shape.codec,
             rid,
         ) {
-            set_local_upstream_layer(mut a.rooms[ri], pub_id, e, ln)
+            set_local_upstream_layer(mut room, pub_id, e, ln)
         }
     }
 }
 
 fn announce_pub_to_edge(
-    mut a: CascadeAdapter,
+    mut room: RoomBinding,
     mut hub: LinkHub,
-    ri: u64,
     ei: u64,
     key: PubKey,
     kind: sdp.Codec,
     total_encodings: u8,
 ) {
-    let h = a.rooms[ri].edges[ei].handle
-    let rn = a.rooms[ri].edges[ei].room_num
-    let term = a.rooms[ri].term
+    let h = room.edges[ei].handle
+    let rn = room.edges[ei].room_num
+    let term = room.term
     for enc in 0u8 .. total_encodings {
-        if has_outbound_layer(a.rooms[ri].edges[ei], key, enc) {
+        if has_outbound_layer(room.edges[ei], key, enc) {
             continue
         }
-        let seq = a.rooms[ri].next_ctrl_seq
-        a.rooms[ri].next_ctrl_seq += 1
+        let seq = room.next_ctrl_seq
+        room.next_ctrl_seq += 1
         let rid = encode_pub_rid(key.pub_slot, enc, total_encodings, default_rid(enc))
         if let Ok(
             ln,
         ) = announce_layer(mut hub, h, rn, term, seq, key.participant, key.epoch, kind, rid) {
             list.push(
-                mut a.rooms[ri].edges[ei].outbound_layers,
+                mut room.edges[ei].outbound_layers,
                 OutboundLayer(key: key, encoding: enc, layer_num: ln),
             )
         }
@@ -982,100 +982,200 @@ fn set_edge_wanted_mask(mut edge: EdgeAttachment, key: PubKey, mask: u8) {
     list.push(mut edge.wanted, WantedEntry(key: key, mask: mask))
 }
 
-/// Recompute `Carry.Demand` for one `PubKey` on Home and post it to the publication's home unit.
-fn recompute_key_demand(mut a: CascadeAdapter, ri: u64, key: PubKey) {
-    let room = a.rooms[ri].room
-    let my_unit = a.unit
-    if a.rooms[ri].role == Edge {
-        let mask = local_wanted_mask_for(a.rooms[ri], key)
-        for (pub_id, info) in router.observer_publications(a.obs, room) {
-            if info.origin != Remote(via: my_unit) && pub_key_of(info.owner, pub_id) == key {
-                post_carried(
-                    mut a,
-                    info.home,
-                    Demand(
-                        room: room,
-                        publication: pub_id,
-                        src: info.owner,
-                        unit: my_unit,
-                        mask: mask,
-                    ),
-                )
-                return
-            }
-        }
-        return
-    }
-    // Home: check local/non-cascade publications first.
-    for (pub_id, info) in router.observer_publications(a.obs, room) {
-        if info.origin != Remote(via: my_unit) && pub_key_of(info.owner, pub_id) == key {
-            let mut union_mask = 0u8
-            for e in a.rooms[ri].edges {
-                if e.attached {
-                    union_mask = union_mask | edge_wanted_mask(e, key)
-                }
-            }
-            post_carried(
-                mut a,
-                info.home,
-                Demand(
-                    room: room,
-                    publication: pub_id,
-                    src: info.owner,
-                    unit: my_unit,
-                    mask: union_mask,
-                ),
-            )
-            return
-        }
-    }
-    // Home: check remote publications (union all edges EXCEPT the publisher's source edge).
-    for pi in 0u64 .. list.len(a.rooms[ri].remote_links) {
-        if a.rooms[ri].remote_links[pi].key == key {
-            let Some(pub_id) = a.rooms[ri].remote_links[pi].pub_id else {
-                return
-            }
-            let src_h = a.rooms[ri].remote_links[pi].source_handle
-            let mut union_mask = 0u8
-            for e in a.rooms[ri].edges {
-                if e.attached && e.handle != src_h {
-                    union_mask = union_mask | edge_wanted_mask(e, key)
-                }
-            }
-            let owner: peer.Gen = Gen(id: key.participant, epoch: key.epoch)
-            post_carried(
-                mut a,
-                0,
-                Demand(
-                    room: room,
-                    publication: pub_id,
-                    src: owner,
-                    unit: my_unit,
-                    mask: union_mask,
-                ),
-            )
-            return
-        }
+/// What a publication's home unit is told to produce for the cascade.
+type KeyDemand {
+    key: PubKey,
+    // A remote link has none until its `PublishRemote` is applied.
+    publication: Option[router.PublicationId],
+    home: u16,
+    // The link a remote publication arrives on, whose own demand does not count.
+    source: Option[quic.ConnectionHandle],
+    mask: u8
+}
+
+fn local_demand(p: router.ObservedPublication) -> KeyDemand {
+    KeyDemand(
+        key: pub_key_of(p.info.owner, p.id),
+        publication: Some(p.id),
+        home: p.info.home,
+        source: None,
+        mask: 0,
+    )
+}
+
+fn remote_demand(link: RemoteLink) -> KeyDemand {
+    KeyDemand(
+        key: link.key,
+        publication: link.pub_id,
+        home: 0,
+        source: Some(link.source_handle),
+        mask: 0,
+    )
+}
+
+fn post_demand(mut a: CascadeAdapter, room: peer.RoomId, d: KeyDemand) {
+    if let Some(publication) = d.publication {
+        let src: peer.Gen = Gen(id: d.key.participant, epoch: d.key.epoch)
+        let unit = a.unit
+        post_carried(
+            mut a,
+            d.home,
+            Demand(room: room, publication: publication, src: src, unit: unit, mask: d.mask),
+        )
     }
 }
 
+/// The publication `key` names that did not arrive over this unit's cascade links.
+fn find_local_publication(
+    a: CascadeAdapter,
+    room: peer.RoomId,
+    key: PubKey,
+) -> Option[router.ObservedPublication] {
+    for p in router.observer_publications(a.obs, room)? {
+        if p.info.origin != Remote(via: a.unit) && pub_key_of(p.info.owner, p.id) == key {
+            return Some(p)
+        }
+    }
+    None
+}
+
+/// The publication `key` names: a local one first, then on Home a remote link.
+fn find_key_demand(a: CascadeAdapter, ri: u64, key: PubKey) -> Option[KeyDemand] {
+    if let Some(p) = find_local_publication(a, a.rooms[ri].room, key) {
+        return Some(local_demand(p))
+    }
+    if a.rooms[ri].role == Home {
+        for link in a.rooms[ri].remote_links {
+            if link.key == key {
+                return Some(remote_demand(link))
+            }
+        }
+    }
+    None
+}
+
+/// Recompute `Carry.Demand` for one `PubKey` and post it to the publication's home unit.
+fn recompute_key_demand(mut a: CascadeAdapter, ri: u64, key: PubKey) {
+    let Some(found) = find_key_demand(a, ri, key) else {
+        return
+    }
+    let mut d = found
+    if a.rooms[ri].role == Edge {
+        d.mask = local_wanted_mask_for(a.rooms[ri], key)
+    } else {
+        for e in a.rooms[ri].edges {
+            if e.attached && d.source != Some(e.handle) {
+                d.mask = d.mask | edge_wanted_mask(e, key)
+            }
+        }
+    }
+    let room = a.rooms[ri].room
+    post_demand(mut a, room, d)
+}
+
+// Scanning this many rows costs less than hashing a key.
+const DEMAND_SCAN_ROWS: u64 = 32
+
+/// A room's demands, one row a key.
+type RoomDemand {
+    rows: List[KeyDemand],
+    // The row of each key, kept only when there may be too many rows to scan.
+    indexed: bool,
+    index: Map[PubKey, u64],
+    // The rows to post. A key met again posts its first row again.
+    order: List[u64]
+}
+
+fn room_demand(most: u64) -> RoomDemand {
+    let indexed = most > DEMAND_SCAN_ROWS
+    let mut index: Map[PubKey, u64] = map.new()
+    if indexed {
+        map.reserve(mut index, most)
+    }
+    RoomDemand(
+        rows: list.with_capacity(most),
+        indexed: indexed,
+        index: take index,
+        order: list.with_capacity(most),
+    )
+}
+
+fn demand_row(t: RoomDemand, key: PubKey) -> Option[u64] {
+    if t.indexed {
+        let row = map.get(t.index, key)?
+        return Some(row)
+    }
+    for i in 0u64 .. list.len(t.rows) {
+        if t.rows[i].key == key {
+            return Some(i)
+        }
+    }
+    None
+}
+
+fn add_demand(mut t: RoomDemand, d: KeyDemand) {
+    let row = match demand_row(t, d.key) {
+        Some(row) => row,
+        None => {
+            let next = list.len(t.rows)
+            if t.indexed {
+                map.insert(mut t.index, d.key, next)
+            }
+            list.push(mut t.rows, d)
+            next
+        },
+    }
+    list.push(mut t.order, row)
+}
+
 /// Recompute `Carry.Demand` for every local and remote publication in room `ri` (after link loss,
-/// edge detach, or reconnect).
+/// edge detach, or reconnect). Posts what `recompute_key_demand` posts for each local publication
+/// and then each remote link, reading every publication and wanted mask once.
 pub fn recompute_room_demand(mut a: CascadeAdapter, ri: u64) {
     let room = a.rooms[ri].room
     let pubs = router.observer_publications(a.obs, room)
-    for (pub_id, info) in pubs {
-        if info.origin != Remote(via: a.unit) {
-            let key = pub_key_of(info.owner, pub_id)
-            recompute_key_demand(mut a, ri, key)
+    let mut most = list.len(a.rooms[ri].remote_links)
+    if let Some(ps) = pubs {
+        most += list.len(ps)
+    }
+    let mut t = room_demand(most)
+    if let Some(ps) = pubs {
+        for p in ps {
+            if p.info.origin != Remote(via: a.unit) {
+                add_demand(mut t, local_demand(p))
+            }
         }
     }
-    let mut keys: List[PubKey] = list.new()
-    for rl in a.rooms[ri].remote_links {
-        list.push(mut keys, rl.key)
+    if a.rooms[ri].role == Home {
+        for link in a.rooms[ri].remote_links {
+            add_demand(mut t, remote_demand(link))
+        }
+        for e in a.rooms[ri].edges {
+            if !e.attached {
+                continue
+            }
+            for w in e.wanted {
+                if let Some(row) = demand_row(t, w.key) {
+                    if t.rows[row].source != Some(e.handle) {
+                        t.rows[row].mask = t.rows[row].mask | w.mask
+                    }
+                }
+            }
+        }
+    } else {
+        for link in a.rooms[ri].remote_links {
+            if let Some(row) = demand_row(t, link.key) {
+                list.push(mut t.order, row)
+            }
+        }
+        for w in a.rooms[ri].local_wanted {
+            if let Some(row) = demand_row(t, w.key) {
+                t.rows[row].mask = w.mask
+            }
+        }
     }
-    for k in keys {
-        recompute_key_demand(mut a, ri, k)
+    for row in t.order {
+        post_demand(mut a, room, t.rows[row])
     }
 }
 
@@ -1084,11 +1184,17 @@ fn clear_local_demand(mut a: CascadeAdapter, ri: u64) {
     list.clear(mut a.rooms[ri].local_wanted)
     let room = a.rooms[ri].room
     let my_unit = a.unit
-    for (pub_id, info) in router.observer_publications(a.obs, room) {
-        post_carried(
-            mut a,
-            info.home,
-            Demand(room: room, publication: pub_id, src: info.owner, unit: my_unit, mask: 0),
+    let Some(pubs) = router.observer_publications(a.obs, room) else {
+        return
+    }
+    for p in pubs {
+        list.push(
+            mut a.posts,
+            bare_post(
+                a.empty,
+                p.info.home,
+                Demand(room: room, publication: p.id, src: p.info.owner, unit: my_unit, mask: 0),
+            ),
         )
     }
 }

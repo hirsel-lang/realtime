@@ -160,6 +160,7 @@ pkg_v1.Package(
             ("cascade/repair_laws.hirsel", "laws"),
             ("cascade/fence_laws.hirsel", "laws"),
             ("cascade/fault_laws.hirsel", "laws"),
+            ("cascade/demand_laws.hirsel", "cascade"),
             ("vectors/browser.hirsel", "vectors"),
             ("vectors/rfc.hirsel", "vectors"),
             ("vectors/chromium_rtp.hirsel", "vectors"),
