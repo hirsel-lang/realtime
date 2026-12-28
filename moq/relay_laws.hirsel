@@ -374,7 +374,7 @@ fn rig_join_peer(
         now,
         RELAY_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         relay_transport_config(lim),
     ))

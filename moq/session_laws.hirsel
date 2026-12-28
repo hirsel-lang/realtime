@@ -524,7 +524,7 @@ fn establish_native_limits(
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         moq.transport_config(client_limits),
     ))
@@ -1090,7 +1090,7 @@ fn session_native_webtransport_and_refusals() -> Result[(), ()] {
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         moq.transport_config(lim),
     ))
@@ -1129,7 +1129,7 @@ fn session_native_webtransport_and_refusals() -> Result[(), ()] {
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         moq.transport_config(lim),
     ))
@@ -1187,7 +1187,7 @@ fn session_native_webtransport_and_refusals() -> Result[(), ()] {
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         take no_dg,
     ))
@@ -1209,7 +1209,7 @@ fn session_native_webtransport_and_refusals() -> Result[(), ()] {
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         moq.transport_config(lim),
     ))
@@ -2593,7 +2593,7 @@ fn funded_session() -> Result[(), ()] {
         0,
         MOQ_SERVER_ADDR,
         "server",
-        moq_pins(),
+        Pins(moq_pins()),
         None,
         moq.transport_config(limits),
     ))

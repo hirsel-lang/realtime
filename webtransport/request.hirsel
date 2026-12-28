@@ -778,7 +778,7 @@ pub fn connect(
     if list.len(w.conns) >= w.connection_limit {
         return Error(Blocked)
     }
-    let c = match quic.connect(mut e, now, to, take host, clone(pins), None, transport(w)) {
+    let c = match quic.connect(mut e, now, to, take host, Pins(clone(pins)), None, transport(w)) {
         Ok(c) => c,
         Error(err) => return Error(Quic(err)),
     }

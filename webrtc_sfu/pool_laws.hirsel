@@ -980,7 +980,7 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
             host.mono_ns(clock),
             b_addr,
             "server",
-            m12_pins(),
+            Pins(m12_pins()),
             None,
             moq.transport_config(mlim),
         ))
@@ -1272,7 +1272,7 @@ fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] wait
         handshake_at,
         b_addr,
         "server",
-        m12_pins(),
+        Pins(m12_pins()),
         None,
         moq.transport_config(mlim),
     ))

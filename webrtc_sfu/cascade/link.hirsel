@@ -167,7 +167,7 @@ pub fn default_link_limits() -> LinkLimits {
 }
 
 /// Build the QUIC transport config for a cascade link (ALPN `hirsel-cascade-1`,
-/// RFC 9221 datagrams, optional mutual `client_pins`).
+/// RFC 9221 datagrams, optional mutual pinning).
 pub fn cascade_transport(
     limits: LinkLimits,
     take client_pins: Option[List[quic.handshake.Pin]],
@@ -186,7 +186,11 @@ pub fn cascade_transport(
         send_bytes: limits.link_bytes,
         flow: quic.FlowPolicy(max_gaps: 64, congestion_controller: Cubic),
         alpn: take alpn,
-        client_pins: take client_pins,
+        client_trust: match take client_pins {
+            Some(take values) => Some(Pins(take values)),
+            None => None,
+        },
+        certificates: quic.handshake.certificate_defaults(),
     )
 }
 
@@ -362,7 +366,7 @@ pub fn link_hub(
 pub fn set_peer_pins(mut hub: LinkHub, take bindings: List[PeerPins]) {
     let flat_pins = flatten_peer_pins(bindings)
     // The hub listens with the ALPN profile, so the profile exists.
-    result.unwrap(quic.set_client_pins(mut hub.ep, ALPN, Some(take flat_pins)))
+    result.unwrap(quic.set_client_trust(mut hub.ep, ALPN, Some(Pins(take flat_pins))))
     hub.peer_pins = take bindings
 }
 
@@ -441,7 +445,7 @@ pub fn dial_addr(
         now,
         addr,
         "cascade",
-        take pins,
+        Pins(take pins),
         Some(take identity),
         take transport,
     )

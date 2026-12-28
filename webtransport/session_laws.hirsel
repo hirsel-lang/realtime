@@ -231,7 +231,7 @@ fn raw_client(mut client: Side, mut server: Side) -> quic.ConnectionHandle {
         0,
         SERVER_ADDR,
         "server",
-        pins(),
+        Pins(pins()),
         None,
         webtransport.transport(client.wt),
     ))

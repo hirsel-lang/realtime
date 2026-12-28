@@ -623,7 +623,7 @@ fn k9_raw_task(take cfg: K9RawPlan) -> u64 waits {
         host.mono_ns(clock),
         haddr,
         "cascade",
-        single_pin(hpin),
+        Pins(single_pin(hpin)),
         Some(rebuild_id(take k, take c)),
         cascade.cascade_transport(cascade.default_link_limits(), None),
     ))

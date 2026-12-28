@@ -370,7 +370,8 @@ pub fn transport(w: Endpoint) -> quic.TransportConfig {
         send_bytes: w.shape.window,
         flow: quic.flow_defaults(),
         alpn: take alpn,
-        client_pins: None,
+        client_trust: None,
+        certificates: quic.handshake.certificate_defaults(),
     )
 }
 

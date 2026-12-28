@@ -1719,7 +1719,7 @@ fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut waits {
         host.mono_ns(clock),
         KD_HOME_ADDR,
         "cascade",
-        single_pin(hpin),
+        Pins(single_pin(hpin)),
         Some(rebuild_id(take k, take c)),
         cascade.cascade_transport(cascade.default_link_limits(), None),
     ))

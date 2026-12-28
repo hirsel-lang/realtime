@@ -8,7 +8,15 @@ fn close_requests(
     let mut transport = webtransport.transport(client.wt)
     transport.initial_max_stream_data = credit
     let c = result
-        .unwrap(quic.connect(mut client.q, 0, SERVER_ADDR, "server", pins(), None, take transport))
+        .unwrap(quic.connect(
+        mut client.q,
+        0,
+        SERVER_ADDR,
+        "server",
+        Pins(pins()),
+        None,
+        take transport,
+    ))
     settle(mut client, mut server, 1)
     let _ = raw_streams(mut client, c, hex_text(CLIENT_CONTROL_FLOW), false)
     for _ in 0u64 .. count {
