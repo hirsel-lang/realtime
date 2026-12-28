@@ -565,7 +565,7 @@ pub fn serve_pool[S: codec + send, M: codec + send](
             return Error(AdvertisedAddress)
         }
     }
-    if !peer.dtls_transport_fits(session.dtls_transport) {
+    if policy.data_channel != None || !peer.dtls_transport_fits(session.dtls_transport) {
         return Error(Router(Peer(Dtls(Config))))
     }
     let slots = peer.repair_slots(session.repair_profile)

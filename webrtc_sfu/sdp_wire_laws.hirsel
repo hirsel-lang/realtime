@@ -95,7 +95,7 @@ fn expect_running(n: sdp.Negotiated, count: u64) {
         || n.sections[0].send
         || n.sections[0].formats[0].pt != 96
         || n.sections[0].extmaps[0].id != 1
-        || n.remote_fingerprint[0] != 0x1f {
+        || n.remote_fingerprints[0].digest[0] != 0x1f {
         fail("negotiated ingress and forwarding inputs changed")
     }
 }
@@ -147,14 +147,14 @@ fn glare_settles_in_one_round() -> Result[(), sdp.SdpError] {
         fail("stale answer")
     }
     expect_running(running, 1)
-    remote.fingerprint[0] = 1
+    remote.fingerprints[0].digest[0] = 1
     if let Error(
         AssociationChanged,
     ) = sdp.receive_answer(2, current, outbound, remote, mut state, mut running) {} else {
         fail("changed fingerprint")
     }
     expect_running(running, 1)
-    remote.fingerprint[0] = 0x1f
+    remote.fingerprints[0].digest[0] = 0x1f
     remote.tls_id = b"new-association"
     if let Error(
         AssociationChanged,
@@ -437,11 +437,8 @@ fn handshake(
     let mut reply = sdp.description()
     let mut n = sdp.negotiated(local)
     result.unwrap(sdp.answer(sdp.default_policy(), None, offer, local, mut reply, mut n))
-    let d = std.sha256.hash(client_certificate)
-    for i in 0u64 .. 32 {
-        n.remote_fingerprint[i] = d[i]
-    }
-    let mut p = result
+    n.remote_fingerprints = pin_list(client_certificate)
+    let p = result
         .unwrap(peer.open(
         take local,
         take server_id,
@@ -452,6 +449,68 @@ fn handshake(
         n,
         who,
     ))
+    complete_handshake(
+        take p,
+        take client_id,
+        pin_list(server_certificate),
+        seed,
+        client,
+        limits,
+        ufrag,
+        refuse_srtp,
+    )
+}
+
+fn complete_handshake(
+    take session: peer.PeerSession,
+    take client_id: dtls.Identity,
+    take pins: List[dtls.Fingerprint],
+    seed: u64,
+    client: Addr,
+    limits: peer.PeerLimits,
+    ufrag: Bytes,
+    refuse_srtp: bool,
+) -> (Rig, Option[Capacity]) {
+    let (
+        take p,
+        take client_end,
+        take out,
+        refusal,
+    ) = connect_transport(
+        take session,
+        take client_id,
+        take pins,
+        seed,
+        client,
+        limits,
+        ufrag,
+        refuse_srtp,
+        dtls.defaults(),
+    )
+    let mut c = take client_end
+    let profile = option.unwrap(dtls.srtp_profile(c))
+    let keys = result.unwrap(dtls.take_srtp(mut c))
+    let cs = result
+        .unwrap(srtp.session(
+        take keys,
+        profile,
+        srtp.Limits(send_streams: 32, receive_streams: 32, ended_streams: 32),
+    ))
+    (Rig(p: take p, c: take c, cs: take cs, out: take out), refusal)
+}
+
+fn connect_transport(
+    take session: peer.PeerSession,
+    take client_id: dtls.Identity,
+    take pins: List[dtls.Fingerprint],
+    seed: u64,
+    client: Addr,
+    limits: peer.PeerLimits,
+    ufrag: Bytes,
+    refuse_srtp: bool,
+    config: dtls.Config,
+) -> (peer.PeerSession, dtls.Endpoint, peer.Outbox, Option[Capacity]) {
+    let mut p = take session
     let mut out = result.unwrap(peer.outbox(65536, 64))
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
@@ -482,8 +541,8 @@ fn handshake(
     }
     peer.clear_outbox(mut out)
     let rc = provide.random(seed + 3)
-    let mut c = result.unwrap(dtls.client(take client_id, dtls.defaults(), server_addr()))
-    result.unwrap(dtls.expect(mut c, pin_list(server_certificate)))
+    let mut c = result.unwrap(dtls.client(take client_id, config, server_addr()))
+    result.unwrap(dtls.expect(mut c, take pins))
     let mut refusal: Option[Capacity] = None
     for _ in 0u64 .. 8 {
         while true {
@@ -524,7 +583,11 @@ fn handshake(
                                 ) => fail("expected SRTP Capacity after DTLS key issuance"),
                         }
                     } else {
-                        let _ = result.unwrap(peer.receive(mut p, 0, client, mut f, mut out))
+                        if let Error(e) = peer.receive(mut p, 0, client, mut f, mut out) {
+                            if let Dtls(Closed(_)) = e {} else {
+                                fail("the server refused a DTLS flight for another reason")
+                            }
+                        }
                     }
                 },
                 Ok(dtls.Send(..) | dtls.WakeAt(..) | dtls.Idle) | Error(..) => break,
@@ -545,15 +608,424 @@ fn handshake(
             break
         }
     }
+    (take p, take c, take out, refusal)
+}
+
+fn append_pin(mut raw: Bytes, pin: dtls.Fingerprint) {
+    list.append(mut raw, b"a=fingerprint:")
+    let _ = dtls.fingerprint_text(pin, mut raw)
+    list.push(mut raw, b'\n')
+}
+
+/// Answer `raw` under `policy`, open the session and run the handshake as `client_id`.
+fn connect_offer(
+    seed: u64,
+    raw: Bytes,
+    take policy: sdp.Policy,
+    take client_id: dtls.Identity,
+    config: dtls.Config,
+) -> (peer.PeerSession, dtls.Endpoint, peer.Outbox) {
+    let Party(id: take server_id, certificate: _) = party(seed)
+    let mut offer = sdp.description()
+    result.unwrap(sdp.parse(raw, mut offer))
+    let mut local = rig_local()
+    local.fingerprint = dtls.fingerprint(server_id, policy.fingerprint_hashes[0])
+    let mut reply = sdp.description()
+    let mut n = sdp.negotiated(local)
+    result.unwrap(sdp.answer(policy, None, offer, local, mut reply, mut n))
+    let limits = policy_limits()
+    let session = result
+        .unwrap(peer.open(
+        take local,
+        take server_id,
+        provide.random(seed + 2),
+        server_addr(),
+        limits,
+        shared.new(take policy),
+        n,
+        peer.Participant(gen: Gen(id: 1, epoch: 1), room: RoomId(7)),
+    ))
+    let (
+        take p,
+        take c,
+        take out,
+        _,
+    ) = connect_transport(
+        take session,
+        take client_id,
+        clone(reply.fingerprints),
+        seed,
+        client_addr(),
+        limits,
+        b"server",
+        false,
+        config,
+    )
+    (take p, take c, take out)
+}
+
+/// bug: a valid weak pin rescues a certificate which failed every preferred pin.
+/// oracle: RFC 8122 section 5.1 selects by local preference before checking the DER.
+@test
+fn sdp_fingerprint_preference() -> Result[(), ()] {
+    for strong_first in [false, true] {
+        let Party(id: take client_id, certificate: _) = party(786)
+        let other = party(787)
+        let mut raw =
+            b"v=0\no=- 5 9 IN IP4 0.0.0.0\ns=-\nt=0 0\na=group:BUNDLE v\na=ice-ufrag:remote\na=ice-pwd:remote-pass-0123456789abcd\na=setup:actpass\na=tls-id:remote-association\n"
+        list.append(mut raw, b"a=fingerprint:unknown 11:22\n")
+        append_pin(mut raw, dtls.fingerprint(client_id, Sha256))
+        append_pin(mut raw, dtls.fingerprint(other.id, Sha512))
+        list.append(mut raw, minimal_video(b"96", b"v", true))
+        list.append(mut raw, b"a=rtpmap:96 VP8/90000\n")
+        let mut policy = sdp.default_policy()
+        if strong_first {
+            policy.fingerprint_hashes[0] = Sha512
+            list.push(mut policy.fingerprint_hashes, Sha256)
+        } else {
+            list.push(mut policy.fingerprint_hashes, Sha512)
+        }
+        let (p, _, _) = connect_offer(784, raw, take policy, take client_id, dtls.defaults())
+        if peer.connected(p) == strong_first {
+            fail("DTLS must check only the preferred hash both sides support")
+        }
+    }
+    Ok(())
+}
+
+fn policy_offer(client: dtls.Identity, server: dtls.Identity, mode: Bytes) -> Bytes {
+    let mut raw: Bytes =
+        b"v=0\no=- 5 9 IN IP4 0.0.0.0\ns=-\nt=0 0\na=group:BUNDLE v d\na=ice-ufrag:remote\na=ice-pwd:remote-pass-0123456789abcd\na=setup:actpass\na=tls-id:remote-association\n"
+    append_pin(mut raw, dtls.fingerprint(server, Sha384))
+    append_pin(mut raw, dtls.fingerprint(client, Sha384))
+    list.append(mut raw, minimal_video(b"102", b"v", true))
+    list.append(mut raw, b"a=recvonly\na=rtpmap:102 H264/90000\n")
+    list.append(mut raw, mode)
+    list.append(
+        mut raw,
+        b"m=application 0 UDP/DTLS/SCTP webrtc-datachannel\na=mid:d\na=bundle-only\na=sctp-port:5001\n",
+    )
+    take raw
+}
+
+fn check_single_nal(mut r: Rig) {
+    let track = result.unwrap(peer.add_track(mut r.p, 0, 100, 0))
+    result.unwrap(peer.set_target(mut r.p, track, Layer(source: 9, target: 0)))
+    let none = result.unwrap(rtp.red.ring(0))
+    for payload in [b"\x78\x00\x02\x65\x88", b"\x7c\x85\x88"] {
+        let leg = frame_leg(0, payload, H264)
+        if result.unwrap(peer.forward(mut r.p, 6 * MS, track, leg, payload, none, mut r.out))
+            != Dropped {
+            fail("RFC 6184 table 3 excludes STAP-A and FU-A from mode 0")
+        }
+    }
+    let idr = b"\x65\x88"
+    let leg = frame_leg(0, idr, H264)
+    if result.unwrap(peer.forward(mut r.p, 6 * MS, track, leg, idr, none, mut r.out)) != OnMedia {
+        fail("single NAL refused")
+    }
+    let UdpTx(at, len, ..) = r.out.pkts[0]
+    let mut wire = copy_of(list.slice(r.out.data, at, at + len))
+    let opened = result.unwrap(srtp.unprotect_rtp(mut r.cs, mut wire))
+    list.truncate(mut wire, opened.length)
+    let h = result.unwrap(rtp.header.parse(wire))
+    let (start, size) = result.unwrap(rtp.header.payload(h, wire))
+    if h.pt != 102 || !same(list.slice(wire, start, start + size), idr) {
+        fail("receiver did not open the offered single NAL")
+    }
+    peer.clear_outbox(mut r.out)
+}
+
+/// A viewer offering both modes gets every packet on the payload type of mode 1.
+fn check_both_modes() {
+    let Party(id: take client_id, certificate: _) = party(795)
+    let mut raw = minimal_head(b" v")
+    append_pin(mut raw, dtls.fingerprint(client_id, Sha256))
+    list.append(mut raw, minimal_video(b"102 104", b"v", true))
+    list.append(
+        mut raw,
+        b"a=recvonly\na=rtpmap:102 H264/90000\na=fmtp:102 packetization-mode=0\na=rtpmap:104 H264/90000\na=fmtp:104 packetization-mode=1\n",
+    )
+    let mut policy = sdp.default_policy()
+    list.push(mut policy.h264_modes, SingleNal)
+    let (
+        take connected,
+        take client_end,
+        take packets,
+    ) = connect_offer(794, raw, take policy, take client_id, dtls.defaults())
+    let mut p = take connected
+    let mut c = take client_end
+    let mut out = take packets
     let profile = option.unwrap(dtls.srtp_profile(c))
     let keys = result.unwrap(dtls.take_srtp(mut c))
-    let cs = result
+    let mut cs = result
         .unwrap(srtp.session(
         take keys,
         profile,
         srtp.Limits(send_streams: 32, receive_streams: 32, ended_streams: 32),
     ))
-    (Rig(p: take p, c: take c, cs: take cs, out: take out), refusal)
+    let track = result.unwrap(peer.add_track(mut p, 0, 100, 0))
+    result.unwrap(peer.set_target(mut p, track, Layer(source: 9, target: 0)))
+    let none = result.unwrap(rtp.red.ring(0))
+    let fragment = b"\x7c\x85\x88"
+    let leg = frame_leg(0, fragment, H264)
+    if result.unwrap(peer.forward(mut p, 6 * MS, track, leg, fragment, none, mut out)) != OnMedia {
+        fail("FU-A refused although mode 1 was agreed")
+    }
+    let UdpTx(at, len, ..) = out.pkts[0]
+    let mut wire = copy_of(list.slice(out.data, at, at + len))
+    let opened = result.unwrap(srtp.unprotect_rtp(mut cs, mut wire))
+    list.truncate(mut wire, opened.length)
+    if result.unwrap(rtp.header.parse(wire)).pt != 104 {
+        fail("FU-A sent on the payload type of mode 0")
+    }
+}
+
+fn check_sctp(mut p: peer.PeerSession, mut c: dtls.Endpoint, mut out: peer.Outbox) {
+    let first = b"\x13\x89\x13\x88\x00\x00\x00\x01\x00\x00\x00\x00\x0b\x00\x00\x04"
+    let second = b"\x13\x89\x13\x88\x00\x00\x00\x02\x00\x00\x00\x00\x08\x00\x00\x04"
+    let mut slot: Bytes = list.with_capacity(1500)
+    let _ = result.unwrap(dtls.send(mut c, first, mut slot))
+    let _ = result.unwrap(dtls.send(mut c, second, mut slot))
+    let _ = result.unwrap(peer.receive(mut p, 7 * MS, client_addr(), mut slot, mut out))
+    list.clear(mut slot)
+    let _ = result.unwrap(dtls.send(mut c, second, mut slot))
+    if let Error(
+        Capacity(_),
+    ) = peer.receive(mut p, 8 * MS, client_addr(), mut slot, mut out) {} else {
+        fail("undrained SCTP data must backpressure the next datagram")
+    }
+    let batch = peer.take_sctp(mut p)
+    if list.len(batch) != 2 || !same(batch[0], first) || !same(batch[1], second) {
+        fail("RFC 8261 SCTP packet boundaries")
+    }
+    let _ = result.unwrap(peer.receive(mut p, 8 * MS, client_addr(), mut slot, mut out))
+    let retry = peer.take_sctp(mut p)
+    if list.len(retry) != 1 || !same(retry[0], second) {
+        fail("backpressure committed the DTLS replay window")
+    }
+    let mut full = result.unwrap(peer.outbox(1, 1))
+    if let Error(Capacity(_)) = peer.send_sctp(mut p, first, mut full) {} else {
+        fail("SCTP send must respect outbox room")
+    }
+    result.unwrap(peer.send_sctp(mut p, first, mut out))
+    let mut opened: Bytes = list.new()
+    let _ = result.unwrap(dtls.receive(mut c, 9 * MS, provide.random(792), out.data, mut opened))
+    if !same(opened, first) {
+        fail("client did not receive the SCTP packet")
+    }
+}
+
+fn policy_limits() -> peer.PeerLimits {
+    peer.PeerLimits(
+        sections: 8,
+        down_tracks: 4,
+        rtx_bytes: 1048576,
+        pacer_packets: 64,
+        start_bps: 300000,
+        dtls_transport: peer.DTLS_DEFAULT,
+        repair_profile: peer.DEFAULT_REPAIR,
+        rtp_profile: peer.DEFAULT_RTP_PROFILE,
+        session_profile: peer.DEFAULT_SESSION,
+    )
+}
+
+fn data_offer(client: dtls.Identity, video: bool) -> Bytes {
+    let mut raw = minimal_head(
+        if video {
+            b" d v"
+        } else {
+            b" d"
+        },
+    )
+    append_pin(mut raw, dtls.fingerprint(client, Sha256))
+    list.append(
+        mut raw,
+        b"m=application 9 UDP/DTLS/SCTP webrtc-datachannel\na=mid:d\na=sctp-port:5001\na=max-message-size:0\n",
+    )
+    if video {
+        list.append(mut raw, minimal_video(b"96", b"v", true))
+        list.append(mut raw, b"a=sendonly\na=rtpmap:96 VP8/90000\n")
+    }
+    take raw
+}
+
+/// bug: a data-only peer needs use_srtp, or a peer with media connects without it.
+/// oracle: RFC 8261 carries SCTP without SRTP; RFC 5764 section 4.1 keys media only by use_srtp.
+@test
+fn sdp_data_only() -> Result[(), ()] {
+    for case in 0u64 .. 4 {
+        let video = case & 1 != 0
+        let mut config = dtls.defaults()
+        if case & 2 == 0 {
+            list.clear(mut config.srtp)
+        }
+        let Party(id: take client_id, certificate: _) = party(799)
+        let raw = data_offer(client_id, video)
+        let more = data_offer(client_id, true)
+        let mut policy = sdp.default_policy()
+        policy.data_channel = Some(sdp.Sctp(port: 5000, max_message_size: 65536))
+        let (
+            take connected,
+            take client_end,
+            take packets,
+        ) = connect_offer(798, raw, take policy, take client_id, config)
+        let mut p = take connected
+        let mut c = take client_end
+        let mut out = take packets
+        if case == 1 {
+            if peer.sctp_packet_limit(p) != 0 || peer.connected(p) {
+                fail("a session with media connected without SRTP")
+            }
+            continue
+        }
+        if peer.sctp_packet_limit(p) == 0
+            || option.unwrap(peer.data_channel(p)).remote.max_message_size != 0 {
+            fail("DTLS did not connect with the offered unlimited message size")
+        }
+        check_sctp(mut p, mut c, mut out)
+        if case == 0 {
+            if let Error(Sdp(AssociationChanged)) = peer.extend(mut p, more, true) {} else {
+                fail("media joined an association which has no SRTP keys")
+            }
+            continue
+        }
+        let grown = result.unwrap(peer.extend(mut p, more, true))
+        let mut reply = sdp.description()
+        result.unwrap(sdp.parse(grown.answer, mut reply))
+        if !peer.connected(p) || reply.sections[1].port == Rejected {
+            fail("media could not join an association which negotiated SRTP")
+        }
+    }
+    Ok(())
+}
+
+/// bug: signal.build always pins SHA-256, accepts a forbidden H.264 packet or answers a silent section.
+/// oracle: native DTLS and SRTP peers, RFC 6184 section 8.1 and RFC 8841 sections 5 and 6.
+@test
+fn sdp_policy_interop() -> Result[(), sdp.SdpError] {
+    let seed = 790u64
+    let client = party(seed + 1)
+    let server = party(seed)
+    let raw = policy_offer(client.id, server.id, b"a=fmtp:102 packetization-mode=0\n")
+    let mut offer = sdp.description()
+    sdp.parse(raw, mut offer)?
+    let mut policy = sdp.default_policy()
+    let mut local = rig_local()
+    let mut reply = sdp.description()
+    let mut n = sdp.negotiated(local)
+    if let Error(NoFingerprint) = sdp.answer(policy, None, offer, local, mut reply, mut n) {} else {
+        fail("SHA-384 was not enabled")
+    }
+    list.push(mut policy.fingerprint_hashes, Sha384)
+    local.fingerprint = dtls.fingerprint(server.id, Sha384)
+    sdp.answer(policy, None, offer, local, mut reply, mut n)?
+    if reply.sections[0].port != Rejected
+        || reply.sections[1].port != Rejected
+        || n.data_channel != None {
+        fail("mode 0 and data require separate opt-ins")
+    }
+    list.push(mut policy.h264_modes, SingleNal)
+    let mut omitted = sdp.description()
+    sdp.parse(policy_offer(client.id, server.id, b""), mut omitted)?
+    sdp.answer(policy, None, omitted, local, mut reply, mut n)?
+    if reply.sections[0].port != Port(5000) || reply.sections[1].port != Rejected {
+        fail("omitted packetization-mode means zero")
+    }
+    let config = sdp.Sctp(port: 5000, max_message_size: 0)
+    policy.data_channel = Some(config)
+    sdp.answer(policy, None, offer, local, mut reply, mut n)?
+    let mut sent = sdp.description()
+    sdp.offer(policy, n, local, list.new(), mut sent)?
+    omitted.setup = Active
+    omitted.sections[1].port = Port(9)
+    let mut next = sdp.negotiated(local)
+    sdp.accept_answer(n, sent, omitted, mut next)?
+    if next.data_channel != n.data_channel || !next.sections[0].send {
+        fail("a local re-offer lost mode zero or the SCTP association")
+    }
+    omitted.sections[0].formats[0].fmtp = b"packetization-mode=1"
+    if let Error(AnswerMismatch(0)) = sdp.accept_answer(n, sent, omitted, mut next) {} else {
+        fail("an answer switched H.264 mode")
+    }
+    let limits = policy_limits()
+    let Party(id: take server_id, certificate: cert) = take server
+    let Party(id: take client_id, certificate: _) = take client
+    let home = signal.Home(
+        id: take server_id,
+        at: server_addr(),
+        policy: shared.new(take policy),
+        limits: limits,
+    )
+    let build = signal.Build(
+        who: peer.Participant(gen: Gen(id: 1, epoch: 1), room: RoomId(7)),
+        home: 0,
+        peer: 1,
+        version: 9,
+        offer: clone(raw),
+        publish: true,
+        ice_ufrag: b"server",
+        ice_pwd: server_pwd(),
+    )
+    let (
+        take session,
+        take answer,
+    ) = result.unwrap(signal.build(home, provide.random(seed + 2), build))
+    sdp.parse(answer.answer, mut reply)?
+    let Some(channel) = peer.data_channel(session) else {
+        fail("no SCTP handoff")
+    }
+    if channel.index != 1
+        || channel.mid.name[0] != b'd'
+        || channel.local != config
+        || channel.remote != sdp.Sctp(port: 5001, max_message_size: 65536)
+        || reply.bundle[1] != 1
+        || reply.sections[1].sctp_port != Some(5000)
+        || reply.sections[1].max_message_size != Some(0)
+        || list.len(answer.sends) != 1
+        || reply.fingerprints[0].hash != Sha384
+        || list.len(reply.fingerprints[0].digest) != 48 {
+        fail("bundled SCTP parameters, RTP tracks or unit fingerprint")
+    }
+    let hash = std.sha384.hash(cert)
+    for i in 0u64 .. 48 {
+        if reply.fingerprints[0].digest[i] != hash[i] {
+            fail("wrong home certificate")
+        }
+    }
+    let (
+        take rig,
+        _,
+    ) = complete_handshake(
+        take session,
+        take client_id,
+        clone(reply.fingerprints),
+        seed,
+        client_addr(),
+        limits,
+        b"server",
+        false,
+    )
+    let mut r = take rig
+    let again = result.unwrap(peer.extend(mut r.p, raw, true))
+    let mut stable = sdp.description()
+    sdp.parse(again.answer, mut stable)?
+    stable.origin_version = reply.origin_version
+    let mut wire: Bytes = list.new()
+    sdp.write(stable, mut wire)?
+    if !same(wire, answer.answer) {
+        fail("an identical offer changed the answer beyond the origin version")
+    }
+    offer.ice_ufrag = b"restart"
+    let mut restart: Bytes = list.new()
+    sdp.write(offer, mut restart)?
+    if let Error(Sdp(AssociationChanged)) = peer.extend(mut r.p, restart, true) {} else {
+        fail("RTC-2 requires rejoining on an ICE restart")
+    }
+    check_single_nal(mut r)
+    check_sctp(mut r.p, mut r.c, mut r.out)
+    check_both_modes()
+    Ok(())
 }
 
 /// bug: after SRTP startup is refused, more DTLS traffic asks for the spent schedule.
@@ -961,9 +1433,7 @@ fn flip(packet: Bytes, at: u64) -> Bytes {
     b
 }
 
-// One packet of the same egress as `egress`: source frame `i` from index 100 + i.
-fn egress_leg_at(mut r: Rig, track: u16, i: u64, payload: Bytes, now: u64) {
-    let none = result.unwrap(rtp.red.ring(0))
+fn frame_leg(i: u64, payload: Bytes, codec: sdp.Codec) -> peer.Leg {
     let ts: i64 = int.narrow(3000 * i)
     let u = rtp.rewrite.Unit(
         start: true,
@@ -973,14 +1443,14 @@ fn egress_leg_at(mut r: Rig, track: u16, i: u64, payload: Bytes, now: u64) {
         switches: 0xffffffff,
         frame: 0,
     )
-    let leg = peer.Leg(
+    peer.Leg(
         src: Gen(id: 9, epoch: 1),
         handle: i,
         source: 9,
         index: 100 + i,
         ts: ts,
         marker: true,
-        codec: Vp8,
+        codec: codec,
         padding_only: false,
         unit: u,
         level: None,
@@ -993,6 +1463,12 @@ fn egress_leg_at(mut r: Rig, track: u16, i: u64, payload: Bytes, now: u64) {
         orientation: None,
         capture: None,
     )
+}
+
+// One packet of the same egress as `egress`: source frame `i` from index 100 + i.
+fn egress_leg_at(mut r: Rig, track: u16, i: u64, payload: Bytes, now: u64) {
+    let none = result.unwrap(rtp.red.ring(0))
+    let leg = frame_leg(i, payload, Vp8)
     if result.unwrap(peer.forward(mut r.p, now, track, leg, payload, none, mut r.out)) != OnMedia {
         fail("an on-time packet was not sent on the media SSRC")
     }

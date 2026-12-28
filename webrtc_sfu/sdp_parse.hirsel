@@ -1,7 +1,8 @@
 type Transport {
     ufrag: Option[Bytes],
     pwd: Option[Bytes],
-    fingerprint: Option[Inline[u8, 32]],
+    fingerprints: List[dtls.Fingerprint],
+    has_fingerprints: bool,
     setup: Option[Setup],
     tls_id: Option[Bytes],
     ice_options: Option[Bytes],
@@ -37,7 +38,8 @@ fn transport() -> Transport {
     Transport(
         ufrag: None,
         pwd: None,
-        fingerprint: None,
+        fingerprints: list.new(),
+        has_fingerprints: false,
         setup: None,
         tls_id: None,
         ice_options: None,
@@ -133,34 +135,6 @@ fn payload_index(ps: List[Payload], pt: u8) -> Option[u64] {
     None
 }
 
-fn parse_hex(b: u8) -> Option[u8] {
-    let c = ascii_lower(b)
-    if c >= b'0' && c <= b'9' {
-        Some(c - b'0')
-    } else if c >= b'a' && c <= b'f' {
-        Some(c - b'a' + 10)
-    } else {
-        None
-    }
-}
-
-fn fingerprint(b: Bytes) -> Option[Inline[u8, 32]] {
-    if list.len(b) != 95 {
-        return None
-    }
-    let mut fp: Inline[u8, 32] = [0; 32]
-    for i in 0u64 .. 32 {
-        let at = i * 3
-        let hi = parse_hex(b[at])?
-        let lo = parse_hex(b[at + 1])?
-        if i < 31 && b[at + 2] != b':' {
-            return None
-        }
-        fp[i] = (hi << 4) | lo
-    }
-    Some(fp)
-}
-
 fn transport_attr(key: Bytes, value: Bytes, at: u64, mut t: Transport) -> Result[bool, SdpError] {
     if same(key, b"ice-ufrag") || same(key, b"ice-pwd") || same(key, b"tls-id") {
         if !token(value) {
@@ -178,14 +152,18 @@ fn transport_attr(key: Bytes, value: Bytes, at: u64, mut t: Transport) -> Result
         if list.len(fields) == 0 {
             return Error(Malformed(at))
         }
-        if ascii_same(fields[0], b"sha-256") {
+        t.has_fingerprints = true
+        if ascii_same(fields[0], b"sha-256")
+            || ascii_same(fields[0], b"sha-384")
+            || ascii_same(fields[0], b"sha-512") {
             if list.len(fields) != 2 {
                 return Error(WrongFingerprint)
             }
-            let Some(fp) = fingerprint(fields[1]) else {
-                return Error(WrongFingerprint)
-            }
-            t.fingerprint = Some(fp)
+            let mut text = clone(fields[0])
+            list.push(mut text, b' ')
+            list.append(mut text, fields[1])
+            let pin = dtls.parse_fingerprint(text) ?=> |_| WrongFingerprint
+            add(mut t.fingerprints, take pin)?
         }
     } else if same(key, b"setup") {
         if same(value, b"active") {
@@ -611,6 +589,22 @@ fn section_attr(k: Bytes, b: Bytes, index: u8, at: u64, mut d: Draft) -> Result[
         }
         d.section.mid = id.name
         d.section.mid_len = id.len
+    } else if d.section.media == Application && same(k, b"sctp-port") {
+        let Some(port) = decimal(b, 65535) else {
+            return Error(Malformed(at))
+        }
+        if d.section.sctp_port != None {
+            return Error(Malformed(at))
+        }
+        d.section.sctp_port = Some(int.narrow(port))
+    } else if d.section.media == Application && same(k, b"max-message-size") {
+        let Some(size) = decimal(b, 0xffffffffffffffff) else {
+            return Error(Malformed(at))
+        }
+        if d.section.max_message_size != None {
+            return Error(Malformed(at))
+        }
+        d.section.max_message_size = Some(size)
     } else if same(k, b"rtcp-mux") {
         d.section.rtcp_mux = true
     } else if same(k, b"rtcp-rsize") {
@@ -838,12 +832,12 @@ fn finish_transport(
     let Some(pwd) = inherit_bytes(tag.pwd, session.pwd) else {
         return Error(NoIceCredentials)
     }
-    let Some(fp) = (
-        match tag.fingerprint {
-            Some(fp) => Some(fp),
-            None => session.fingerprint
-        }
-    ) else {
+    let pins = if tag.has_fingerprints {
+        clone(tag.fingerprints)
+    } else {
+        clone(session.fingerprints)
+    }
+    if list.len(pins) == 0 {
         return Error(NoFingerprint)
     }
     let Some(setup) = (
@@ -856,7 +850,7 @@ fn finish_transport(
     }
     d.ice_ufrag = take ufrag
     d.ice_pwd = take pwd
-    d.fingerprint = fp
+    d.fingerprints = take pins
     d.setup = setup
     d.ice_options = match inherit_bytes(tag.ice_options, session.ice_options) {
         Some(value) => take value,

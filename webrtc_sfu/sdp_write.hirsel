@@ -60,16 +60,11 @@ fn put_transport(mut out: Bytes, d: Description) {
     if list.len(d.ice_options) != 0 {
         line(mut out, b"a=ice-options:", d.ice_options)
     }
-    append(mut out, b"a=fingerprint:sha-256 ")
-    for i in 0u64 .. 32 {
-        if i != 0 {
-            list.push(mut out, b':')
-        }
-        let (hi, lo) = std.hex.encode_byte(d.fingerprint[i], true)
-        list.push(mut out, hi)
-        list.push(mut out, lo)
+    for pin in d.fingerprints {
+        append(mut out, b"a=fingerprint:")
+        let _ = dtls.fingerprint_text(pin, mut out)
+        append(mut out, b"\r\n")
     }
-    append(mut out, b"\r\n")
     line(mut out, b"a=setup:", setup_name(d.setup))
     if list.len(d.tls_id) != 0 {
         line(mut out, b"a=tls-id:", d.tls_id)
@@ -297,6 +292,16 @@ fn put_section(mut b: Bytes, s: Section, d: Description, tagged: bool) {
     if s.port != Rejected && s.port != BundleOnly {
         put_transport(mut b, d)
     }
+    if let Some(port) = s.sctp_port {
+        append(mut b, b"a=sctp-port:")
+        number(mut b, int.widen(port))
+        append(mut b, b"\r\n")
+    }
+    if let Some(size) = s.max_message_size {
+        append(mut b, b"a=max-message-size:")
+        number(mut b, size)
+        append(mut b, b"\r\n")
+    }
     if s.rtcp_mux {
         append(mut b, b"a=rtcp-mux\r\n")
     }
@@ -356,6 +361,9 @@ fn validate_section(s: Section, index: u8) -> Result[(), SdpError] {
         || !valid_text(s.msid)
         || !valid_text(s.connection)
         || !connection(s.connection) {
+        return Error(Malformed(0))
+    }
+    if s.media != Application && (s.sctp_port != None || s.max_message_size != None) {
         return Error(Malformed(0))
     }
     if let Port(0) = s.port {
@@ -492,6 +500,14 @@ fn validate_description(d: Description) -> Result[(), SdpError] {
     }
     if !token(d.ice_ufrag) || !token(d.ice_pwd) {
         return Error(NoIceCredentials)
+    }
+    if list.len(d.fingerprints) == 0 {
+        return Error(NoFingerprint)
+    }
+    for pin in d.fingerprints {
+        if list.len(pin.digest) != dtls.fingerprint_digest_len(pin.hash) {
+            return Error(WrongFingerprint)
+        }
     }
     if list.len(d.tls_id) != 0 && !token(d.tls_id) {
         return Error(Malformed(0))

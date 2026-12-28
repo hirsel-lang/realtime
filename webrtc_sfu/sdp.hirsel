@@ -1,5 +1,7 @@
 //! WebRTC SDP offer/answer parsing, negotiation, and serialization.
 
+pub type H264Mode: key = SingleNal | NonInterleaved
+
 pub type Media: key = Audio | Video | Application
 
 pub type Direction: key = SendRecv | SendOnly | RecvOnly | Inactive
@@ -94,7 +96,9 @@ pub type Section {
     fec_pairs: List[(u32, u32)],
     msid: Bytes,
     rtcp_mux: bool,
-    rtcp_rsize: bool
+    rtcp_rsize: bool,
+    sctp_port: Option[u16],
+    max_message_size: Option[u64]
 }
 
 pub type Description {
@@ -106,7 +110,7 @@ pub type Description {
     ice_lite: bool,
     ice_options: Bytes,
     mixed_extmaps: bool,
-    fingerprint: Inline[u8, 32],
+    fingerprints: List[dtls.Fingerprint],
     setup: Setup,
     tls_id: Bytes,
     sections: List[Section],
@@ -153,7 +157,7 @@ pub fn description() -> Description {
         ice_lite: false,
         ice_options: b"",
         mixed_extmaps: false,
-        fingerprint: [0; 32],
+        fingerprints: list.new(),
         setup: ActPass,
         tls_id: b"",
         sections: list.new(),
@@ -183,6 +187,8 @@ fn empty_section(media: Media, port: Port, take protocol: Bytes) -> Section {
         msid: b"",
         rtcp_mux: false,
         rtcp_rsize: false,
+        sctp_port: None,
+        max_message_size: None,
     )
 }
 
@@ -360,6 +366,50 @@ fn trim(b: Bytes) -> View[Bytes] in b {
     list.slice(b, start, end)
 }
 
+/// RFC 6184 section 8.1. An omitted mode is single NAL unit mode.
+pub fn h264_mode(b: Bytes) -> Option[H264Mode] {
+    let mut at = 0u64
+    let mut mode: Option[H264Mode] = None
+    while at < list.len(b) {
+        let end = delimiter(b, at, b';')
+        let part = trim(list.slice(b, at, end))
+        let eq = delimiter(part, 0, b'=')
+        if ascii_same(trim(list.slice(part, 0, eq)), b"packetization-mode") {
+            if mode != None || eq == list.len(part) {
+                return None
+            }
+            let value = trim(list.slice(part, eq + 1, list.len(part)))
+            if list.len(value) != 1 || (value[0] != b'0' && value[0] != b'1') {
+                return None
+            }
+            mode = if value[0] == b'0' {
+                Some(SingleNal)
+            } else {
+                Some(NonInterleaved)
+            }
+        }
+        at = end + 1
+    }
+    match mode {
+        Some(m) => Some(m),
+        None => Some(SingleNal),
+    }
+}
+
+fn h264_parameters(b: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    for part in pieces(b, b';') {
+        let eq = delimiter(part, 0, b'=')
+        if !ascii_same(trim(list.slice(part, 0, eq)), b"packetization-mode") {
+            if list.len(out) != 0 {
+                list.push(mut out, b';')
+            }
+            list.append(mut out, trim(part))
+        }
+    }
+    out
+}
+
 fn same_parameters(a: Bytes, b: Bytes) -> bool {
     if same(a, b) {
         return true
@@ -479,7 +529,10 @@ fn directions(send: bool, recv: bool) -> Direction {
 }
 
 fn same_encoding(a: Format, b: Format) -> bool {
-    a.codec == b.codec && a.clock == b.clock && a.channels == b.channels
+    a.codec == b.codec
+        && a.clock == b.clock
+        && a.channels == b.channels
+        && (a.codec != H264 || h264_mode(a.fmtp) == h264_mode(b.fmtp))
 }
 
 fn ext_uri(ext: Ext) -> Bytes {

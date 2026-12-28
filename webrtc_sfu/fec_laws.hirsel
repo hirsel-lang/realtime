@@ -22,10 +22,7 @@ fn fec_answer(client_seed: u64) -> Bytes {
     let mut d = sdp.description()
     result.unwrap(sdp.parse(b, mut d))
     let Party(id: _, certificate: certificate) = party(client_seed)
-    let h = std.sha256.hash(certificate)
-    for i in 0u64 .. 32 {
-        d.fingerprint[i] = h[i]
-    }
+    d.fingerprints = pin_list(certificate)
     let mut text: Bytes = list.new()
     let _ = result.unwrap(sdp.write(d, mut text))
     take text

@@ -325,10 +325,7 @@ fn browser_answer(p: u32) -> Bytes {
     d.setup = Active
     let wide: u64 = int.widen(p)
     let Party(id: _, certificate: certificate) = party(16001 + wide)
-    let h = std.sha256.hash(certificate)
-    for i in 0u64 .. 32 {
-        d.fingerprint[i] = h[i]
-    }
+    d.fingerprints = pin_list(certificate)
     let mut text: Bytes = list.new()
     let _ = result.unwrap(sdp.write(d, mut text))
     take text

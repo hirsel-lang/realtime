@@ -362,13 +362,16 @@ jobs:
         hirsel.ai/webrtc_sfu@2/laws/router_maps_vp9_layers
         hirsel.ai/webrtc_sfu@2/laws/rsize_nack_is_answered_with_rtx
         hirsel.ai/webrtc_sfu@2/laws/sdp_browser_offers
+        hirsel.ai/webrtc_sfu@2/laws/sdp_data_only
         hirsel.ai/webrtc_sfu@2/laws/sdp_descriptor_on_av1_only
+        hirsel.ai/webrtc_sfu@2/laws/sdp_fingerprint_preference
         hirsel.ai/webrtc_sfu@2/laws/sdp_fuzz_smuggling_and_roundtrip_property
         hirsel.ai/webrtc_sfu@2/laws/sdp_negotiate_no_ice_credentials
         hirsel.ai/webrtc_sfu@2/laws/sdp_opus_fmtp_per_section
         hirsel.ai/webrtc_sfu@2/laws/sdp_opus_reused_section_announces_ssrc
         hirsel.ai/webrtc_sfu@2/laws/sdp_parse_no_ice_pwd
         hirsel.ai/webrtc_sfu@2/laws/sdp_parse_no_ice_ufrag
+        hirsel.ai/webrtc_sfu@2/laws/sdp_policy_interop
         hirsel.ai/webrtc_sfu@2/laws/sdp_refusals
         hirsel.ai/webrtc_sfu@2/laws/sdp_rfc_examples
         hirsel.ai/webrtc_sfu@2/laws/sdp_write_no_ice_credentials

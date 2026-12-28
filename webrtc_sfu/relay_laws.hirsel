@@ -411,10 +411,7 @@ fn relay_only_over(stream: bool, seed: u64) {
     let mut reply = sdp.description()
     let mut n = sdp.negotiated(sfu_local(creds))
     result.unwrap(sdp.answer(sdp.default_policy(), None, offer, sfu_local(creds), mut reply, mut n))
-    let d = std.sha256.hash(client_certificate)
-    for i in 0u64 .. 32 {
-        n.remote_fingerprint[i] = d[i]
-    }
+    n.remote_fingerprints = pin_list(client_certificate)
     let limits = peer.PeerLimits(
         sections: 8,
         down_tracks: 4,

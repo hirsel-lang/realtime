@@ -84,7 +84,7 @@ pub fn share_identity(i: Identity) -> Identity {
     Identity(key: secret.share(i.key), certificate_message: take certificate, leaf_len: i.leaf_len)
 }
 
-fn fingerprint_digest_len(hash: HashFunc) -> u64 {
+pub fn fingerprint_digest_len(hash: HashFunc) -> u64 {
     match hash {
         Sha256 => 32,
         Sha384 => 48,

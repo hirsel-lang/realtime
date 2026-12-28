@@ -246,6 +246,24 @@ pub fn current_layer(p: PeerSession, track: u16, source: u32) -> Option[u8] {
     rtp.rewrite.current(p.tracks[i].rewrite, source)
 }
 
+// RFC 6184 table 3: mode 0 excludes every aggregation and fragmentation unit, and mode 1
+// all but STAP-A (24) and FU-A (28).
+fn nal_allowed(mode: sdp.H264Mode, octet: u8) -> bool {
+    let kind = octet & 31
+    kind < 24 || kind > 29 || (mode == NonInterleaved && (kind == 24 || kind == 28))
+}
+
+fn leg_pt(s: Section, leg: Leg, payload: Bytes) -> Option[u8] {
+    if leg.codec != H264 {
+        return send_pt(s.agreed, leg.codec)
+    }
+    let (pt, mode) = s.h264?
+    if leg.len != 0 && !nal_allowed(mode, payload[leg.from]) {
+        return None
+    }
+    Some(pt)
+}
+
 fn send_pt(a: sdp.Agreed, codec: sdp.Codec) -> Option[u8] {
     for f in a.formats {
         if f.codec == codec {
@@ -847,8 +865,8 @@ fn stream_stop(p: PeerSession, ssrc: u32) -> StreamStop {
 }
 
 pub fn track_stop(p: PeerSession, track: u16) -> Result[TrackStop, PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
     }
     let Some(t) = track_index(p, track) else {
         return Error(Closed)
@@ -928,11 +946,16 @@ pub fn forward(
     past: rtp.red.Ring,
     mut out: Outbox,
 ) -> Result[Sent, PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
     }
     let Some(t) = track_index(p, track) else {
         return Error(Sdp(AnswerMismatch(0)))
+    }
+    let si: u64 = int.widen(p.tracks[t].section)
+    let Some(pt) = leg_pt(p.sections[si], leg, payload) else {
+        p.drops.format += 1
+        return Ok(Dropped)
     }
     let decision = rtp.rewrite.on_packet(
         mut p.tracks[t].rewrite,
@@ -961,11 +984,6 @@ pub fn forward(
             p.tracks[t].red_from = leg.index + 1
             return Ok(Held)
         },
-    }
-    let si: u64 = int.widen(p.tracks[t].section)
-    let Some(pt) = send_pt(p.sections[si].agreed, leg.codec) else {
-        p.drops.format += 1
-        return Ok(Dropped)
     }
     let (picture, tl0) = descriptor(mut p, t, leg, payload)
     let dd = dependency(mut p, t, leg, payload)

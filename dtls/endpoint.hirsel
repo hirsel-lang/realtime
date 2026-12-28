@@ -2,6 +2,7 @@ pub type Config {
     suites: List[schedule.Suite12],
     groups: List[secret.Group],
     srtp: List[schedule.SrtpProfile],
+    srtp_required: bool,
     mtu: u16,
     start_rto_ns: u64,
     max_rto_ns: u64,
@@ -226,6 +227,7 @@ pub fn config_for(transport: Transport) -> Config {
         suites: take suites,
         groups: take groups,
         srtp: take srtp,
+        srtp_required: true,
         mtu: transport.mtu,
         start_rto_ns: transport.start_rto_ns,
         max_rto_ns: transport.max_rto_ns,
@@ -335,6 +337,7 @@ fn config_copy(c: Config) -> Config {
         suites: take suites,
         groups: take groups,
         srtp: take srtp,
+        srtp_required: c.srtp_required,
         mtu: c.mtu,
         start_rto_ns: c.start_rto_ns,
         max_rto_ns: c.max_rto_ns,
@@ -834,6 +837,20 @@ pub fn poll(mut e: Endpoint, now: u64, r: Random, mut out: Bytes) -> Result[Poll
         return Error(Closed(c))
     }
     Ok(wake(e))
+}
+
+/// Maximum payload of one application record in one datagram.
+pub fn packet_limit(e: Endpoint) -> u64 {
+    if !e.connected {
+        return 0
+    }
+    let mtu: u64 = int.widen(e.c.mtu)
+    let room = mtu - record_overhead(e.layer, true)
+    if room > MAX_PLAINTEXT {
+        MAX_PLAINTEXT
+    } else {
+        room
+    }
 }
 
 pub fn send(mut e: Endpoint, data: Bytes, mut out: Bytes) -> Result[u64, DtlsError] {

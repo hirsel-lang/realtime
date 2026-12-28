@@ -89,12 +89,29 @@ fn admitted(mut e: Endpoint, now: u64, datagram: Bytes) -> bool {
     true
 }
 
+/// Append the application data of one datagram to `data` as one byte stream.
 pub fn receive(
     mut e: Endpoint,
     now: u64,
     r: Random,
     datagram: Bytes,
     mut data: Bytes,
+) -> Result[u64, DtlsError] {
+    let mut records: List[Bytes] = list.new()
+    let result = receive_packets(mut e, now, r, datagram, mut records)
+    for b in records {
+        list.append(mut data, b)
+    }
+    result
+}
+
+/// Append each application record of one datagram as its own entry, in wire order.
+pub fn receive_packets(
+    mut e: Endpoint,
+    now: u64,
+    r: Random,
+    datagram: Bytes,
+    mut packets: List[Bytes],
 ) -> Result[u64, DtlsError] {
     if now < e.last {
         return Error(Config)
@@ -110,7 +127,7 @@ pub fn receive(
     if !admitted(mut e, now, datagram) {
         return Ok(0)
     }
-    match receive_records(mut e, now, r, datagram, mut data) {
+    match receive_records(mut e, now, r, datagram, mut packets) {
         Ok(n) => {
             if let Some(c) = e.closed {
                 return Error(Closed(c))
@@ -126,7 +143,7 @@ fn receive_records(
     now: u64,
     r: Random,
     datagram: Bytes,
-    mut data: Bytes,
+    mut packets: List[Bytes],
 ) -> Result[u64, Failure] {
     check_pin(mut e)?
     // A step a refused call left to build is retried at the next call (DTLS-8), before this
@@ -182,7 +199,7 @@ fn receive_records(
             },
             ApplicationData(take b) => {
                 n += list.len(b)
-                list.append(mut data, b)
+                list.push(mut packets, take b)
             },
             dtls.Discarded | dtls.Held | dtls.Ignored => (),
         }
@@ -193,11 +210,11 @@ fn receive_records(
     try_connect(mut e)
     if e.connected {
         while true {
-            let Some(b) = next_held_application(e.layer, mut e.early) else {
+            let Some(take b) = next_held_application(e.layer, mut e.early) else {
                 break
             }
             n += list.len(b)
-            list.append(mut data, b)
+            list.push(mut packets, take b)
         }
     }
     Ok(n)
@@ -392,6 +409,9 @@ fn client_server_hello(mut e: Endpoint, m: HandshakeMessage) -> Result[(), Failu
             return Error(refuse(code))
         },
     }
+    if a.profile == None && needs_srtp(e.c) {
+        return Error(refuse(HANDSHAKE_FAILURE))
+    }
     let Some(suite) = suite_of(a.suite) else {
         return Error(refuse(ILLEGAL_PARAMETER))
     }
@@ -495,6 +515,10 @@ fn first_shared_group(c: Config, offered: List[u16]) -> Option[secret.Group] {
     None
 }
 
+fn needs_srtp(c: Config) -> bool {
+    c.srtp_required && list.len(c.srtp) != 0
+}
+
 fn first_shared_profile(c: Config, offered: List[u16]) -> Option[schedule.SrtpProfile] {
     for i in 0u64 .. list.len(c.srtp) {
         if has_code(offered, profile_code(c.srtp[i])) {
@@ -521,12 +545,11 @@ fn server_client_hello(mut e: Endpoint, m: HandshakeMessage) -> Result[(), Failu
     if !o.ems || !o.signs_p256 {
         return Error(refuse(HANDSHAKE_FAILURE))
     }
-    let mut profile: Option[schedule.SrtpProfile] = None
-    if list.len(e.c.srtp) != 0 {
-        let Some(p) = first_shared_profile(e.c, o.srtp) else {
+    let profile = first_shared_profile(e.c, o.srtp)
+    if let None = profile {
+        if needs_srtp(e.c) {
             return Error(refuse(HANDSHAKE_FAILURE))
         }
-        profile = Some(p)
     }
     record(mut e, m.kind, m.sequence, m.body)?
     e.client_random = replace(mut o.random, list.new())

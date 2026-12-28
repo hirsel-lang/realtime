@@ -89,7 +89,8 @@ fn no_srtp() -> dtls.Config {
     c
 }
 
-/// bug: hand out SRTP keys before the pin and Finished, twice, or with no profile.
+/// bug: hand out SRTP keys before the pin and Finished, twice, or with no profile, or
+/// refuse a pair of which one side leaves SRTP out and neither requires it.
 /// oracle: DTLS-8 The exporter, by hand: NotConnected, a schedule, Taken, NoSrtp.
 @test
 fn exporter_once_after_pin() -> Result[(), ()] {
@@ -135,23 +136,45 @@ fn exporter_once_after_pin() -> Result[(), ()] {
     if n != 13 || data != b"media control" {
         fail("application data across the pair")
     }
-    let c = party(13)
-    let d = party(14)
-    let Party(id: take plain_client_id, certificate: plain_client_certificate) = take c
-    let Party(id: take plain_server_id, certificate: plain_server_certificate) = take d
-    let rc2 = provide.random(23)
-    let rs2 = provide.random(24)
-    let mut plain_client = result.unwrap(dtls.client(take plain_client_id, no_srtp(), address(3)))
-    let mut plain_server = result
-        .unwrap(dtls.server(take plain_server_id, no_srtp(), address(4), Verified))
-    result.unwrap(dtls.expect(mut plain_client, pin_list(plain_server_certificate)))
-    result.unwrap(dtls.expect(mut plain_server, pin_list(plain_client_certificate)))
-    run(mut plain_client, rc2, mut plain_server, rs2, 0)
-    if !is_connected(plain_client) || !is_connected(plain_server) {
-        fail("plain pair did not connect")
-    }
-    if let Error(NoSrtp) = dtls.take_srtp(mut plain_client) {} else {
-        fail("exporter without a profile")
+    for case in 0u64 .. 4 {
+        let c = party(13 + 2 * case)
+        let d = party(14 + 2 * case)
+        let Party(id: take plain_client_id, certificate: plain_client_certificate) = take c
+        let Party(id: take plain_server_id, certificate: plain_server_certificate) = take d
+        let rc2 = provide.random(23)
+        let rs2 = provide.random(24)
+        let mut client_config = if case & 1 == 0 {
+            no_srtp()
+        } else {
+            dtls.defaults()
+        }
+        let mut server_config = if case & 2 == 0 {
+            no_srtp()
+        } else {
+            dtls.defaults()
+        }
+        client_config.srtp_required = false
+        server_config.srtp_required = false
+        let mut plain_client = result
+            .unwrap(dtls.client(take plain_client_id, client_config, address(3)))
+        let mut plain_server = result
+            .unwrap(dtls.server(take plain_server_id, server_config, address(4), Verified))
+        result.unwrap(dtls.expect(mut plain_client, pin_list(plain_server_certificate)))
+        result.unwrap(dtls.expect(mut plain_server, pin_list(plain_client_certificate)))
+        run(mut plain_client, rc2, mut plain_server, rs2, 0)
+        if !is_connected(plain_client) || !is_connected(plain_server) {
+            fail("a pair that may go without SRTP did not connect")
+        }
+        match dtls.take_srtp(mut plain_client) {
+            Ok(_) => if case != 3 {
+                fail("exporter without a profile")
+            },
+            Error(e) => if case == 3 {
+                fail("a shared profile was not negotiated")
+            } else if let NoSrtp = e {} else {
+                fail("a missing profile must read as NoSrtp")
+            },
+        }
     }
     Ok(())
 }

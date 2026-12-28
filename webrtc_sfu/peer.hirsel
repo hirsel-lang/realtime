@@ -319,10 +319,23 @@ type Section {
     map: rtp.ext.ExtMap,
     // The MID value, the TWCC extension's presence and the extensions kept, ready for every packet.
     mid: Bytes,
-    twcc: bool
+    twcc: bool,
+    // The payload type H.264 is sent under, and its packetization mode.
+    h264: Option[(u8, sdp.H264Mode)]
 }
 
-type MediaPhase = Handshaking | MediaReady(srtp.Session) | Failed(srtp.SrtpError)
+// Why a session can never carry media: SRTP refused its keys, or DTLS connected
+// without negotiating SRTP while the agreement has media.
+type MediaRefusal = Keys(srtp.SrtpError) | NoKeys
+
+type MediaPhase = Handshaking | MediaReady(srtp.Session) | Failed(MediaRefusal)
+
+fn refused(why: MediaRefusal) -> PeerError {
+    match why {
+        Keys(e) => Srtp(e),
+        NoKeys => Dtls(NoSrtp),
+    }
+}
 
 pub opaque type PeerSession {
     policy: Shared[sdp.Policy],
@@ -338,6 +351,7 @@ pub opaque type PeerSession {
     identity: Option[dtls.Identity],
     // The DTLS association stays live after SRTP starts for retransmissions and close_notify.
     dtls: Option[dtls.Endpoint],
+    sctp: List[Bytes],
     phase: MediaPhase,
     ingress_failure: Option[Causes],
     drops: Drops,
@@ -513,6 +527,25 @@ fn section_map(a: sdp.Agreed) -> Result[rtp.ext.ExtMap, PeerError] {
     Ok(m)
 }
 
+// One payload type carries the whole stream: the first mode 1 format, which also takes
+// single NAL units, or else the first mode 0 format.
+fn h264_send(a: sdp.Agreed) -> Option[(u8, sdp.H264Mode)] {
+    let mut single: Option[(u8, sdp.H264Mode)] = None
+    for f in a.formats {
+        if f.codec != H264 {
+            continue
+        }
+        match sdp.h264_mode(f.fmtp) {
+            Some(NonInterleaved) => return Some((f.pt, NonInterleaved)),
+            Some(SingleNal) if single == None => {
+                single = Some((f.pt, SingleNal))
+            },
+            None | Some(..) => (),
+        }
+    }
+    single
+}
+
 fn build_sections(n: sdp.Negotiated, limits: PeerLimits) -> Result[List[Section], PeerError] {
     if list.len(n.sections) > int.widen(limits.sections) {
         return Error(Sdp(TooManySections))
@@ -533,7 +566,10 @@ fn build_sections(n: sdp.Negotiated, limits: PeerLimits) -> Result[List[Section]
                 twcc = true
             }
         }
-        list.push(mut out, Section(agreed: clone(a), map: m, mid: take mid, twcc: twcc))
+        list.push(
+            mut out,
+            Section(agreed: clone(a), map: m, mid: take mid, twcc: twcc, h264: h264_send(a)),
+        )
     }
     Ok(out)
 }
@@ -687,6 +723,11 @@ pub fn open(
     if !dtls_transport_fits(limits.dtls_transport) {
         return Error(Dtls(Config))
     }
+    if let Some(channel) = agreed.data_channel {
+        if policy.data_channel != Some(channel.local) {
+            return Error(Dtls(Config))
+        }
+    }
     let window = repair_window(limits.repair_profile) ?=> |which| RepairConfig(which)
     check_session(limits.session_profile) ?=> |which| SessionConfig(which)
     let plan = estimator(limits, window.packets)?
@@ -746,6 +787,7 @@ pub fn open(
         path: None,
         identity: Some(take cert),
         dtls: None,
+        sctp: list.new(),
         phase: Handshaking,
         ingress_failure: None,
         drops: no_drops(),
@@ -978,8 +1020,8 @@ pub fn receive(
     mut slot: Bytes,
     mut out: Outbox,
 ) -> Result[Input, PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
     }
     let class = classify(list.slice(
         slot,
@@ -1050,22 +1092,104 @@ fn stun_in(
     Ok(Replied)
 }
 
+fn has_rtp(n: sdp.Negotiated) -> bool {
+    for a in n.sections {
+        if a.media != Application && a.local.port != Rejected {
+            return true
+        }
+    }
+    false
+}
+
 fn select(mut p: PeerSession, peer: Addr) -> Result[(), PeerError] {
     let Some(take id) = replace(mut p.identity, None) else {
         return Ok(())
     }
-    let mut e = dtls.server(take id, dtls.config_for(p.limits.dtls_transport), peer, Verified)
-        ?=> |take x| Dtls(x)
-    let mut digest: Bytes = list.with_capacity(32)
-    for b in p.agreed.remote_fingerprint {
-        list.push(mut digest, b)
-    }
-    let mut pins: List[dtls.Fingerprint] = list.new()
-    list.push(mut pins, dtls.Fingerprint(hash: Sha256, digest: take digest))
-    dtls.expect(mut e, take pins) ?=> |take x| Dtls(x)
+    let mut config = dtls.config_for(p.limits.dtls_transport)
+    // A session of data channels alone needs no media keys. It still takes the SRTP
+    // profile of a peer that offers one, so that it can add media later.
+    config.srtp_required = p.agreed.data_channel == None || has_rtp(p.agreed)
+    let mut e = dtls.server(take id, config, peer, Verified) ?=> |take x| Dtls(x)
+    dtls.expect(mut e, clone(p.agreed.remote_fingerprints)) ?=> |take x| Dtls(x)
     p.dtls = Some(take e)
     p.path = Some(peer)
     Ok(())
+}
+
+// Whether DTLS connected without SRTP, so the session can carry no media.
+fn without_srtp(p: PeerSession) -> bool {
+    match p.dtls {
+        Some(e) => {
+            if let Connected = dtls.state(e) {
+                match dtls.srtp_profile(e) {
+                    Some(_) => false,
+                    None => true,
+                }
+            } else {
+                false
+            }
+        },
+        None => false,
+    }
+}
+
+/// A caller that enables data channels must keep the session to drain SCTP.
+pub fn needs_sctp_consumer(p: PeerSession) -> bool {
+    p.policy.data_channel != None
+}
+
+pub fn data_channel(p: PeerSession) -> Option[sdp.DataChannel] {
+    p.agreed.data_channel
+}
+
+/// Zero until the transport can carry SCTP, including for a data-only session.
+pub fn sctp_packet_limit(p: PeerSession) -> u64 {
+    if p.agreed.data_channel != None {
+        if let Some(e) = p.dtls {
+            return dtls.packet_limit(e)
+        }
+    }
+    0
+}
+
+/// Drain one receive batch. A pending batch backpressures the next DTLS datagram.
+pub fn take_sctp(mut p: PeerSession) -> List[Bytes] {
+    replace(mut p.sctp, list.new())
+}
+
+/// Seal exactly one SCTP packet. The caller does fragmentation and reassembly.
+pub fn send_sctp(mut p: PeerSession, packet: Bytes, mut out: Outbox) -> Result[(), PeerError] {
+    if p.agreed.data_channel == None || list.len(packet) == 0 {
+        return Error(Dtls(Config))
+    }
+    let Some(to) = p.path else {
+        return Error(Dtls(NotConnected))
+    }
+    let tag = own_tag(p)
+    let mut wire: Bytes = list.with_capacity(SLOT)
+    if let Some(mut e) = p.dtls {
+        let limit = dtls.packet_limit(e)
+        if limit == 0 {
+            return Error(Dtls(NotConnected))
+        }
+        if list.len(packet) > limit {
+            return Error(Capacity(Capacity(requested: list.len(packet), available: limit)))
+        }
+        let mtu: u64 = int.widen(p.limits.dtls_transport.mtu)
+        let need = list.len(packet) + mtu - limit
+        let available = list.capacity(out.data) - list.len(out.data)
+        if need > available {
+            return Error(Capacity(Capacity(requested: need, available: available)))
+        }
+        if list.len(out.pkts) == list.capacity(out.pkts)
+            || list.len(out.tags) == list.capacity(out.tags) {
+            return Error(Capacity(Capacity(requested: 1, available: 0)))
+        }
+        let _ = dtls.send(mut e, packet, mut wire) ?=> |take x| Dtls(x)
+    } else {
+        return Error(Dtls(NotConnected))
+    }
+    queue(mut out, to, wire, tag)
 }
 
 fn dtls_in(mut p: PeerSession, now: u64, slot: Bytes, mut out: Outbox) -> Result[Input, PeerError] {
@@ -1077,11 +1201,17 @@ fn dtls_in(mut p: PeerSession, now: u64, slot: Bytes, mut out: Outbox) -> Result
         p.drops.malformed += 1
         return Ok(Nothing)
     }
+    if list.len(p.sctp) != 0 {
+        p.drops.capacity += 1
+        return Error(Capacity(Capacity(requested: 1, available: 0)))
+    }
     let before = list.len(out.pkts)
     let r = p.random
     if let Some(mut e) = p.dtls {
-        let mut data: Bytes = list.new()
-        let got = dtls.receive(mut e, now, r, slot, mut data)
+        let got = dtls.receive_packets(mut e, now, r, slot, mut p.sctp)
+        if p.agreed.data_channel == None {
+            list.clear(mut p.sctp)
+        }
         let _ = got ?=> |take x| Dtls(x)
     }
     flush_dtls(mut p, now, mut out)?
@@ -1171,9 +1301,19 @@ fn flush_dtls(mut p: PeerSession, now: u64, mut out: Outbox) -> Result[Option[u6
     wake
 }
 
+fn end_media(mut p: PeerSession, why: MediaRefusal) -> PeerError {
+    p.phase = Failed(why)
+    p.dtls = None
+    p.path = None
+    refused(why)
+}
+
 fn start_srtp(mut p: PeerSession) -> Result[(), PeerError] {
     if let Handshaking = p.phase {} else {
         return Ok(())
+    }
+    if has_rtp(p.agreed) && without_srtp(p) {
+        return Error(end_media(mut p, NoKeys))
     }
     let (take keys, profile) = match p.dtls {
         Some(mut e) => {
@@ -1199,11 +1339,6 @@ fn start_srtp(mut p: PeerSession) -> Result[(), PeerError] {
             p.phase = MediaReady(take s)
             Ok(())
         },
-        Error(reason) => {
-            p.phase = Failed(reason)
-            p.dtls = None
-            p.path = None
-            Error(Srtp(reason))
-        },
+        Error(reason) => Error(end_media(mut p, Keys(reason))),
     }
 }

@@ -74,6 +74,11 @@ pub fn negotiated_heap(n: Negotiated) -> u64 {
         + text_heap(n.local.tls_id)
         + text_heap(n.local.candidate)
         + held(bytes[Agreed], list.len(n.sections))
+    sum += text_heap(n.local.fingerprint.digest)
+        + held(bytes[dtls.Fingerprint], list.len(n.remote_fingerprints))
+    for pin in n.remote_fingerprints {
+        sum += text_heap(pin.digest)
+    }
     for a in n.sections {
         sum += agreed_heap(a)
     }

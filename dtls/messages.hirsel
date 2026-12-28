@@ -558,11 +558,6 @@ fn parse_server_hello(b: Bytes, suites: List[u16], profiles: List[u16]) -> Resul
     if !ems {
         return Error(HANDSHAKE_FAILURE)
     }
-    if list.len(profiles) != 0 {
-        if let None = profile {
-            return Error(HANDSHAKE_FAILURE)
-        }
-    }
     Ok(Answer(random: take random, suite: suite, profile: profile))
 }
 

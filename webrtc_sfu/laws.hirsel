@@ -5,40 +5,10 @@ fn local_end(version: u64) -> sdp.LocalEnd {
         port: 5000,
         ice_ufrag: b"server",
         ice_pwd: b"server-pass-0123456789abcd",
-        fingerprint: [
-            0u8,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            18,
-            19,
-            20,
-            21,
-            22,
-            23,
-            24,
-            25,
-            26,
-            27,
-            28,
-            29,
-            30,
-            31,
-        ],
+        fingerprint: dtls.Fingerprint(
+            hash: Sha256,
+            digest: b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f",
+        ),
         tls_id: b"local-association",
         candidate: b"1 1 udp 2130706431 192.0.2.1 5000 typ host",
     )
@@ -91,13 +61,13 @@ fn check_browser(
             || v.extmaps[2].dir != Some(RecvOnly)
             || v.extmaps[4].dir != Some(SendOnly)
             || !same(d.ice_ufrag, b"a9421375")
-            || d.fingerprint[0] != 0xc4 {
+            || d.fingerprints[0].digest[0] != 0xc4 {
             fail("Firefox BUNDLE, fingerprint, or extension direction")
         }
     } else if v.port != Port(9)
         || d.sections[2].port != Port(9)
         || app.port != Port(9)
-        || d.fingerprint[0] != 0xad {
+        || d.fingerprints[0].digest[0] != 0xad {
         fail("Chromium ports or fingerprint")
     }
     let local = local_end(1)
@@ -319,7 +289,7 @@ fn jsep(
         fail("RTC-2 answer to JSEP example")
     }
     if kind == Application && reply.sections[1].port != Rejected {
-        fail("JSEP data must be declined")
+        fail("default policy must decline JSEP data")
     }
     Ok(())
 }

@@ -26,7 +26,7 @@ fn seal(mut p: PeerSession, rtcp: bool, mut b: Bytes) -> Result[(), PeerError] {
             Ok(())
         },
         Handshaking => Error(Closed),
-        Failed(reason) => Error(Srtp(reason)),
+        Failed(why) => Error(refused(why)),
     }
 }
 

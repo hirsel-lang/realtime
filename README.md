@@ -94,6 +94,31 @@ the `webrtc_sfu.signal.Endpoints` the service parses. An application that embeds
 and TURN entry points calls it with its own endpoints before any worker receives the Net,
 so it and the service share one source of rules.
 
+### Session policy (RTC-2)
+
+`webrtc_sfu.sdp.Policy` decides what an answer may accept. `default_policy()` takes SHA-256
+fingerprints and H.264 packetization mode 1, and rejects data-channel sections.
+
+```
+let mut policy = webrtc_sfu.sdp.default_policy()
+policy.fingerprint_hashes[0] = Sha384
+list.push(mut policy.fingerprint_hashes, Sha256)
+list.push(mut policy.h264_modes, SingleNal)
+policy.data_channel = Some(webrtc_sfu.sdp.Sctp(port: 5000, max_message_size: 65536))
+```
+
+- `fingerprint_hashes` lists `Sha256`, `Sha384` and `Sha512` in order of preference. The peer's
+  certificate must match a fingerprint of the first listed hash that the peer also sent. A match
+  on a later hash does not count.
+- `h264_modes` lists `NonInterleaved` (mode 1) and `SingleNal` (mode 0, also meant by an absent
+  `packetization-mode`). The SFU does not repacketize: it drops STAP-A and FU-A packets for a
+  viewer that agreed only to mode 0 and counts them in `drops.format`. A room that admits such viewers
+  should list `SingleNal` alone. Mode 2 is not supported.
+- `data_channel` accepts one `UDP/DTLS/SCTP webrtc-datachannel` section. The library carries the
+  SCTP packets and implements neither SCTP nor DCEP. A program that drives `peer.PeerSession` reads them with
+  `peer.take_sctp` and sends with `peer.send_sctp`. The SFU's own pool and router have no SCTP
+  endpoint and refuse a policy with `data_channel`.
+
 ### Subscription signaling (RTC-8, SPEC-RULE-1128)
 
 `Subscribe(publication, target)` succeeds with one private

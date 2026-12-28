@@ -373,6 +373,28 @@ fn check_h264_units() {
         0,
         "H.264 second IDR slice as a start",
     )
+    // RFC 6184 section 6.2: mode 0 sends the same SPS and PPS one to a packet.
+    let sps = list.slice(sets, 3, 19)
+    let pps = list.slice(sets, 21, 25)
+    let alone = unit.parameter_sets()
+    expect_unit(
+        result.unwrap(unit.h264(sps, false, true, alone)),
+        true,
+        false,
+        true,
+        0xffffffff,
+        0xffffffff,
+        "H.264 SPS alone in the first packet of an access unit",
+    )
+    expect_unit(
+        result.unwrap(unit.h264(pps, false, true, alone)),
+        true,
+        false,
+        false,
+        0xffffffff,
+        0,
+        "H.264 PPS whose SPS never reached the leg",
+    )
 }
 
 fn check_av1_units() {

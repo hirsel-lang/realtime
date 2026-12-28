@@ -576,7 +576,10 @@ fn answer_case(
     let mut d = sdp.description()
     sdp.parse(text, mut d) ?=> |_| 4u64
     let mut printed = false
-    for b in d.fingerprint {
+    if d.fingerprints[0].hash != Sha256 {
+        return Error(5u64)
+    }
+    for b in d.fingerprints[0].digest {
         if b != 0 {
             printed = true
         }

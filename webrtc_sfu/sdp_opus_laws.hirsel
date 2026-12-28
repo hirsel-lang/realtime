@@ -113,10 +113,7 @@ fn sdp_opus_fmtp_per_section() -> Result[(), sdp.SdpError] {
     sdp.parse(subscriber, mut d)?
     d.setup = Active
     let Party(id: _, certificate: certificate) = party(81)
-    let fingerprint = std.sha256.hash(certificate)
-    for i in 0u64 .. 32 {
-        d.fingerprint[i] = fingerprint[i]
-    }
+    d.fingerprints = pin_list(certificate)
     list.clear(mut answer)
     let _ = sdp.write(d, mut answer)?
     let _ = settle(
@@ -149,10 +146,7 @@ fn opus_answer(
     sdp.parse(subscriber, mut d)?
     d.setup = Active
     let Party(id: _, certificate: certificate) = party(81)
-    let fingerprint = std.sha256.hash(certificate)
-    for i in 0u64 .. 32 {
-        d.fingerprint[i] = fingerprint[i]
-    }
+    d.fingerprints = pin_list(certificate)
     let mut answer: Bytes = list.new()
     let _ = sdp.write(d, mut answer)?
     let _ = settle(

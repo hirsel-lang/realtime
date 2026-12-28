@@ -121,8 +121,8 @@ fn with_sources(p: PeerSession) -> sdp.Negotiated {
 /// flight until `answer_reoffer` takes its answer. While one is in flight no other is
 /// made: the answer is `None`, and `reoffer_due` holds until that answer is taken.
 pub fn reoffer(mut p: PeerSession, mut text: Bytes) -> Result[Option[u64], PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
     }
     if let Some(_) = p.offered {
         p.reoffer_due = true
@@ -184,8 +184,8 @@ pub fn reoffer_due(p: PeerSession) -> bool {
 /// another version, does not parse or does not match the offer is refused (RTC-4) and
 /// changes neither the agreement nor the outstanding offer. A valid answer installs it.
 pub fn answer_reoffer(mut p: PeerSession, version: u64, text: Bytes) -> Result[(), PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
     }
     if list.len(text) > int.widen(p.limits.session_profile.sdp_limit) {
         return Error(Sdp(TooLarge))
@@ -210,11 +210,22 @@ pub fn answer_reoffer(mut p: PeerSession, version: u64, text: Bytes) -> Result[(
 
 /// Install a renegotiated agreement. Bindings of sections no longer receiving go.
 pub fn renegotiated(mut p: PeerSession, agreed: sdp.Negotiated) -> Result[(), PeerError] {
-    if let Failed(reason) = p.phase {
-        return Error(Srtp(reason))
+    if let Failed(why) = p.phase {
+        return Error(refused(why))
+    }
+    if let Some(channel) = agreed.data_channel {
+        if p.policy.data_channel != Some(channel.local) {
+            return Error(Dtls(Config))
+        }
+    }
+    if has_rtp(agreed) && without_srtp(p) {
+        return Error(Sdp(AssociationChanged))
     }
     check_retained(agreed, p.limits)?
     let sections = build_sections(agreed, p.limits)?
+    if p.agreed.data_channel != agreed.data_channel {
+        list.clear(mut p.sctp)
+    }
     p.sections = take sections
     p.agreed = clone(agreed)
     let mut kept: List[Inbound] = list.new()

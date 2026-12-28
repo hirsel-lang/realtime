@@ -306,7 +306,9 @@ fn begins_unit(kind: u8, slice: Bytes) -> Result[bool, Error] {
 // packet at index - 1 ended an access unit (marker set, or another
 // timestamp). A start packet is a keyframe when it carries an IDR slice whose
 // PPS and SPS are usable, or, as libwebrtc treats it, an SPS with a usable
-// PPS. Usable means sent in this packet or earlier on this leg (`sets`).
+// PPS. Usable means sent in this packet or earlier on this leg (`sets`). An SPS
+// alone in its packet also counts: its PPS and IDR can only follow in packets of
+// their own, as packetization mode 0 sends every NAL.
 // H.264 without SVC carries one layer, target 0.
 pub fn h264(
     payload: Bytes,
@@ -320,10 +322,12 @@ pub fn h264(
     }
     let mut start = false
     let mut idr_picture: Option[u64] = None
+    let mut lone_sequence = false
     let mut carried = parameter_sets()
     match parsed {
         Single(nal) => {
             start = begins_unit(nal.kind, payload)?
+            lone_sequence = nal.kind == 7
             if nal.idr {
                 idr_picture = Some(slice_picture(payload)?)
             }
@@ -361,8 +365,8 @@ pub fn h264(
         keyframe = match idr_picture {
             Some(picture) => usable_picture(carried, sets, picture),
             None => {
-                let mut found = false
-                if carried.sequences != 0 {
+                let mut found = lone_sequence
+                if !found && carried.sequences != 0 {
                     for picture in 0u64 .. 256 {
                         if carried.pictures[picture] != None
                             && usable_picture(carried, sets, picture) {

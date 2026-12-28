@@ -612,6 +612,10 @@ pub fn join(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterE
 
 /// Park a session opened on this unit (its home) until the control order admits it.
 pub fn park(mut r: Router, take session: peer.PeerSession) -> Result[(), RouterError] {
+    // The autonomous router has no SCTP consumer, including on future re-offers.
+    if peer.needs_sctp_consumer(session) {
+        return Error(Peer(Dtls(Config)))
+    }
     let who = peer.who(session)
     for m in r.parked {
         if m.who.room == who.room && m.who.gen == who.gen {
