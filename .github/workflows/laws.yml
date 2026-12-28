@@ -253,6 +253,7 @@ jobs:
         hirsel.ai/turn@1/laws/capacity_sweep_relay
         hirsel.ai/turn@1/laws/challenge_exchange
         hirsel.ai/turn@1/laws/channel_rules
+        hirsel.ai/turn@1/laws/client_algorithm_choice
         hirsel.ai/turn@1/laws/client_settings_before_transaction
         hirsel.ai/turn@1/laws/expired_costs_no_derivation
         hirsel.ai/turn@1/laws/lifetimes_exact
@@ -262,6 +263,7 @@ jobs:
         hirsel.ai/turn@1/laws/permissions_by_ip
         hirsel.ai/turn@1/laws/quarantined_channels_count_against_cap
         hirsel.ai/turn@1/laws/quota_and_capacity
+        hirsel.ai/turn@1/laws/relay_algorithm_offer
         hirsel.ai/turn@1/laws/relay_settings_before_admission
         hirsel.ai/turn@1/laws/retransmit_schedule
         hirsel.ai/turn@1/laws/revoke_drops_paths
@@ -270,6 +272,7 @@ jobs:
         hirsel.ai/turn@1/laws/supplied_challenge_tag
         hirsel.ai/turn@1/laws/terminal_peer_refusals
         hirsel.ai/turn@1/laws/transport_derivation_budgets
+        hirsel.ai/turn@1/laws/unauthenticated_trailers
         hirsel.ai/turn@1/laws/unsupported_answers
         hirsel.ai/turn@1/laws/userhash_vector
         hirsel.ai/turn@1/laws/vopr_allocations_keep_their_tuple
@@ -475,10 +478,12 @@ jobs:
           pin https://github.com/coturn/coturn /tmp/ref-coturn 04fad0c85e0c03acc16dbd56ee0134c6a57b45a3
           pin https://github.com/libevent/libevent /tmp/ref-libevent 5df3037d10556bfcb675bc73e516978b75fc7bc7
           pin https://github.com/pion/turn /tmp/ref-pion-turn 7bffbda6e8137fbfe15e239f8c3655ec4024d562
+          pin https://github.com/mycrl/turn-rs /tmp/ref-turn-rs 8cf728b7aafc045d1a5243a983ed6e85be7ed1cd
+          pin https://github.com/ystreet/turn-proto /tmp/ref-turn-proto 3805e456fddf3abd370455234779dd7c68bcdbef
       - name: DTLS against OpenSSL and dimpl
         if: success() || failure()
         run: python3 dtls/interop.py --compiler "$HIRSEL" --scratch "$SCRATCH/dtls"
-      - name: TURN against coturn and Pion
+      - name: TURN against coturn, Pion, turn-rs and turn-proto
         if: success() || failure()
         run: python3 turn/interop.py --compiler "$HIRSEL" --scratch "$SCRATCH/turn"
       - name: RTC-10 N3 builds

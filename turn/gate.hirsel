@@ -9,6 +9,9 @@ const USERNAME: u16 = 0x0006
 const MI_SHA1: u16 = 0x0008
 
 pub type GateConfig {
+    password_algorithms: PasswordAlgorithms,
+    require_sha256: bool,
+    strict_trailers: bool,
     realm: Bytes,
     nonce_s: u32,
     credential_max_s: u32,
@@ -63,6 +66,7 @@ type Revoked {
 }
 
 pub opaque type Gate {
+    offer: Bytes,
     c: GateConfig,
     master: Secret[Bytes],
     nonce_key: Secret[Bytes],
@@ -130,6 +134,7 @@ pub fn gate(
     let k0 = draw_u64(rnd)
     let k1 = draw_u64(rnd)
     Ok(Gate(
+        offer: offered_algorithms(c.password_algorithms, c.require_sha256),
         c: take c,
         master: take master,
         nonce_key: take nonce_key,
@@ -271,7 +276,11 @@ fn integrity_of(fields: List[stun_ice.Attr]) -> stun_ice.Integrity {
     }
 }
 
-fn request_of(packet: Bytes, mut fields: List[stun_ice.Attr]) -> Option[Request] {
+fn request_of(
+    packet: Bytes,
+    strict_trailers: bool,
+    mut fields: List[stun_ice.Attr],
+) -> Option[Request] {
     let Ok(h) = stun_ice.header(packet) else {
         return None
     }
@@ -282,7 +291,10 @@ fn request_of(packet: Bytes, mut fields: List[stun_ice.Attr]) -> Option[Request]
     let (
         integrity,
         unknown,
-    ): (stun_ice.Integrity, Option[u16]) = match stun_ice.attrs(packet, mut fields) {
+    ): (
+        stun_ice.Integrity,
+        Option[u16],
+    ) = match stun_ice.attrs_with(packet, strict_trailers, mut fields) {
         Ok(i) => (i, None),
         Error(UnknownRequired(kind)) => (integrity_of(fields), Some(kind)),
         Error(
@@ -337,34 +349,40 @@ fn request_of(packet: Bytes, mut fields: List[stun_ice.Attr]) -> Option[Request]
     Some(r)
 }
 
-/// PASSWORD-ALGORITHMS as this relay offers it: SHA-256, then MD5, each with no parameters.
-pub fn offered_algorithms() -> Bytes {
-    b"\x00\x02\x00\x00\x00\x01\x00\x00"
+/// The PASSWORD-ALGORITHMS value of every challenge under these settings.
+fn offered_algorithms(order: PasswordAlgorithms, require_sha256: bool) -> Bytes {
+    if require_sha256 {
+        return algorithm_value(Sha256)
+    }
+    match order {
+        Sha256First => b"\x00\x02\x00\x00\x00\x01\x00\x00",
+        Md5First => b"\x00\x01\x00\x00\x00\x02\x00\x00",
+        Md5Only => algorithm_value(Md5),
+    }
 }
 
-/// Step 3: None is a bid-down (400); Some((algorithm, legacy)).
-fn algorithm_of(packet: Bytes, r: Request) -> Option[(Algorithm, bool)] {
+/// The algorithm a request selects, by RFC 8489 section 9.2.4: Legacy has neither attribute
+/// and is MD5; Altered does not repeat the offer, or selects outside it.
+type Selected = Negotiated(Algorithm) | Legacy | Altered
+
+fn algorithm_of(g: Gate, packet: Bytes, r: Request) -> Selected {
     match (r.algorithms, r.algorithm) {
-        (None, None) => Some((Md5, true)),
-        (Some(list_range), Some(one)) => {
-            if list.compare_bytes(
-                list.slice(packet, list_range.lo, list_range.hi),
-                offered_algorithms(),
-            )
-                != Equal
+        (None, None) => Legacy,
+        (Some(l), Some(one)) => {
+            if list.compare_bytes(list.slice(packet, l.lo, l.hi), g.offer) != Equal
                 || one.hi - one.lo != 4 {
-                return None
+                return Altered
             }
             let number: u32 = list.word_be(packet, one.lo)
-            if number == 0x00020000 {
-                Some((Sha256, false))
-            } else if number == 0x00010000 {
-                Some((Md5, false))
+            if number == 0x00020000 && g.c.password_algorithms != Md5Only {
+                Negotiated(Sha256)
+            } else if number == 0x00010000 && !g.c.require_sha256 {
+                Negotiated(Md5)
             } else {
-                None
+                Altered
             }
         },
-        _ => None,
+        _ => Altered,
     }
 }
 
@@ -392,9 +410,9 @@ fn challenge_builder(
     if challenge_attrs {
         stun_ice.add(mut b, stun_ice.REALM, g.c.realm, mut out) ?=> Wire
         let mut n: Bytes = list.with_capacity(NONCE_LEN)
-        nonce(g.nonce_key, now.mono_ns, stream_of(o), local, o.client, mut n)?
+        nonce(g.nonce_key, g.offer, now.mono_ns, stream_of(o), local, o.client, mut n)?
         stun_ice.add(mut b, stun_ice.NONCE, n, mut out) ?=> Wire
-        stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, offered_algorithms(), mut out) ?=> Wire
+        stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, g.offer, mut out) ?=> Wire
     }
     Ok(b)
 }
@@ -492,7 +510,7 @@ pub fn admit(
         return Error(Clock)
     }
     g.last_ns = now.mono_ns
-    let Some(r) = request_of(packet, mut fields) else {
+    let Some(r) = request_of(packet, g.c.strict_trailers, mut fields) else {
         g.counts.malformed += 1
         return Ok(Dropped)
     }
@@ -512,9 +530,39 @@ pub fn admit(
     if !has_name || !r.realm {
         return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
     }
-    // 3. Bid-down prevention.
-    let Some((algorithm, legacy)) = algorithm_of(packet, r) else {
-        return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
+    // 3. Bid-down prevention. The nonce authenticates the offer it was sent with, so a nonce
+    // from another offer is stale rather than altered.
+    let (algorithm, legacy): (Algorithm, bool) = match algorithm_of(g, packet, r) {
+        Negotiated(a) => {
+            if g.c.require_sha256 && r.integrity == Sha1 {
+                return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
+            }
+            (a, false)
+        },
+        Legacy => {
+            if g.c.require_sha256 {
+                return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+            }
+            (Md5, true)
+        },
+        Altered => {
+            let ours = nonce_time(
+                g.nonce_key,
+                g.offer,
+                packet,
+                n.lo,
+                n.hi,
+                stream_of(o),
+                local,
+                o.client,
+            )?
+            let (code, attrs) = if ours == None {
+                (438u16, true)
+            } else {
+                (400u16, false)
+            }
+            return challenge_reply(mut g, r, code, attrs, now, o, local, mut out, mut scratch)
+        },
     }
     // 4. USERHASH (not offered), the username grammar, expiry and revocation.
     if r.userhash {
@@ -534,7 +582,16 @@ pub fn admit(
     }
     // 5. The nonce was issued to this 5-tuple, and not after the current clock.
     let now_ms = now.mono_ns / 1000000
-    let issued = nonce_time(g.nonce_key, packet, n.lo, n.hi, stream_of(o), local, o.client)?
+    let issued = nonce_time(
+        g.nonce_key,
+        g.offer,
+        packet,
+        n.lo,
+        n.hi,
+        stream_of(o),
+        local,
+        o.client,
+    )?
     let Some(t) = issued else {
         return challenge_reply(mut g, r, 438, true, now, o, local, mut out, mut scratch)
     }
@@ -568,7 +625,12 @@ pub fn admit(
         },
     }
     // 7. Integrity, strongest tag first; then any unknown comprehension-required attribute.
-    match stun_ice.verify_key(packet, Long(secret.share(key)), mut scratch) {
+    match stun_ice.verify_key_with(
+        packet,
+        Long(secret.share(key)),
+        g.c.strict_trailers,
+        mut scratch,
+    ) {
         Ok(_) => (),
         Error(
             BadIntegrity,

@@ -3,6 +3,8 @@ const POOL_1: Addr = Addr(ip: V4(192, 0, 2, 100), port: 50000)
 
 const POOL_2: Addr = Addr(ip: V4(192, 0, 2, 100), port: 50002)
 
+const RELAYED_3: Addr = Addr(ip: V4(192, 0, 2, 100), port: 50004)
+
 const HOST_C: Addr = Addr(ip: V4(203, 0, 113, 6), port: 40000)
 
 const HOST_D: Addr = Addr(ip: V4(203, 0, 113, 7), port: 40000)
@@ -172,6 +174,85 @@ fn allocation_password_algorithm() -> Result[(), turn.TurnError] {
         )
         if code_of(exchange(mut rl, at(1002), rnd, origin, matching)) != 0 {
             fail("the original password algorithm no longer works")
+        }
+    }
+    Ok(())
+}
+
+/// An Allocate that repeats offer and selects algorithm, or has neither attribute.
+fn allocate_with(low: u64, nonce: Bytes, offer: Bytes, selected: Option[turn.Algorithm]) -> Bytes {
+    let mut out = buffer(512)
+    let mut scratch = buffer(512)
+    let tx = stun_ice.Transaction(high: 0x01020304, low: low)
+    let mut b = result.unwrap(stun_ice.start(stun_ice.ALLOCATE, Request, tx, mut out))
+    result.unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
+    add_credentials(mut b, username(), nonce, 0, mut out)
+    let (key, tag): (Secret[Bytes], stun_ice.Integrity) = if let Some(algorithm) = selected {
+        add_algorithms(mut b, offer, algorithm, mut out)
+        (user_key(algorithm), Sha256)
+    } else {
+        (user_key(Md5), Sha1)
+    }
+    let n = result.unwrap(stun_ice.finish(take b, tag, Long(take key), false, mut out, mut scratch))
+    list.truncate(mut out, n)
+    out
+}
+
+/// bug: drop the operator's order or require_sha256 between the settings and the challenge,
+/// or admit an algorithm the relay did not offer.
+/// oracle: RFC 8489 section 9.2.4 by hand. A client without the attributes is MD5; under
+/// require_sha256 it gets the 401 an RFC 5389 client reports as refused credentials.
+@test
+fn relay_algorithm_offer() -> Result[(), turn.TurnError] {
+    let limits = std.data.Limits(
+        input_bytes: 1024,
+        depth: 16,
+        nodes: 128,
+        collection: 32,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let rnd = provide.random(115)
+    // settings, offer, then the answers to no attributes, SHA-256 and MD5.
+    let rows: List[
+        (Bytes, Bytes, u16, u16, u16),
+    ] = [
+        (b"turn.RelaySettings()", b"\x00\x02\x00\x00\x00\x01\x00\x00", 0, 0, 0),
+        (
+            b"turn.RelaySettings(password_algorithms: Some(Md5First))",
+            b"\x00\x01\x00\x00\x00\x02\x00\x00",
+            0,
+            0,
+            0,
+        ),
+        (b"turn.RelaySettings(password_algorithms: Some(Md5Only))", b"\x00\x01\x00\x00", 0, 400, 0),
+        (b"turn.RelaySettings(require_sha256: Some(true))", b"\x00\x02\x00\x00", 401, 0, 400),
+    ]
+    for (input, offered, legacy, sha256, md5) in rows {
+        let settings = result.unwrap(turn.read_relay_settings(input, limits))
+        let mut rl = new_relay(
+            turn.relay_config(b"example.org", settings),
+            list_of3(POOL_1, POOL_2, RELAYED_3),
+            115,
+        )
+        let answers: List[
+            (Addr, Option[turn.Algorithm], u16),
+        ] = [(HOST_A, None, legacy), (HOST_C, Some(Sha256), sha256), (HOST_D, Some(Md5), md5)]
+        for (host_addr, selected, want) in answers {
+            let o = udp(host_addr)
+            let challenge = exchange(mut rl, at(1000), rnd, o, bare(7))
+            if list.compare_bytes(value_of(challenge, stun_ice.PASSWORD_ALGORITHMS), offered)
+                != Equal {
+                fail("the challenge does not carry the configured offer")
+            }
+            let nonce = value_of(challenge, stun_ice.NONCE)
+            let packet = allocate_with(1, nonce, offered, selected)
+            if code_of(exchange(mut rl, at(1000), rnd, o, packet)) != want {
+                fail("an algorithm was answered against the relay's settings")
+            }
         }
     }
     Ok(())
@@ -450,7 +531,7 @@ fn relay_settings_before_admission(tasks: Tasks) -> Result[(), turn.TurnError] w
         input_bytes: 1024,
         depth: 16,
         nodes: 128,
-        collection: 16,
+        collection: 32,
         decoded_bytes: 1024,
         comparison_bytes: 1024,
         diagnostics: 1,
@@ -516,6 +597,10 @@ fn relay_settings_before_admission(tasks: Tasks) -> Result[(), turn.TurnError] w
     bad = clone(c)
     bad.idle_timeout = 3599999
     require_relay_refusal(bad, IdleTimeoutBelowLifetimeMax)
+    bad = clone(c)
+    bad.password_algorithms = Md5Only
+    bad.require_sha256 = true
+    require_relay_refusal(bad, AlgorithmConflict)
     bad = clone(c)
     bad.sources = 0
     require_relay_refusal(bad, Sources)
@@ -788,6 +873,74 @@ fn unsupported_answers() -> Result[(), turn.TurnError] {
     )
     if code_of(exchange(mut rl, at(2000), rnd, udp(HOST_C), ignored)) != 0 {
         fail("SOFTWARE, ICMP or ACCESS-TOKEN not ignored")
+    }
+    Ok(())
+}
+
+/// packet with one more attribute after its integrity, which nothing authenticates.
+fn with_trailer(packet: Bytes, attribute: Bytes) -> Bytes {
+    let mut out = copy_of(packet)
+    list.append(mut out, attribute)
+    let body: u16 = int.narrow(list.len(out) - 20)
+    list.set_word_be(mut out, 2, body)
+    out
+}
+
+/// bug: act on an attribute outside the integrity tag, or refuse the request for it when
+/// strict_trailers is off.
+/// oracle: RFC 8489 section 9: attributes after MESSAGE-INTEGRITY-SHA256 other than
+/// FINGERPRINT are ignored. A Refresh without LIFETIME asks for the 600 s default, and
+/// PEER_2 as an XOR-PEER-ADDRESS is hand-written.
+@test
+fn unauthenticated_trailers() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(116)
+    for strict in [false, true] {
+        let mut c = relay_config()
+        c.strict_trailers = strict
+        let mut rl = new_relay(take c, list_of1(POOL_1), 116)
+        let o = udp(HOST_A)
+        let nonce = nonce_for(mut rl, at(1000), rnd, o)
+        let alloc = alice(stun_ice.ALLOCATE, 1, nonce, list_of1(udp_transport()))
+        if code_of(exchange(mut rl, at(1000), rnd, o, alloc)) != 0 {
+            fail("Allocate refused")
+        }
+        let ends = with_trailer(
+            alice(stun_ice.REFRESH, 2, nonce, list.new()),
+            b"\x00\x0d\x00\x04\x00\x00\x00\x00",
+        )
+        let opens = with_trailer(
+            alice(
+                stun_ice.CREATE_PERMISSION,
+                3,
+                nonce,
+                list_of1(Xor(stun_ice.XOR_PEER_ADDRESS, PEER_1)),
+            ),
+            b"\x00\x12\x00\x08\x00\x01\x02\x3a\xe7\x21\xc0\x40",
+        )
+        if strict {
+            for packet in [ends, opens] {
+                let mut out = buffer(0)
+                let Nothing = offer(mut rl, at(1001), rnd, o, packet, mut out) else {
+                    fail("strict_trailers answered a request with a trailing attribute")
+                }
+            }
+        } else {
+            if lifetime_in(exchange(mut rl, at(1001), rnd, o, ends)) != 600 {
+                fail("a LIFETIME outside the tag changed the refresh")
+            }
+            if code_of(exchange(mut rl, at(1001), rnd, o, opens)) != 0 {
+                fail("a trailing XOR-PEER-ADDRESS refused the request")
+            }
+        }
+        let counts = turn.relay_counts(rl)
+        let permitted = if strict {
+            0u64
+        } else {
+            1u64
+        }
+        if counts.allocations != 1 || counts.permissions != permitted {
+            fail("an attribute outside the tag changed the relay's state")
+        }
     }
     Ok(())
 }

@@ -1,10 +1,12 @@
-// The Hirsel end that interop.py runs on loopback against coturn and Pion (TURN slice U7).
+// The Hirsel end that interop.py runs on loopback against independent TURN peers.
 // Usage:
-//   interop client udp|tcp SERVER_PORT USERNAME PASSWORD PEER_PORT
-//   interop relay REALM
+//   interop client udp|tcp SERVER_PORT USERNAME PASSWORD PEER_PORT SETTINGS
+//   interop relay REALM SETTINGS
+// SETTINGS is a turn.ClientSettings or turn.RelaySettings document.
 // client: allocates on the server, permits and then binds the peer, and sends numbered
 // payloads until one went as a Send indication and one as ChannelData and both came back.
-// Stdout: `allocated <relayed port>`, `sent send|channel <payload hex>`, `echo <payload hex>`, `done`.
+// Stdout: `allocated <relayed port>`, `sent send|channel <payload hex>`, `echo <payload hex>`, `done`, or
+// `closed` when the client gives up on the server.
 // relay: one relay on a UDP port and a TCP listener on the same port, with one pool address.
 // Stdout: `listening <port>`, `user <username>`, `password <password>` (minted for an hour),
 // then `allocated <count>` whenever the live allocation count changes.
@@ -173,6 +175,20 @@ fn payload(k: u64) -> Bytes {
     p
 }
 
+fn document_limits() -> std.data.Limits {
+    std.data.Limits(
+        input_bytes: 4096,
+        depth: 16,
+        nodes: 128,
+        collection: 32,
+        decoded_bytes: 4096,
+        comparison_bytes: 4096,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+}
+
 type Link = Datagrams(UdpSocket) | Connection(ReadHalf, WriteHalf, Bytes, turn.Framer)
 
 fn client_send(mut link: Link, server: Addr, data: Bytes) waits {
@@ -192,7 +208,9 @@ fn run_client(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
     let peer = std.net.localhost(peer_port)
     let start = host.mono_ns(clock)
     let deadline = start + 30 * SECOND
-    let mut c = turn.client_defaults()
+    let settings = result
+        .unwrap(turn.read_client_settings(string.as_bytes(argument(a, 6)), document_limits()))
+    let mut c = turn.client_config(settings)
     let mut link: Link = if tcp {
         c.transport = Stream
         let socket = result.unwrap(host.connect(n, server, At(clock, deadline)))
@@ -282,7 +300,12 @@ fn run_client(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
         let mut wake = now + 10 * MS
         loop {
             let mut o = zeros(512)
-            match result.unwrap(turn.poll(mut cl, now_of(clock), r, mut o)) {
+            let polled = turn.poll(mut cl, now_of(clock), r, mut o)
+            if let Error(Closed(_)) = polled {
+                say(out, "closed")
+                return
+            }
+            match result.unwrap(polled) {
                 Send(k) => client_send(mut link, server, list.slice(o, 0, k)),
                 WakeAt(t) => {
                     wake = order.min(wake, t)
@@ -398,13 +421,15 @@ fn run_relay(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) waits {
     let mut password: Bytes = list.new()
     result
         .unwrap(turn.mint(master, now_of(clock).unix_s + 3600, b"pion", mut username, mut password))
-    let mut c = turn.relay_defaults(realm)
+    let settings = result
+        .unwrap(turn.read_relay_settings(string.as_bytes(argument(a, 2)), document_limits()))
+    let mut c = turn.relay_config(realm, settings)
     let mut allow: List[turn.Allow] = list.new()
     list.push(
         mut allow,
         turn.Allow(
             prefix: turn.Prefix(ip: std.net.LOCALHOST_V4, bits: 32),
-            ports_lo: 1,
+            ports_lo: 0,
             ports_hi: 65535,
         ),
     )

@@ -34,6 +34,9 @@ pub type PeerPolicy: send {
 }
 
 pub type RelayConfig: send {
+    password_algorithms: PasswordAlgorithms,
+    require_sha256: bool,
+    strict_trailers: bool,
     realm: Bytes,
     lifetime_s: u32,
     lifetime_max_s: u32,
@@ -53,6 +56,15 @@ pub type RelayConfig: send {
 }
 
 pub type RelaySettings: send {
+    /// Default Sha256First. Md5First and Md5Only change what a 401 or 438 offers, and an
+    /// RFC 8489 client takes the first algorithm it supports.
+    password_algorithms: Option[PasswordAlgorithms],
+    /// Default false. True offers only SHA-256 and answers a client without RFC 8489
+    /// password algorithms with 401. With Md5Only it refuses with AlgorithmConflict.
+    require_sha256: Option[bool],
+    /// Default false: attributes after the integrity attribute are ignored
+    /// (RFC 8489 sections 14.5 and 14.6). True drops a message that has one.
+    strict_trailers: Option[bool],
     /// Default 600 seconds and minimum positive allocation grant. Zero refuses with Lifetime.
     lifetime_s: Option[u32],
     /// Default 3,600 seconds. A maximum below the default grant refuses with LifetimeMax.
@@ -93,7 +105,8 @@ pub type RelaySettings: send {
 }
 
 pub type RelaySettingsError: key =
-    Lifetime
+    AlgorithmConflict
+    | Lifetime
     | LifetimeMax
     | NonceLifetime
     | CredentialLifetime
@@ -213,6 +226,9 @@ pub fn relay_defaults(realm: Bytes) -> RelayConfig {
     list.append(mut name, realm)
     RelayConfig(
         realm: take name,
+        password_algorithms: Sha256First,
+        require_sha256: false,
+        strict_trailers: false,
         lifetime_s: 600,
         lifetime_max_s: 3600,
         nonce_s: 600,
@@ -233,6 +249,9 @@ pub fn relay_defaults(realm: Bytes) -> RelayConfig {
 
 pub fn relay_config(realm: Bytes, settings: RelaySettings) -> RelayConfig {
     let mut d = relay_defaults(realm)
+    d.password_algorithms = defaulted(settings.password_algorithms, d.password_algorithms)
+    d.require_sha256 = defaulted(settings.require_sha256, d.require_sha256)
+    d.strict_trailers = defaulted(settings.strict_trailers, d.strict_trailers)
     d.lifetime_s = defaulted(settings.lifetime_s, d.lifetime_s)
     d.lifetime_max_s = defaulted(settings.lifetime_max_s, d.lifetime_max_s)
     d.nonce_s = defaulted(settings.nonce_s, d.nonce_s)
@@ -281,6 +300,9 @@ pub fn check_relay(c: RelayConfig) -> Result[(), TurnError] {
     }
     if c.idle_timeout / 1000u32 < c.lifetime_max_s {
         return Error(RelaySetting(IdleTimeoutBelowLifetimeMax))
+    }
+    if c.require_sha256 && c.password_algorithms == Md5Only {
+        return Error(RelaySetting(AlgorithmConflict))
     }
     check_gate_settings(c.nonce_s, c.credential_max_s, c.sources) ?=> RelaySetting
     if !policy_ok(c.policy) {
@@ -367,6 +389,9 @@ pub fn relay(
     let mut realm: Bytes = list.with_capacity(list.len(c.realm))
     list.append(mut realm, c.realm)
     let gc = GateConfig(
+        password_algorithms: c.password_algorithms,
+        require_sha256: c.require_sha256,
+        strict_trailers: c.strict_trailers,
         realm: take realm,
         nonce_s: c.nonce_s,
         credential_max_s: c.credential_max_s,

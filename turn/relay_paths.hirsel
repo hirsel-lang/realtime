@@ -393,7 +393,7 @@ fn send_indication(mut r: Relay, o: Origin, h: stun_ice.Header, packet: Bytes) -
         return Nothing
     }
     list.clear(mut r.fields)
-    let parsed = match stun_ice.attrs(packet, mut r.fields) {
+    let parsed = match stun_ice.attrs_with(packet, r.c.strict_trailers, mut r.fields) {
         Ok(_) => h.method == stun_ice.SEND && !has(r.fields, stun_ice.DONT_FRAGMENT),
         Error(_) => false,
     }

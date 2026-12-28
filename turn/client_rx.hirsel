@@ -49,34 +49,52 @@ fn find_tx(c: Client, id: stun_ice.Transaction, method: u16) -> Option[u64] {
     None
 }
 
-fn owned(b: Bytes, v: stun_ice.Range) -> Bytes {
-    let mut out: Bytes = list.with_capacity(v.hi - v.lo)
-    list.append(mut out, list.slice(b, v.lo, v.hi))
-    out
-}
-
-/// The algorithm a PASSWORD-ALGORITHMS value lets this client use: SHA-256 when listed,
-/// else MD5 when listed, else None.
-fn pick_algorithm(packet: Bytes, v: stun_ice.Range) -> Option[Algorithm] {
+/// The first supported algorithm of a PASSWORD-ALGORITHMS value in the server's order, or
+/// held when the list still has it. None when the list is malformed or offers neither.
+fn pick_algorithm(
+    packet: Bytes,
+    v: stun_ice.Range,
+    require_sha256: bool,
+    held: Option[Algorithm],
+) -> Option[Algorithm] {
     let mut at = v.lo
-    let mut md5 = false
+    let mut choice: Option[Algorithm] = None
     while at + 4 <= v.hi {
         let alg: u16 = list.word_be(packet, at)
         let plen: u16 = list.word_be(packet, at + 2)
-        let wide: u64 = int.widen(plen)
-        if alg == 2 {
-            return Some(Sha256)
+        let offered: Option[Algorithm] = if plen != 0 {
+            None
+        } else if alg == 2 {
+            Some(Sha256)
+        } else if alg == 1 && !require_sha256 {
+            Some(Md5)
+        } else {
+            None
         }
-        if alg == 1 {
-            md5 = true
+        if offered != None && (choice == None || offered == held) {
+            choice = offered
         }
-        at = at + 4 + ((wide + 3) & 0xfffffffffffffffc)
+        at = at + 4 + padded(int.widen(plen))
     }
-    if md5 {
-        Some(Md5)
+    if at == v.hi {
+        choice
     } else {
         None
     }
+}
+
+/// RFC 8489 section 9.2.5: the nonce cookie promises PASSWORD-ALGORITHMS and it is absent.
+fn missing_offer(packet: Bytes, fields: List[stun_ice.Attr]) -> bool {
+    let Some(n) = find(fields, stun_ice.NONCE) else {
+        return false
+    }
+    if let Some(cookie) = cookie_of(packet, n.lo, n.hi) {
+        if let None = find(fields, stun_ice.PASSWORD_ALGORITHMS) {
+            return cookie.algorithms
+        }
+        return false
+    }
+    n.hi - n.lo >= COOKIE && list.starts_with_at(packet, n.lo, cookie_prefix())
 }
 
 /// Whether packet's integrity attribute verifies under key.
@@ -86,8 +104,8 @@ fn tag_holds(mut c: Client, packet: Bytes, take key: Secret[Bytes]) -> Result[bo
         list.try_reserve(mut c.scratch, list.len(packet) - have) ?=> Capacity
         list.fill(mut c.scratch, list.len(packet), 0)
     }
-    match stun_ice.verify_key(packet, Long(take key), mut c.scratch) {
-        Ok(_) => Ok(true),
+    match stun_ice.verify_key_with(packet, Long(take key), c.c.strict_trailers, mut c.scratch) {
+        Ok(used) => Ok(!c.c.require_sha256 || used != Sha1),
         Error(Mac(e)) => Error(Mac(e)),
         Error(
             stun_ice.BadHeader
@@ -108,9 +126,7 @@ fn tag_holds(mut c: Client, packet: Bytes, take key: Secret[Bytes]) -> Result[bo
 /// retry needs. BadTag: it carries an integrity attribute its own realm's key refuses.
 type Challenge = Taken | Unusable | BadTag
 
-/// A 401 or 438 to a request without integrity: take REALM, NONCE and the algorithm,
-/// derive the key once for that realm and algorithm, check any integrity attribute the
-/// challenge carries under that key, and retry tx.
+/// A first challenge uses the offered key. A stale response was checked with the previous key.
 fn take_challenge(
     mut c: Client,
     i: u64,
@@ -118,47 +134,56 @@ fn take_challenge(
     fields: List[stun_ice.Attr],
     integrity: stun_ice.Integrity,
 ) -> Result[Challenge, TurnError] {
-    let (Some(realm), Some(n)) = (find(fields, stun_ice.REALM), find(fields, stun_ice.NONCE)) else {
+    let Some(n) = find(fields, stun_ice.NONCE) else {
         return Ok(Unusable)
+    }
+    let stale = c.txs[i].authed
+    let realm = find(fields, stun_ice.REALM)
+    let realm_len = if let Some(v) = realm {
+        if stale && list.compare_bytes(c.realm, list.slice(packet, v.lo, v.hi)) != Equal {
+            return Ok(Unusable)
+        }
+        v.hi - v.lo
+    } else {
+        if !stale {
+            return Ok(Unusable)
+        }
+        list.len(c.realm)
     }
     let cookie = match cookie_of(packet, n.lo, n.hi) {
         Some(k) => k,
         None => Cookie(algorithms: false, anonymity: false),
     }
-    let listed = if cookie.algorithms {
-        // RFC 8489 section 9.2.5: the bit without the attribute is a bid-down.
-        let Some(l) = find(fields, stun_ice.PASSWORD_ALGORITHMS) else {
-            return Ok(Unusable)
-        }
-        Some(l)
-    } else {
-        if c.seen_algorithms {
-            return Ok(Unusable)
-        }
-        None
-    }
+    let listed = find(fields, stun_ice.PASSWORD_ALGORITHMS)
+    let mut offer_len = 0u64
     let algorithm = if let Some(l) = listed {
-        let Some(a) = pick_algorithm(packet, l) else {
+        let held = if stale {
+            Some(c.algorithm)
+        } else {
+            None
+        }
+        let Some(a) = pick_algorithm(packet, l, c.c.require_sha256, held) else {
             return Ok(Unusable)
         }
+        offer_len = l.hi - l.lo
         a
     } else {
+        if c.c.require_sha256 || list.len(c.algorithms) != 0 {
+            return Ok(Unusable)
+        }
         Md5
     }
-    let realm_bytes = list.slice(packet, realm.lo, realm.hi)
-    let same_key = if let Some(_) = c.key {
-        algorithm == c.algorithm && list.compare_bytes(c.key_realm, realm_bytes) == Equal
-    } else {
-        false
+    if request_space(c, realm_len, n.hi - n.lo, offer_len) > request_max(c) {
+        return Ok(Unusable)
     }
-    // Derive before changing anything, so a refusal leaves the client as it was and the
-    // same 401 can be received again (TURN-3: Capacity is not fatal).
-    let key: Option[Secret[Bytes]] = if same_key {
+    let key = if stale && algorithm == c.algorithm {
         None
+    } else if let Some(v) = realm {
+        Some(client_key(c.password, c.username, list.slice(packet, v.lo, v.hi), algorithm)?)
     } else {
-        Some(client_key(c.password, c.username, realm_bytes, algorithm)?)
+        Some(client_key(c.password, c.username, c.realm, algorithm)?)
     }
-    if integrity != NoIntegrity {
+    if !stale && integrity != NoIntegrity {
         let mut checking: Option[Secret[Bytes]] = None
         if let Some(k) = key {
             checking = Some(secret.share(k))
@@ -175,19 +200,20 @@ fn take_challenge(
     list.clear(mut c.algorithms)
     if let Some(l) = listed {
         list.append(mut c.algorithms, list.slice(packet, l.lo, l.hi))
-        c.seen_algorithms = true
     }
     c.anonymity = cookie.anonymity
     list.clear(mut c.nonce)
     list.append(mut c.nonce, list.slice(packet, n.lo, n.hi))
     if let Some(take k) = key {
-        list.clear(mut c.realm)
-        list.append(mut c.realm, realm_bytes)
+        if let Some(v) = realm {
+            list.clear(mut c.realm)
+            list.append(mut c.realm, list.slice(packet, v.lo, v.hi))
+        }
         c.key = Some(take k)
-        c.key_realm = owned(packet, realm)
         c.algorithm = algorithm
         c.derivations += 1
     }
+    c.txs[i].stale = stale
     c.txs[i].authed = true
     c.txs[i].fresh = true
     Ok(Taken)
@@ -296,6 +322,18 @@ fn failed(mut c: Client, i: u64, code: u16, now_ns: u64) -> Result[Received, Tur
     }
 }
 
+/// RFC 8489 section 9.2.5: a response to transaction i whose integrity is wrong or missing.
+/// A datagram is discarded and the transaction goes on; over a stream it ends at once.
+fn tampered(mut c: Client, i: u64, now_ns: u64) -> Result[Received, TurnError] {
+    c.discards.tampered += 1
+    if c.c.transport == Stream {
+        abandon(mut c, i, Integrity, now_ns)?
+    } else {
+        c.txs[i].violated = true
+    }
+    Ok(Discarded)
+}
+
 fn discard_unauthenticated(mut c: Client) -> Result[Received, TurnError] {
     c.discards.unauthenticated += 1
     Ok(Discarded)
@@ -312,7 +350,7 @@ fn response(
         return Ok(Discarded)
     }
     let mut fields: List[stun_ice.Attr] = list.new()
-    let integrity = match stun_ice.attrs(packet, mut fields) {
+    let integrity = match stun_ice.attrs_with(packet, c.c.strict_trailers, mut fields) {
         Ok(k) => k,
         Error(_) => {
             c.discards.malformed += 1
@@ -329,6 +367,9 @@ fn response(
     } else {
         0u16
     }
+    if missing_offer(packet, fields) {
+        return discard_unauthenticated(mut c)
+    }
     // Every supplied integrity attribute is checked. A challenge to a request without
     // integrity is checked in take_challenge, under the key its own realm selects.
     let first_challenge = !tx.authed && (code == 401 || code == 438)
@@ -339,28 +380,18 @@ fn response(
         }
         let key = match take held {
             Some(k) => k,
-            None => {
-                if tx.authed {
-                    return discard_unauthenticated(mut c)
-                }
-                c.discards.tampered += 1
-                return Ok(Discarded)
-            },
+            None => return tampered(mut c, i, now.mono_ns),
         }
         if !tag_holds(mut c, packet, take key)? {
-            c.discards.tampered += 1
-            return Ok(Discarded)
+            return tampered(mut c, i, now.mono_ns)
         }
     }
     // Credential challenges can arrive before the server verified the request.
-    if first_challenge {
+    if first_challenge || (code == 438 && !tx.stale) {
         return match take_challenge(mut c, i, packet, fields, integrity)? {
             Taken => Ok(Control),
             Unusable => discard_unauthenticated(mut c),
-            BadTag => {
-                c.discards.tampered += 1
-                Ok(Discarded)
-            },
+            BadTag => tampered(mut c, i, now.mono_ns),
         }
     }
     // A second 401 for the same credentials is final.
@@ -368,40 +399,14 @@ fn response(
         return failed(mut c, i, 401, now.mono_ns)
     }
     if code == 438 {
-        let Some(n) = find(fields, stun_ice.NONCE) else {
-            c.discards.malformed += 1
-            return Ok(Discarded)
-        }
-        let negotiated = match cookie_of(packet, n.lo, n.hi) {
-            Some(cookie) => cookie.algorithms,
-            None => false,
-        }
-        if negotiated {
-            let Some(offer) = find(fields, stun_ice.PASSWORD_ALGORITHMS) else {
-                return discard_unauthenticated(mut c)
-            }
-            if c.seen_algorithms && pick_algorithm(packet, offer) != Some(c.algorithm) {
-                return discard_unauthenticated(mut c)
-            }
-        } else if c.seen_algorithms {
-            return discard_unauthenticated(mut c)
-        }
-        if tx.stale {
-            return failed(mut c, i, 438, now.mono_ns)
-        }
-        list.clear(mut c.nonce)
-        list.append(mut c.nonce, list.slice(packet, n.lo, n.hi))
-        c.txs[i].stale = true
-        c.txs[i].fresh = true
-        return Ok(Control)
+        return failed(mut c, i, 438, now.mono_ns)
     }
     if !tx.authed || integrity == NoIntegrity {
         if !tx.authed && h.class == Failure {
             return failed(mut c, i, code, now.mono_ns)
         }
         if tx.authed && code != 400 {
-            c.discards.tampered += 1
-            return Ok(Discarded)
+            return tampered(mut c, i, now.mono_ns)
         }
         return discard_unauthenticated(mut c)
     }
@@ -414,7 +419,7 @@ fn response(
 
 fn data_indication(mut c: Client, packet: Bytes) -> Result[Received, TurnError] {
     let mut fields: List[stun_ice.Attr] = list.new()
-    let Ok(_) = stun_ice.attrs(packet, mut fields) else {
+    let Ok(_) = stun_ice.attrs_with(packet, c.c.strict_trailers, mut fields) else {
         c.discards.malformed += 1
         return Ok(Discarded)
     }

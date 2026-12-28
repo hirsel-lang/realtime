@@ -83,8 +83,17 @@ fn long_key_vector(mut scratch: Bytes) -> Result[(), stun_ice.Error] {
     // Move the published REALM field after MESSAGE-INTEGRITY without changing their bytes.
     list.copy_from_slice(mut out, 76, list.slice(packet, 92, 116))
     list.copy_from_slice(mut out, 100, list.slice(packet, 76, 92))
-    if let Error(BadAttribute(0x0014)) = stun_ice.attrs(out, mut fields) {} else {
-        fail("REALM after MESSAGE-INTEGRITY accepted")
+    list.clear(mut fields)
+    if stun_ice.attrs(out, mut fields)? != Sha1 {
+        fail("REALM after integrity hid MESSAGE-INTEGRITY")
+    }
+    for field in fields {
+        if field.kind == stun_ice.REALM {
+            fail("REALM after integrity reached a credential consumer")
+        }
+    }
+    if let Error(BadAttribute(0x0014)) = stun_ice.attrs_with(out, true, mut fields) {} else {
+        fail("strict mode accepted a trailing REALM")
     }
     list.copy_from_slice(mut out, 0, packet)
     list.set_word_be(mut out, 20, 0x7777u16)
@@ -302,6 +311,22 @@ fn lite_nat_rebinding(tasks: Tasks) -> Result[(), stun_ice.IceError] waits {
     }
     if let Some(_) = stun_ice.lite_selected(agent, 1) {
         fail("an ordinary connectivity check nominated a path")
+    }
+    let mut trailing: Bytes = list.new()
+    list.append(mut trailing, list.slice(lite_probe(), 0, 80))
+    list.append(mut trailing, b"\x00\x25\x00\x00\x80\x28\x00\x04")
+    list.set_word_be(mut trailing, 2, 72u16)
+    list.put_word_be(mut trailing, 0x67304166u32)
+    let peer = Addr(ip: peer_ip, port: 46000)
+    let _ = stun_ice.lite_receive(mut agent, base, peer, trailing, mut output, mut scratch)?
+    if let Some(_) = stun_ice.lite_selected(agent, 1) {
+        fail("a USE-CANDIDATE outside the authenticated prefix selected a path")
+    }
+    stun_ice.lite_strict_trailers(mut agent, true)
+    if let Error(
+        Wire(BadAttribute(0x0025)),
+    ) = stun_ice.lite_receive(mut agent, base, peer, trailing, mut output, mut scratch) {} else {
+        fail("strict ICE accepted a trailing USE-CANDIDATE")
     }
     // RFC 8445 section 7.3.1.2: a Controlled peer must not send USE-CANDIDATE.
     if let Error(

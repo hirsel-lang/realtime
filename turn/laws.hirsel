@@ -45,6 +45,9 @@ fn at(ms: u64) -> turn.Now {
 
 fn config() -> turn.GateConfig {
     turn.GateConfig(
+        password_algorithms: Sha256First,
+        require_sha256: false,
+        strict_trailers: false,
         realm: b"example.org",
         nonce_s: 600,
         credential_max_s: 86400,
@@ -112,6 +115,16 @@ fn value_of(packet: Bytes, kind: u16) -> Bytes {
     copy_of(list.slice(packet, v.lo, v.hi))
 }
 
+fn add_algorithms(mut b: stun_ice.Builder, offer: Bytes, selected: turn.Algorithm, mut out: Bytes) {
+    result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, offer, mut out))
+    let one = if selected == Sha256 {
+        b"\x00\x02\x00\x00"
+    } else {
+        b"\x00\x01\x00\x00"
+    }
+    result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, one, mut out))
+}
+
 fn add_credentials(mut b: stun_ice.Builder, name: Bytes, nonce: Bytes, algs: u8, mut out: Bytes) {
     result.unwrap(stun_ice.add(mut b, USERNAME, name, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REALM, b"example.org", mut out))
@@ -130,10 +143,7 @@ fn add_credentials(mut b: stun_ice.Builder, name: Bytes, nonce: Bytes, algs: u8,
         result
             .unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x02\x00\x00", mut out))
     } else if algs == 3 {
-        result
-            .unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, b"\x00\x01\x00\x00", mut out))
-        result
-            .unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHM, b"\x00\x01\x00\x00", mut out))
+        add_algorithms(mut b, b"\x00\x01\x00\x00", Md5, mut out)
     }
 }
 
@@ -382,8 +392,8 @@ fn challenge_for(
     take key: Option[Secret[Bytes]],
 ) -> Bytes {
     let h = result.unwrap(stun_ice.header(first_msg))
-    let mut out = buffer(512)
-    let mut scratch = buffer(512)
+    let mut out = buffer(1024)
+    let mut scratch = buffer(1024)
     let mut b = result.unwrap(stun_ice.start(h.method, Failure, h.transaction, mut out))
     result.unwrap(stun_ice.add_error(mut b, code, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REALM, b"example.org", mut out))
@@ -409,8 +419,10 @@ fn first_request(mut cl: turn.Client, now: turn.Now, rnd: Random) -> Result[Byte
     Ok(out)
 }
 
-/// bug: accept an integrity-tagged challenge to an unsigned request without verifying it.
-/// oracle: TURN-5 discards a bad tag and preserves the transaction on either transport.
+/// bug: accept an integrity-tagged challenge to an unsigned request without verifying it, or
+/// report the forgery as a timeout.
+/// oracle: RFC 8489 section 9.2.5. A datagram is discarded, the transaction goes on, and one
+/// that only ever got discards signals the violation; a stream signals it at once.
 @test
 fn supplied_challenge_tag() -> Result[(), turn.TurnError] {
     let rnd = provide.random(93)
@@ -425,16 +437,17 @@ fn supplied_challenge_tag() -> Result[(), turn.TurnError] {
             let mut cl = turn.client(cfg, SERVER, username(), user_password())?
             let sent = first_request(mut cl, at(1000), rnd)?
             let mut bad = challenge_for(sent, code, nonce, offered, Some(forged_key()))
+            if over_stream {
+                let Error(Closed(Integrity)) = turn.receive(mut cl, at(1001), rnd, mut bad) else {
+                    fail("a bad tag over a stream did not end the transaction at once")
+                }
+                continue
+            }
             let mut out = buffer(512)
             let Discarded = turn.receive(mut cl, at(1001), rnd, mut bad)? else {
                 fail("a bad tag on the response to an unsigned request was accepted")
             }
-            let deadline = if over_stream {
-                40500 * MS
-            } else {
-                1500 * MS
-            }
-            if wake_of(turn.poll(mut cl, at(1001), rnd, mut out)?) != deadline
+            if wake_of(turn.poll(mut cl, at(1001), rnd, mut out)?) != 1500 * MS
                 || turn.client_discards(cl).tampered != 1 {
                 fail("a bad tag was not counted or changed the original transaction deadline")
             }
@@ -446,6 +459,133 @@ fn supplied_challenge_tag() -> Result[(), turn.TurnError] {
             let Some(_) = find(retry, stun_ice.MESSAGE_INTEGRITY_SHA256) else {
                 fail("the accepted challenge did not produce a signed retry")
             }
+        }
+    }
+    let mut once = turn.client_defaults()
+    once.rc = 1
+    once.rm = 1
+    let mut cl = turn.client(once, SERVER, username(), user_password())?
+    let sent = first_request(mut cl, at(1000), rnd)?
+    let mut bad = challenge_for(sent, 401, nonce, offered, Some(forged_key()))
+    let _ = turn.receive(mut cl, at(1001), rnd, mut bad)?
+    let mut out = buffer(512)
+    let Error(Closed(Integrity)) = turn.poll(mut cl, at(1500), rnd, mut out) else {
+        fail("a transaction with only forged responses did not signal the violation")
+    }
+    Ok(())
+}
+
+/// A PASSWORD-ALGORITHMS value of n unassigned algorithms with a five-byte parameter each,
+/// then tail.
+fn padded_offer(n: u64, tail: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    for _ in 0u64 .. n {
+        list.append(mut out, b"\x00\x09\x00\x05hello\x00\x00\x00")
+    }
+    list.append(mut out, tail)
+    out
+}
+
+/// The algorithm number the client's retry selects, or 0 when it refuses the challenge.
+fn retry_choice(
+    input: Bytes,
+    code: u16,
+    nonce: Bytes,
+    offer: Bytes,
+    rnd: Random,
+) -> Result[u32, turn.TurnError] {
+    let limits = std.data.Limits(
+        input_bytes: 1024,
+        depth: 16,
+        nodes: 128,
+        collection: 16,
+        decoded_bytes: 1024,
+        comparison_bytes: 1024,
+        diagnostics: 1,
+        validation_steps: 0,
+        validation_bytes: 0,
+    )
+    let settings = result.unwrap(turn.read_client_settings(input, limits))
+    let mut cl = turn.client(turn.client_config(settings), SERVER, username(), user_password())?
+    let mut sent = first_request(mut cl, at(1000), rnd)?
+    if code == 438 {
+        let mut before = challenge_for(sent, 401, nonce, b"\x00\x02\x00\x00\x00\x01\x00\x00", None)
+        let Control = turn.receive(mut cl, at(1001), rnd, mut before)? else {
+            fail("the client refused an offer of both algorithms")
+        }
+        sent = first_request(mut cl, at(1001), rnd)?
+    }
+    let mut packet = challenge_for(sent, code, nonce, offer, None)
+    let Control = turn.receive(mut cl, at(1002), rnd, mut packet)? else {
+        return Ok(0)
+    }
+    let retry = first_request(mut cl, at(1002), rnd)?
+    let mut scratch = buffer(4096)
+    let Some(_) = find(retry, stun_ice.PASSWORD_ALGORITHM) else {
+        let Ok(Sha1) = stun_ice.verify_key(retry, Long(user_key(Md5)), mut scratch) else {
+            fail("a retry without PASSWORD-ALGORITHM is not MD5 with MESSAGE-INTEGRITY")
+        }
+        return Ok(1)
+    }
+    if list.compare_bytes(value_of(retry, stun_ice.PASSWORD_ALGORITHMS), offer) != Equal {
+        fail("the retry did not repeat the server's list")
+    }
+    let number: u32 = list.word_be(value_of(retry, stun_ice.PASSWORD_ALGORITHM), 0)
+    let key = if number == 0x00020000 {
+        user_key(Sha256)
+    } else {
+        user_key(Md5)
+    }
+    let Ok(Sha256) = stun_ice.verify_key(retry, Long(take key), mut scratch) else {
+        fail("the retry is not signed with SHA-256 under the key of its own algorithm")
+    }
+    Ok(number >> 16)
+}
+
+/// bug: prefer SHA-256 over the server's order, stop at an unknown algorithm or its
+/// parameters, refuse a list whose echo is longer than the first request, or let a later
+/// challenge take a client that requires SHA-256 to MD5.
+/// oracle: RFC 8489 section 9.2.5's "first algorithm supported on the list", section 14.11's
+/// parameter padding, and hand-written lists. 0 is no retry.
+@test
+fn client_algorithm_choice() -> Result[(), turn.TurnError] {
+    let rnd = provide.random(47)
+    let default_mode = b"turn.ClientSettings()"
+    let required = b"turn.ClientSettings(require_sha256: Some(true))"
+    let sha256 = b"\x00\x02\x00\x00"
+    let md5 = b"\x00\x01\x00\x00"
+    let sha256_first = b"\x00\x02\x00\x00\x00\x01\x00\x00"
+    let md5_first = b"\x00\x01\x00\x00\x00\x02\x00\x00"
+    // code, whether the nonce promises a list, the list, then the choice by default and
+    // under require_sha256.
+    let rows: List[
+        (u16, bool, Bytes, u32, u32),
+    ] = [
+        (401, true, copy_of(sha256_first), 2, 2),
+        (401, true, copy_of(md5_first), 1, 2),
+        (401, true, copy_of(md5), 1, 0),
+        (401, true, copy_of(sha256), 2, 2),
+        (401, true, padded_offer(1, md5_first), 1, 2),
+        (401, true, padded_offer(40, sha256_first), 2, 2),
+        (401, true, padded_offer(1, b""), 0, 0),
+        (401, true, b"", 0, 0),
+        (401, false, b"", 1, 0),
+        (438, true, copy_of(md5_first), 2, 2),
+        (438, true, copy_of(md5), 1, 0),
+        (438, true, b"", 0, 0),
+        (438, false, b"", 0, 0),
+    ]
+    for (code, cookie, offer, by_default, when_required) in rows {
+        let nonce = if cookie {
+            b"obMatJos2gAAAf//499k954d6OL34oL9FSTvy64sA"
+        } else {
+            b"f//499k954d6OL34oL9FSTvy64sA"
+        }
+        if retry_choice(default_mode, code, nonce, offer, rnd)? != by_default {
+            fail("the client did not take the first algorithm it supports")
+        }
+        if retry_choice(required, code, nonce, offer, rnd)? != when_required {
+            fail("require_sha256 took MD5, or refused an offer of SHA-256")
         }
     }
     Ok(())
@@ -520,7 +660,22 @@ fn nonce_bound_to_tuple() -> Result[(), turn.TurnError] {
     if admit_code(mut g, at(2000), HOST_A, bad, None)? != 438 {
         fail("nonce with a forged tag accepted")
     }
-    if turn.gate_counts(g).derivations != 0 {
+    // The feature characters after the cookie: clearing the password-algorithms bit is the
+    // bid-down of RFC 8489 section 9.2.1, and the same request without the attributes is MD5.
+    let mut stripped = copy_of(n)
+    list.set_word_be(mut stripped, 9, 0x41414141u32)
+    let downgraded = request(stun_ice.ALLOCATE, 3, username(), stripped, 0, user_key(Md5), Sha1)
+    if admit_code(mut g, at(2000), HOST_A, downgraded, None)? != 438 {
+        fail("a nonce whose security features were cleared was accepted")
+    }
+    // The same nonce key under another offer, as after an operator changes the setting.
+    let mut c = config()
+    c.password_algorithms = Md5First
+    let mut reordered = new_gate(take c, 31)
+    if admit_code(mut reordered, at(2000), HOST_A, good, None)? != 438 {
+        fail("a nonce from another offer did not get a fresh challenge")
+    }
+    if turn.gate_counts(g).derivations != 0 || turn.gate_counts(reordered).derivations != 0 {
         fail("a derivation before the nonce verified")
     }
     if admit_code(mut g, at(1000 + 599999), HOST_A, good, None)? != 0 {
@@ -631,7 +786,9 @@ fn bid_down_refused() -> Result[(), turn.TurnError] {
         fail("MD5 response with MESSAGE-INTEGRITY-SHA256")
     }
     let rnd = provide.random(42)
-    let mut cl = turn.client(turn.client_defaults(), SERVER, username(), user_password())?
+    let mut only = turn.client_defaults()
+    only.require_sha256 = true
+    let mut cl = turn.client(only, SERVER, username(), user_password())?
     let first = first_request(mut cl, at(1000), rnd)?
     let challenge = challenge_for(
         first,
@@ -665,7 +822,7 @@ fn bid_down_refused() -> Result[(), turn.TurnError] {
     let authenticated = first_request(mut cl, at(1001), rnd)?
     let mut changed = challenge_for(authenticated, 438, offer_nonce, b"\x00\x01\x00\x00", None)
     let Discarded = turn.receive(mut cl, at(1002), rnd, mut changed)? else {
-        fail("client accepted a stale-nonce challenge that removed SHA-256")
+        fail("require_sha256 accepted a stale-nonce challenge that removed SHA-256")
     }
     if wake_of(turn.poll(mut cl, at(1002), rnd, mut next)?) != 1501 * MS {
         fail("client retried after the changed algorithm offer")
@@ -898,6 +1055,7 @@ fn challenge_exchange() -> Result[(), turn.TurnError] {
                         turn.Local
                             | turn.Rejected(..)
                             | turn.Timeout
+                            | turn.Integrity
                             | turn.Credentials
                             | turn.Mismatch
                             | turn.Disconnected,
@@ -993,6 +1151,7 @@ fn schedule(transport: turn.Transport, rnd: Random) -> Result[(), turn.TurnError
                         turn.Local
                             | turn.Rejected(..)
                             | turn.Timeout
+                            | turn.Integrity
                             | turn.Credentials
                             | turn.Mismatch
                             | turn.Disconnected,

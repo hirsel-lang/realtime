@@ -27,6 +27,7 @@ pub opaque type Credentials {
 }
 
 pub opaque type Lite {
+    strict_trailers: bool,
     credentials: Credentials,
     bases: List[Local],
     paths: List[Selection]
@@ -84,7 +85,7 @@ pub fn lite(take local: Credentials, take bases: List[Local]) -> Result[Lite, Ic
             list.push(mut paths, Selection(component: e.component, path: None))
         }
     }
-    Ok(Lite(credentials: take local, bases: take bases, paths: take paths))
+    Ok(Lite(strict_trailers: false, credentials: take local, bases: take bases, paths: take paths))
 }
 
 /// The heap bytes a responder of `bases` bases keeps beyond its `Lite` value and its
@@ -124,12 +125,19 @@ fn ice_username(packet: Bytes, username: Option[Range], ufrag: Bytes) -> bool {
         && ice_text(packet, colon + 1, user.hi)
 }
 
+/// Refuse a check with an attribute after its integrity attribute. Off by default: RFC 8489
+/// section 9 ignores one.
+pub fn lite_strict_trailers(mut agent: Lite, enabled: bool) {
+    agent.strict_trailers = enabled
+}
+
 fn incoming_check(
     local: Credentials,
+    strict_trailers: bool,
     packet: Bytes,
     mut scratch: Bytes,
 ) -> Result[Message, IceError] {
-    let msg = match verify(packet, local.password, mut scratch) {
+    let msg = match verify_with(packet, local.password, strict_trailers, mut scratch) {
         Ok(m) => m,
         Error(e) => {
             return Error(Wire(e))
@@ -179,7 +187,7 @@ pub fn lite_receive(
     let Some(component) = local_component(agent.bases, base) else {
         return Error(UnknownBase)
     }
-    let msg = incoming_check(agent.credentials, packet, mut scratch)?
+    let msg = incoming_check(agent.credentials, agent.strict_trailers, packet, mut scratch)?
     let n = reply_success(msg.transaction, peer, agent.credentials.password, mut out, mut scratch)?
     if msg.nominate {
         if let Some(i) = selection_index(agent.paths, component) {

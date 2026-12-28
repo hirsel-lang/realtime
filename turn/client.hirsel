@@ -10,10 +10,11 @@ const FIRST_CHANNEL: u16 = 0x4000
 
 const LAST_CHANNEL: u16 = 0x4fff
 
-/// Every request this client builds fits here; poll grows out to it.
-const REQUEST_MAX: u64 = 512
+const REQUEST_INITIAL: u64 = 512
 
 pub type ClientConfig {
+    require_sha256: bool,
+    strict_trailers: bool,
     transport: Transport,
     family: Family,
     lifetime_s: u32,
@@ -27,6 +28,13 @@ pub type ClientConfig {
 }
 
 pub type ClientSettings {
+    /// Default false: the client takes the first algorithm it supports in the server's order
+    /// (RFC 8489 section 9.2.5). True accepts only SHA-256: a challenge or a later 438 that
+    /// does not offer it, or a response signed with SHA-1, is refused.
+    require_sha256: Option[bool],
+    /// Default false: attributes after the integrity attribute are ignored
+    /// (RFC 8489 sections 14.5 and 14.6). True refuses a message that has one.
+    strict_trailers: Option[bool],
     /// Default Datagram. The other supported transport is Stream.
     transport: Option[Transport],
     /// Default V4. V6 requests an IPv6 allocation.
@@ -82,6 +90,8 @@ fn defaulted[T: plain](supplied: Option[T], default_value: T) -> T {
 pub fn client_config(settings: ClientSettings) -> ClientConfig {
     let d = client_defaults()
     ClientConfig(
+        require_sha256: defaulted(settings.require_sha256, d.require_sha256),
+        strict_trailers: defaulted(settings.strict_trailers, d.strict_trailers),
         transport: defaulted(settings.transport, d.transport),
         family: defaulted(settings.family, d.family),
         lifetime_s: defaulted(settings.lifetime_s, d.lifetime_s),
@@ -123,6 +133,7 @@ type Tx {
     id: stun_ice.Transaction,
     authed: bool,
     stale: bool,
+    violated: bool,
     fresh: bool,
     sends: u8,
     start_ns: u64
@@ -190,11 +201,9 @@ pub opaque type Client {
     realm: Bytes,
     nonce: Bytes,
     algorithms: Bytes,
-    seen_algorithms: bool,
     anonymity: bool,
     algorithm: Algorithm,
     key: Option[Secret[Bytes]],
-    key_realm: Bytes,
     derivations: u64,
     state: ClientState,
     started: bool,
@@ -212,6 +221,8 @@ pub opaque type Client {
 
 pub fn client_defaults() -> ClientConfig {
     ClientConfig(
+        require_sha256: false,
+        strict_trailers: false,
         transport: Datagram,
         family: V4,
         lifetime_s: 600,
@@ -281,8 +292,8 @@ pub fn client(
     let mut chans: List[Chan] = list.new()
     list.try_reserve(mut chans, int.widen(c.channels)) ?=> Capacity
     let mut scratch: Bytes = list.new()
-    list.try_reserve(mut scratch, REQUEST_MAX) ?=> Capacity
-    list.fill(mut scratch, REQUEST_MAX, 0)
+    list.try_reserve(mut scratch, REQUEST_INITIAL) ?=> Capacity
+    list.fill(mut scratch, REQUEST_INITIAL, 0)
     Ok(Client(
         c: c,
         server: server,
@@ -291,11 +302,9 @@ pub fn client(
         realm: list.new(),
         nonce: list.new(),
         algorithms: list.new(),
-        seen_algorithms: false,
         anonymity: false,
         algorithm: Md5,
         key: None,
-        key_realm: list.new(),
         derivations: 0,
         state: Allocating,
         started: false,
@@ -408,6 +417,7 @@ fn new_tx(c: Client, job: Job) -> Tx {
         id: stun_ice.Transaction(high: 0, low: 0),
         authed: authed,
         stale: false,
+        violated: false,
         fresh: true,
         sends: 0,
         start_ns: 0,
@@ -607,6 +617,21 @@ fn algorithm_value(a: Algorithm) -> Bytes {
     }
 }
 
+/// The largest request the transport carries: one UDP payload over IPv4, or one STUN message.
+fn request_max(c: Client) -> u64 {
+    if c.c.transport == Datagram {
+        65507
+    } else {
+        20 + 65532
+    }
+}
+
+/// Header, IPv6 ChannelBind, three credential headers, algorithm headers and SHA-256 tag.
+fn request_space(c: Client, realm: u64, nonce: u64, algorithms: u64) -> u64 {
+    let name = order.max(32u64, list.len(c.username))
+    20 + 32 + 12 + 12 + 36 + padded(name) + padded(realm) + padded(nonce) + padded(algorithms)
+}
+
 /// Write one request of job under id into out[0..n). With integrity it carries the
 /// credentials of RFC 8489 section 9.2.3, PASSWORD-ALGORITHM(S) unless processed as legacy MD5.
 fn build(
@@ -616,11 +641,9 @@ fn build(
     authed: bool,
     mut out: Bytes,
 ) -> Result[u64, TurnError] {
-    let have = list.len(out)
-    if have < REQUEST_MAX {
-        list.try_reserve(mut out, REQUEST_MAX - have) ?=> Capacity
-        list.fill(mut out, REQUEST_MAX, 0)
-    }
+    let need = request_space(c, list.len(c.realm), list.len(c.nonce), list.len(c.algorithms))
+    grow(mut out, need)?
+    grow(mut c.scratch, need)?
     let mut b = stun_ice.start(method_of(job), Request, id, mut out) ?=> Wire
     match job {
         AllocateJob => {
@@ -743,13 +766,14 @@ fn lapse_chan(mut c: Client, number: u16, now_ns: u64) {
     }
 }
 
-/// A transaction that got no answer: fatal for Allocate and Refresh, else drop its object.
-fn time_out(mut c: Client, i: u64, now_ns: u64) -> Result[(), TurnError] {
+/// A transaction that ended with no answer to act on: f closes the client for Allocate and
+/// Refresh, and the others drop their permission or channel.
+fn abandon(mut c: Client, i: u64, f: Failure, now_ns: u64) -> Result[(), TurnError] {
     let job = c.txs[i].job
     let _ = list.swap_remove(mut c.txs, i)
     match job {
-        AllocateJob => Error(fail(mut c, Timeout)),
-        RefreshJob(_) => Error(fail(mut c, Timeout)),
+        AllocateJob => Error(fail(mut c, f)),
+        RefreshJob(_) => Error(fail(mut c, f)),
         PermitJob(peer) => {
             drop_perm(mut c, peer)
             Ok(())
@@ -862,7 +886,12 @@ fn step(mut c: Client, now: Now, r: Random, mut out: Bytes) -> Result[Poll, Turn
             return Ok(Send(n))
         }
         if tx.sends >= sends_max(c) && now_ns >= tx.start_ns + deadline(c) {
-            time_out(mut c, i, now_ns)?
+            let f: Failure = if tx.violated {
+                Integrity
+            } else {
+                Timeout
+            }
+            abandon(mut c, i, f, now_ns)?
             continue
         }
         i += 1

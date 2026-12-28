@@ -518,25 +518,39 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
             return Error(string.from("binding error code did not round-trip"))
         }
     }
-    // Single-bit tamper oracle: every bit flip on a fingerprinted or authenticated packet is rejected.
+    // Single-bit tamper oracle: every bit flip on a fingerprinted or authenticated packet is
+    // rejected, except in the type of a FINGERPRINT after an integrity attribute. That makes it
+    // another unauthenticated trailer, which RFC 8489 section 9 ignores and strict refuses.
     if c.fingerprint || c.integrity != NoIntegrity {
         let mut flipped: Bytes = list.with_capacity(len)
         list.append(mut flipped, wire)
         let pos = c.flip_seed % len
         let bit: u8 = 1u8 << int.narrow((c.flip_seed / len) & 7)
         flipped[pos] = flipped[pos] ^ bit
+        let retyped = c.fingerprint
+            && c.integrity != NoIntegrity
+            && (pos == len - 8 || pos == len - 7)
         if c.fingerprint {
-            if let Ok(_) = stun_ice.decode(flipped) {
+            if let Ok(_) = stun_ice.decode_with(flipped, retyped) {
                 return Error(string.from("bit-flipped FINGERPRINT packet was accepted by decode"))
             }
         }
         if c.integrity != NoIntegrity {
-            if let Ok(_) = stun_ice.verify(flipped, c.key, mut scratch) {
-                return Error(string.from("bit-flipped integrity packet was accepted by verify"))
+            match stun_ice.verify(flipped, c.key, mut scratch) {
+                Ok(
+                    after,
+                ) => if !retyped
+                    || after.priority != msg.priority
+                    || after.integrity != c.integrity {
+                    return Error(string.from("bit-flipped integrity packet was accepted by verify"))
+                },
+                Error(_) => if retyped {
+                    return Error(string.from("an ignored trailer refused an intact tag"))
+                },
             }
         }
     }
-    // Ordering tamper oracle: injecting an attribute after MESSAGE-INTEGRITY(-SHA256) or FINGERPRINT must always fail.
+    // RFC 8489 sections 9 and 14.7: ignore trailing PRIORITY, keep FINGERPRINT final.
     if c.integrity != NoIntegrity || c.fingerprint {
         let mut trailed: Bytes = list.with_capacity(len + 8)
         list.append(mut trailed, wire)
@@ -544,8 +558,20 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
         list.put_word_be(mut trailed, 4u16)
         list.put_word_be(mut trailed, 0x6e001effu32)
         stun_set_body_len(mut trailed)
-        if let Ok(_) = stun_ice.decode(trailed) {
-            return Error(string.from("attribute injected after integrity/fingerprint was accepted"))
+        if let Ok(_) = stun_ice.decode_with(trailed, true) {
+            return Error(string.from("strict trailer check accepted a trailing PRIORITY"))
+        }
+        if c.fingerprint {
+            if let Ok(_) = stun_ice.decode(trailed) {
+                return Error(string.from("non-final FINGERPRINT accepted"))
+            }
+        } else {
+            let Ok(after) = stun_ice.verify(trailed, c.key, mut scratch) else {
+                return Error(string.from("trailing PRIORITY invalidated an intact tag"))
+            }
+            if after.priority != msg.priority || after.integrity != c.integrity {
+                return Error(string.from("trailing PRIORITY changed the verified message"))
+            }
         }
     }
     // Truncated packet oracle: dropping 1..=len bytes must always be rejected.

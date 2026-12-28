@@ -133,6 +133,7 @@ pub opaque type Builder {
 }
 
 type Scan {
+    strict_trailers: bool,
     at: u64,
     tag_at: u64,
     integrity: Integrity,
@@ -227,8 +228,14 @@ pub fn header(packet: Bytes) -> Result[Header, Error] {
     Ok(Header(method: method, class: class, transaction: tx, length: length))
 }
 
-fn scan_start() -> Scan {
-    Scan(at: HEADER, tag_at: 0, integrity: NoIntegrity, unknown: None)
+fn scan_start(strict_trailers: bool) -> Scan {
+    Scan(
+        strict_trailers: strict_trailers,
+        at: HEADER,
+        tag_at: 0,
+        integrity: NoIntegrity,
+        unknown: None,
+    )
 }
 
 fn required_known(kind: u16) -> bool {
@@ -256,7 +263,7 @@ fn required_known(kind: u16) -> bool {
         || kind == 0x0025
 }
 
-fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Attr, Error] {
+fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Option[Attr], Error] {
     let at = scan.at
     let end = list.len(packet)
     let kind: u16 = list.word_be(packet, at)
@@ -266,6 +273,15 @@ fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Attr, Error] {
     let next = data + padded(len)
     if next > end {
         return Error(BadAttribute(kind))
+    }
+    scan.at = next
+    if scan.integrity != NoIntegrity
+        && kind != 0x8028
+        && !(scan.integrity == Sha1 && kind == MESSAGE_INTEGRITY_SHA256) {
+        if scan.strict_trailers {
+            return Error(BadAttribute(kind))
+        }
+        return Ok(None)
     }
     match kind {
         0x8028 => {
@@ -278,7 +294,7 @@ fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Attr, Error] {
             }
         },
         _ if kind == MESSAGE_INTEGRITY_SHA256 => {
-            if len != 32 || scan.integrity == Sha256 || scan.integrity == Both {
+            if len != 32 {
                 return Error(BadAttribute(kind))
             }
             scan.tag_at = at
@@ -289,9 +305,6 @@ fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Attr, Error] {
             }
         },
         _ => {
-            if scan.integrity != NoIntegrity {
-                return Error(BadAttribute(kind))
-            }
             if kind == 0x0008 {
                 if len != 20 {
                     return Error(BadAttribute(kind))
@@ -305,17 +318,29 @@ fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Attr, Error] {
             }
         },
     }
-    scan.at = next
-    Ok(Attr(kind: kind, value: Range(lo: data, hi: data + len)))
+    Ok(Some(Attr(kind: kind, value: Range(lo: data, hi: data + len))))
 }
 
-/// Append the attribute value ranges in wire order. A framing error leaves the preceding ranges appended.
+/// Append the attribute value ranges in wire order, leaving out those after the integrity
+/// attribute that RFC 8489 section 9 ignores. A framing error leaves the preceding ranges
+/// appended.
 /// UnknownRequired follows a complete scan. Keep the ranges to derive a key and authenticate with verify_key.
 pub fn attrs(packet: Bytes, mut out: List[Attr]) -> Result[Integrity, Error] {
+    attrs_with(packet, false, mut out)
+}
+
+/// attrs, but strict_trailers refuses an attribute it would ignore with BadAttribute.
+pub fn attrs_with(
+    packet: Bytes,
+    strict_trailers: bool,
+    mut out: List[Attr],
+) -> Result[Integrity, Error] {
     let _ = header(packet)?
-    let mut scan = scan_start()
+    let mut scan = scan_start(strict_trailers)
     while scan.at < list.len(packet) {
-        list.push(mut out, next_attr(packet, mut scan)?)
+        if let Some(attr) = next_attr(packet, mut scan)? {
+            list.push(mut out, attr)
+        }
     }
     if let Some(kind) = scan.unknown {
         return Error(UnknownRequired(kind))
@@ -346,7 +371,9 @@ fn binding_fields(packet: Bytes, h: Header, mut scan: Scan) -> Result[Message, E
         integrity: NoIntegrity,
     )
     while scan.at < list.len(packet) {
-        let attr = next_attr(packet, mut scan)?
+        let Some(attr) = next_attr(packet, mut scan)? else {
+            continue
+        }
         if let Some(kind) = scan.unknown {
             return Error(UnknownRequired(kind))
         }
@@ -448,14 +475,29 @@ fn valid_utf8(packet: Bytes, at: u64, len: u64) -> bool {
 /// Parse one Binding datagram and check any FINGERPRINT. Call verify before trusting authenticated fields.
 /// The username range refers to packet; neither function retains the packet.
 pub fn decode(packet: Bytes) -> Result[Message, Error] {
-    let mut scan = scan_start()
+    decode_with(packet, false)
+}
+
+/// decode, but strict_trailers refuses an attribute it would ignore with BadAttribute.
+pub fn decode_with(packet: Bytes, strict_trailers: bool) -> Result[Message, Error] {
+    let mut scan = scan_start(strict_trailers)
     binding_fields(packet, binding_header(packet)?, mut scan)
 }
 
 /// Authenticate with the usage's prepared key. SHA-256 takes precedence when both tags are present.
 /// SHA-1 needs 64 bytes of scratch plus the prefix before its attribute. Scratch is cleared after use.
 pub fn verify(packet: Bytes, key: Bytes, mut scratch: Bytes) -> Result[Message, Error] {
-    let mut scan = scan_start()
+    verify_with(packet, key, false, mut scratch)
+}
+
+/// verify, but strict_trailers refuses an attribute it would ignore with BadAttribute.
+pub fn verify_with(
+    packet: Bytes,
+    key: Bytes,
+    strict_trailers: bool,
+    mut scratch: Bytes,
+) -> Result[Message, Error] {
+    let mut scan = scan_start(strict_trailers)
     let msg = binding_fields(packet, binding_header(packet)?, mut scan)?
     verify_tag(packet, scan, ShortView(view key), mut scratch)?
     Ok(msg)
@@ -464,8 +506,18 @@ pub fn verify(packet: Bytes, key: Bytes, mut scratch: Bytes) -> Result[Message, 
 /// Authenticate the strongest tag present after checking the message's attribute framing.
 /// A well-framed unknown required attribute is covered by the tag like any other attribute.
 pub fn verify_key(packet: Bytes, key: Key, mut scratch: Bytes) -> Result[Integrity, Error] {
+    verify_key_with(packet, key, false, mut scratch)
+}
+
+/// verify_key, but strict_trailers refuses an attribute it would ignore with BadAttribute.
+pub fn verify_key_with(
+    packet: Bytes,
+    key: Key,
+    strict_trailers: bool,
+    mut scratch: Bytes,
+) -> Result[Integrity, Error] {
     let _ = header(packet)?
-    let mut scan = scan_start()
+    let mut scan = scan_start(strict_trailers)
     while scan.at < list.len(packet) {
         let _ = next_attr(packet, mut scan)?
     }

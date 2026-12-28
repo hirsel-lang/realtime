@@ -32,6 +32,7 @@ pub type Entropy {
 }
 
 pub opaque type Agent {
+    strict_trailers: bool,
     local: Credentials,
     remote: Option[Remote],
     candidates: List[LocalCandidate],
@@ -232,6 +233,7 @@ pub fn full(
         return Error(Resources(e))
     }
     Ok(Agent(
+        strict_trailers: false,
         local: take local,
         remote: None,
         candidates: take candidates,
@@ -564,6 +566,12 @@ fn remember_early(
     Ok(())
 }
 
+/// Refuse a check or response with an attribute after its integrity attribute. Off by default:
+/// RFC 8489 section 9 ignores one.
+pub fn full_strict_trailers(mut agent: Agent, enabled: bool) {
+    agent.strict_trailers = enabled
+}
+
 fn full_request(
     mut agent: Agent,
     local: LocalCandidate,
@@ -574,7 +582,7 @@ fn full_request(
     mut out: Bytes,
     mut scratch: Bytes,
 ) -> Result[Receive, IceError] {
-    let msg = incoming_check(agent.local, packet, mut scratch)?
+    let msg = incoming_check(agent.local, agent.strict_trailers, packet, mut scratch)?
     let Some(user) = request_username(msg.username, list.len(agent.local.ufrag)) else {
         return Error(BadCredentials)
     }
@@ -655,9 +663,11 @@ pub fn full_receive(
         }
     }
     let authenticated = match agent.remote {
-        Some(remote) => verify(packet, remote.credentials.password, mut scratch),
+        Some(
+            remote,
+        ) => verify_with(packet, remote.credentials.password, agent.strict_trailers, mut scratch),
         None => {
-            return match decode(packet) {
+            return match decode_with(packet, agent.strict_trailers) {
                 Ok(_) => Ok(Ignored),
                 Error(e) => Error(Wire(e)),
             }
