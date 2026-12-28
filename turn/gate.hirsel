@@ -187,10 +187,7 @@ fn revoked(mut g: Gate, packet: Bytes, subject: stun_ice.Range, unix_s: u64) -> 
 }
 
 fn mix(x: u64) -> u64 noalloc {
-    let mut z = int.wrapping_add(x, 0x9e3779b97f4a7c15u64)
-    z = int.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9u64)
-    z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111ebu64)
-    z ^ (z >> 31)
+    std.rand.derive(x, 0)
 }
 
 /// A source prefix is the IPv4 /32 or the IPv6 /64; an IPv4-mapped address counts as IPv4.
