@@ -313,7 +313,20 @@ fn n3_receive(mut client: N3Peer, clock: Clock, mut data: Bytes, mut batch: List
     ) {
         Ok(n) => n,
         Error(TimedOut) => 0,
-        Error(_) => fail("N3 receiver socket failed"),
+        Error(
+            Denied
+                | Refused
+                | Unreachable
+                | InUse
+                | Reset
+                | Aborted
+                | Other(..)
+                | Tls(..)
+                | BoundNotListening(..)
+                | Oversize(..)
+                | Exhausted
+                | NoSpace,
+        ) => fail("N3 receiver socket failed"),
     }
     for i in 0u64 .. count {
         let UdpPacket(at: at, len: len, truncated: cut, ..) = batch[i]
