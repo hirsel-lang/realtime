@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webtransport",
-    version: "2.0.3",
+    version: "2.0.4",
     min_hirsel: "0.6.0",
     description: Some(
         "WebTransport over HTTP/3 sessions, bidirectional and unidirectional streams, capsules, and datagrams.",
@@ -41,10 +41,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 6,
-                root: "sha256:792c73a2741c51aaf65cc1f7aa68ee30c099813168b919314439017e4cf59be1",
+                root: "sha256:fef943b1e6a7db75bc0912d5fef02731c5ae33b56efab39a6071d491af11d686",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h3",
-                    rev: "8a99cdb642855294e1c80d7f782ebb797e46caca",
+                    rev: "b1cc038c9f28fb62568703c46b1f4e62079487f0",
                     reference: None,
                     dir: None,
                 ),
@@ -59,10 +59,10 @@ pkg_v1.Package(
                 Published(
                     package: "hirsel.ai/http_wire",
                     major: 1,
-                    root: "sha256:5cb60f066c18107203266c604ad4b3a14802e6ad41802f87d83109b7bbacdc6a",
+                    root: "sha256:fc76d77f9afed28cbf88cf959aa3873ade6f301580f94eb49f4ef36ae4c6f3d5",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/http_wire",
-                        rev: "78245ea7dc11687cde744768c8f7b3e2b9e729f6",
+                        rev: "295639a805a58e9aa93c3388214c38c1db159fca",
                         reference: None,
                         dir: None,
                     ),
