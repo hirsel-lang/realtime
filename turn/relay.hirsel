@@ -197,6 +197,7 @@ type FreeLease {
 }
 
 pub opaque type Relay {
+    excluded: List[(Ip, u8)],
     c: RelayConfig,
     g: Gate,
     free: List[FreeLease],
@@ -418,6 +419,7 @@ pub fn relay(
         idle_stream: 0,
     )
     Ok(Relay(
+        excluded: net.non_public(),
         c: take c,
         g: take g,
         free: take free,
