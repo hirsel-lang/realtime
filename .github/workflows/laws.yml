@@ -20,8 +20,8 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-4f231391
-      seed-sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
+      seed: bootstrap-bc88102a
+      seed-sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
       paths: |-
         media_bits
         media_container
@@ -432,8 +432,7 @@ jobs:
         store=$RUNNER_TEMP/hirsel-packages
         udp='UdpBind 127.0.0.1/32 0-65535;UdpSend 127.0.0.1/32 1-65535'
         mkdir -p "$RUNNER_TEMP/web"
-        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser \
-          --approve sha256:0f6ac6f24bc52edbf3d7ece610b37dc1b738c8cf624bf9f8fa127cb4e6dc5a7e
+        hirsel build webtransport/browser --frozen --package-store "$store" -o webtransport-browser
         hirsel build webrtc_sfu/service --frozen --package-store "$store" -o webrtc_sfu-service \
           --grant "ReadOnlyDir=$RUNNER_TEMP/web" --grant Tasks --grant Clock --grant Random \
           --grant Telemetry --grant Stdout --grant Stderr \
@@ -463,8 +462,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-4f231391
-          sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
+          seed: bootstrap-bc88102a
+          sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
       - name: Select the installed Hirsel executable
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}

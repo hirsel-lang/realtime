@@ -10,7 +10,7 @@ fn named(codec: webrtc_sfu.sdp.Codec, suffix: String) -> String {
             Vp8 => "vp8",
             Vp9 => "vp9",
             H264 => "h264",
-            _ => "av1",
+            Av1 | Opus | Rtx | Red | Ulpfec | Flexfec => "av1",
         },
     )
     string.push(mut s, suffix)
@@ -35,7 +35,7 @@ fn dump(d: Dir) -> Result[(), ()] waits {
             Vp8 => vp8_frames(),
             Vp9 => vp9_frames(),
             H264 => h264_frames(),
-            _ => av1_frames(),
+            Av1 | Opus | Rtx | Red | Ulpfec | Flexfec => av1_frames(),
         }
         let audio = stream(AUDIO, Opus, opus_frames(), 12345, 100, 0)
         let video = stream(VIDEO, codec, fixtures, 0x80000000, 4000, 300000000)

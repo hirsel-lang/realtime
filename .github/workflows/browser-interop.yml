@@ -44,8 +44,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-4f231391
-          sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
+          seed: bootstrap-bc88102a
+          sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - name: Install the browsers' system libraries
@@ -89,8 +89,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-4f231391
-          sha256: 2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71
+          seed: bootstrap-bc88102a
+          sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - name: Install the browsers' system libraries
@@ -100,8 +100,7 @@ jobs:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}
           STORE: ${{ steps.store.outputs.path }}
         run: |
-          "$HIRSEL_ROOT/hirsel" build webtransport/browser --frozen --package-store "$STORE" -o "$RUNNER_TEMP/echo" \
-            --approve sha256:0f6ac6f24bc52edbf3d7ece610b37dc1b738c8cf624bf9f8fa127cb4e6dc5a7e
+          "$HIRSEL_ROOT/hirsel" build webtransport/browser --frozen --package-store "$STORE" -o "$RUNNER_TEMP/echo"
           npm install --ignore-scripts --no-save --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
           node_modules/.bin/playwright-core install $BROWSERS
           node webtransport/browser/browser_echo.mjs "$RUNNER_TEMP/echo" $BROWSERS

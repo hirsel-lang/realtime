@@ -671,6 +671,7 @@ fn doorbell_retries_after_refusal(
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let (take socket0, first) = result.unwrap(host.udp_bind(network, LOOPBACK, options))
     let (take socket1, second) = result.unwrap(host.udp_bind(network, LOOPBACK, options))

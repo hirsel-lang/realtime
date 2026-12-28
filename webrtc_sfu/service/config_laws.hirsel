@@ -46,6 +46,7 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let media_a = Addr(ip: V4(127, 0, 0, 1), port: base + 1u16)
     let media_b = Addr(ip: V4(127, 0, 0, 1), port: base + 2u16)

@@ -22,6 +22,7 @@ fn socket_options() -> UdpOptions noalloc {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
 }
 

@@ -229,7 +229,7 @@ fn origin_values() -> List[String] {
 fn upgrade_origin_parity(n: Net, c: Clock, tasks: Tasks) -> Result[(), ()] waits {
     for bad in [
         "null",
-        "https://*.example",
+        "https://a*.example",
         "https://app.example/",
         "https://user@app.example",
         "https:///app.example",
@@ -285,6 +285,30 @@ fn upgrade_origin_parity(n: Net, c: Clock, tasks: Tasks) -> Result[(), ()] waits
         } else {
             expect(status, 403, "WebTransport refused before the handshake")
             expect(disposition, 0, "WebTransport delivered no request or reset")
+        }
+    }
+    let mut wildcard_origins: List[String] = list.new()
+    list.push(mut wildcard_origins, "https://*.example")
+    let wildcard_policy = result.unwrap(std.http_origin.origin_policy(take wildcard_origins, false))
+    let wildcard_cases: Inline[
+        (String, bool),
+        2,
+    ] = [("https://sub.example", true), ("https://example", false)]
+    for (origin, allowed) in wildcard_cases {
+        let request = origin_request(Some(clone(origin)), false)
+        wsock_origin(n, c, tasks, clone(wildcard_policy), request, allowed)
+        managed_origin(n, c, tasks, clone(wildcard_policy), request, allowed)
+        let mut profile = limits(1024, 4, false)
+        profile.limits.origin = clone(wildcard_policy)
+        let value = Some(std.http.copy_bytes(string.as_bytes(origin)))
+        let fields = connect_fields(b"webtransport-h3", Some(b"server"), value)
+        let (status, disposition) = raw_row(take profile, control, fields)
+        if allowed {
+            expect(status, 0, "WebTransport waits for the wildcard application verdict")
+            expect(disposition, 0x100000000, "WebTransport delivers the wildcard Requested")
+        } else {
+            expect(status, 403, "WebTransport refuses the wildcard bare suffix")
+            expect(disposition, 0, "WebTransport delivers no wildcard bare-suffix request")
         }
     }
     Ok(())

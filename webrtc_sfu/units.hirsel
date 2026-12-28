@@ -190,6 +190,7 @@ pub fn udp_options(slots: u32, datagram_bytes: u16) -> Option[UdpOptions] {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     ))
 }
 

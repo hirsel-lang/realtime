@@ -14,6 +14,7 @@ fn socket_options() -> UdpOptions noalloc {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
 }
 
@@ -835,6 +836,7 @@ fn congestion_backoff(tasks: Tasks) -> Result[(), ()] waits {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
@@ -975,6 +977,7 @@ fn policer_converges_to_policed_rate(tasks: Tasks) -> Result[(), ()] waits {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take relay_socket, _) = result.unwrap(host.udp_bind(network, RELAY, wide))
@@ -1051,6 +1054,7 @@ fn inherent_loss_does_not_collapse(tasks: Tasks) -> Result[(), ()] waits {
         send_bytes: 0,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let (take send_socket, _) = result.unwrap(host.udp_bind(network, SENDER, wide))
     let (take receive_socket, _) = result.unwrap(host.udp_bind(network, RECEIVER, wide))

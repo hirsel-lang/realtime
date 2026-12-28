@@ -161,6 +161,7 @@ fn n3_room(mut pool: List[N3Unit], net: Net, home: Addr, k: u64, r: u64) -> N3Ro
                 send_bytes: 0,
                 busy_poll_us: 0,
                 stamps: None,
+                reuse_port: false,
             ),
         ))
         let who = peer.Participant(gen: gen_of(i), room: room)

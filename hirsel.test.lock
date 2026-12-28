@@ -54,8 +54,8 @@ pkg_v1.Lock(
         ("hirsel.ai/h3@6", LockRow(
             kind: Published(
                 version: "6.0.3",
-                root: "sha256:115cb49e610e7618701e86042e984bbef13385f4e00931c50a91ef2b11378e25",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "96f7f05eee137abb00e7aa63befc8dd0e82dadac"),
+                root: "sha256:4409e0cca9556ea44387c7677c243b8ba9534dacf678feb9a821b11dfc242018",
+                source: Via("runner@1"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/http_wire@1", "hirsel.ai/quic@3", "std@1"],
         )),
@@ -121,9 +121,9 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/quic@3", LockRow(
             kind: Published(
-                version: "3.0.2",
-                root: "sha256:4674da57d2c2c6519df5384eff248a8b4ce1982d0a49a24854148dc411572101",
-                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "2a1c18ad73ed821e94b0aad2bf4de8981226ce2e"),
+                version: "3.0.3",
+                root: "sha256:fc28bbad13fb70ec027058f0cc5d3fa773e9f9b4abe4a30f6a2008d1fd80cfd9",
+                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "e6d37e8668e9e0b5617c3eb643ddbfdb1c4499b2"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/multipath@1", "hirsel.ai/path_keys@1", "std@1"],
         )),
@@ -150,11 +150,11 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
-                version: "2.0.7",
-                root: "sha256:46e0c32c85cd8f76ddcbd014c033f8b71a01b6ce65b453576a3bee05d1fa391d",
+                version: "2.1.0",
+                root: "sha256:9295b862f4bf362d5c6f342fc8d66ef574f5ae75726e1316fd87cf78451d0c13",
                 source: Via("runner@1"),
             ),
-            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+            edges: ["hirsel.ai/aws_sigv4@1", "hirsel.ai/xml@2", "std@1"],
         )),
         ("hirsel.ai/sframe@1", LockRow(
             kind: Member(
@@ -218,6 +218,14 @@ pkg_v1.Lock(
                 dir: "webtransport/browser",
             ),
             edges: ["hirsel.ai/quic@3", "hirsel.ai/webtransport@2", "std@1"],
+        )),
+        ("hirsel.ai/xml@2", LockRow(
+            kind: Published(
+                version: "2.0.1",
+                root: "sha256:266f655caaca0df82dda81dbf7665305bc6d8ccbc84d6de1c05ea214fc9758ad",
+                source: Via("hirsel.ai/s3@2"),
+            ),
+            edges: [],
         )),
         ("lease_directory@1", LockRow(
             kind: Toolchain,
