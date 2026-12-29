@@ -48,34 +48,99 @@ fn crc_byte(crc: u32, byte: u8) -> u32 {
     (crc << 8) ^ CRC[index]
 }
 
-fn crc_bytes(mut crc: u32, input: Bytes, lo: u64, hi: u64) {
-    let mut at = lo
-    while hi - at >= 16 {
-        let first: u64 = list.word_be(input, at)
-        let second: u64 = list.word_be(input, at + 8)
-        let initial: u64 = int.widen(crc)
-        let leading = first ^ (initial << 32)
-        crc = CRC[3840 + ((leading >> 56) & 255)]
-            ^ CRC[3584 + ((leading >> 48) & 255)]
-            ^ CRC[3328 + ((leading >> 40) & 255)]
-            ^ CRC[3072 + ((leading >> 32) & 255)]
-            ^ CRC[2816 + ((leading >> 24) & 255)]
-            ^ CRC[2560 + ((leading >> 16) & 255)]
-            ^ CRC[2304 + ((leading >> 8) & 255)]
-            ^ CRC[2048 + ((leading) & 255)]
-            ^ CRC[1792 + ((second >> 56) & 255)]
-            ^ CRC[1536 + ((second >> 48) & 255)]
-            ^ CRC[1280 + ((second >> 40) & 255)]
-            ^ CRC[1024 + ((second >> 32) & 255)]
-            ^ CRC[768 + ((second >> 24) & 255)]
-            ^ CRC[512 + ((second >> 16) & 255)]
-            ^ CRC[256 + ((second >> 8) & 255)]
-            ^ CRC[second & 255]
+// 16 bytes as a polynomial whose highest powers are in the first byte. A checksum is the
+// remainder of the polynomial with 32 zero bits after it.
+fn block(input: Bytes, at: u64) -> Simd[u64, 2] {
+    let raw: Simd[u8, 16] = list.lanes(input, at)
+    let reversed: Simd[u8, 16] = simd.from(REVERSED)
+    simd.cast(simd.swizzle(raw, reversed))
+}
+
+const REVERSED: Inline[u8, 16] = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+
+fn crc_block(sum: Simd[u64, 2]) -> u32 {
+    let low = simd.extract(sum, 0)
+    let high = simd.extract(sum, 1)
+    CRC[3840 + (high >> 56)]
+        ^ CRC[3584 + ((high >> 48) & 255)]
+        ^ CRC[3328 + ((high >> 40) & 255)]
+        ^ CRC[3072 + ((high >> 32) & 255)]
+        ^ CRC[2816 + ((high >> 24) & 255)]
+        ^ CRC[2560 + ((high >> 16) & 255)]
+        ^ CRC[2304 + ((high >> 8) & 255)]
+        ^ CRC[2048 + (high & 255)]
+        ^ CRC[1792 + (low >> 56)]
+        ^ CRC[1536 + ((low >> 48) & 255)]
+        ^ CRC[1280 + ((low >> 40) & 255)]
+        ^ CRC[1024 + ((low >> 32) & 255)]
+        ^ CRC[768 + ((low >> 24) & 255)]
+        ^ CRC[512 + ((low >> 16) & 255)]
+        ^ CRC[256 + ((low >> 8) & 255)]
+        ^ CRC[low & 255]
+}
+
+// What a checksum adds to the 16 bytes after it.
+fn carried(crc: u32) -> Simd[u64, 2] {
+    simd.from([0, int.widen(crc) << 32])
+}
+
+// The checksum of a block already read and then input[from, to).
+fn crc_from(first: Simd[u64, 2], input: Bytes, from: u64, to: u64) -> u32 {
+    let mut sum = first
+    let mut at = from
+    if target.arch != (Wasm32 : target.Arch) && to - at >= 112 {
+        // Four sums move ahead 64 bytes at a time. Moving n bits ahead multiplies a sum's low
+        // word by x^n and its high word by x^(n + 64), modulo the polynomial.
+        let reversed: Simd[u8, 16] = simd.from(REVERSED)
+        let by_64: Simd[u64, 2] = simd.from([0xe6228b11, 0x8833794c])
+        let mut sum1 = block(input, at)
+        let mut sum2 = block(input, at + 16)
+        let mut sum3 = block(input, at + 32)
+        at += 48
+        while to - at >= 64 {
+            let raw0: Simd[u8, 16] = list.lanes(input, at)
+            sum = simd.clmul(sum, by_64, Low64, Low64)
+                ^ simd.clmul(sum, by_64, High64, High64)
+                ^ simd.cast(simd.swizzle(raw0, reversed))
+            let raw1: Simd[u8, 16] = list.lanes(input, at + 16)
+            sum1 = simd.clmul(sum1, by_64, Low64, Low64)
+                ^ simd.clmul(sum1, by_64, High64, High64)
+                ^ simd.cast(simd.swizzle(raw1, reversed))
+            let raw2: Simd[u8, 16] = list.lanes(input, at + 32)
+            sum2 = simd.clmul(sum2, by_64, Low64, Low64)
+                ^ simd.clmul(sum2, by_64, High64, High64)
+                ^ simd.cast(simd.swizzle(raw2, reversed))
+            let raw3: Simd[u8, 16] = list.lanes(input, at + 48)
+            sum3 = simd.clmul(sum3, by_64, Low64, Low64)
+                ^ simd.clmul(sum3, by_64, High64, High64)
+                ^ simd.cast(simd.swizzle(raw3, reversed))
+            at += 64
+        }
+        let by_16: Simd[u64, 2] = simd.from([0xe8a45605, 0xc5b9cd4c])
+        for next in [sum1, sum2, sum3] {
+            sum = simd.clmul(sum, by_16, Low64, Low64)
+                ^ simd.clmul(sum, by_16, High64, High64)
+                ^ next
+        }
+    }
+    let mut crc = crc_block(sum)
+    while to - at >= 16 {
+        crc = crc_block(carried(crc) ^ block(input, at))
         at += 16
     }
-    for i in at .. hi {
+    for i in at .. to {
         crc = crc_byte(crc, input[i])
     }
+    crc
+}
+
+// A page's first 26 bytes with its checksum field as zero. The 6 zero bytes before them
+// change nothing at the start of a checksum.
+fn header_block(input: Bytes, at: u64) -> Simd[u64, 2] {
+    let first: u64 = list.word_be(input, at)
+    let last: u64 = list.word_be(input, at + 18)
+    let rest: Simd[u64, 2] = simd.from([last >> 32 << 32, list.word_be(input, at + 10)])
+    carried(crc_block(simd.from([list.word_be(input, at + 2), first >> 48]))) ^ rest
 }
 
 pub fn read(input: Bytes, at: u64) -> Result[Page, Error] {
@@ -109,13 +174,7 @@ pub fn read(input: Bytes, at: u64) -> Result[Page, Error] {
     }
     let page_end = payload + body_size
     let expected: u32 = list.word_le(input, at + 22)
-    let mut crc = 0u32
-    crc_bytes(mut crc, input, at, at + 22)
-    for _ in 0u64 .. 4 {
-        crc = crc_byte(crc, 0)
-    }
-    crc_bytes(mut crc, input, at + 26, page_end)
-    if crc != expected {
+    if crc_from(header_block(input, at), input, at + 26, page_end) != expected {
         return Error(BadChecksum)
     }
     let info = Header(
@@ -239,9 +298,14 @@ pub fn write_page(mut out: Bytes, h: Header, laces: Bytes, body: Bytes) -> Resul
     list.put_word_le(mut out, 0u32)
     list.push(mut out, int.narrow(count))
     list.append(mut out, laces)
-    let mut crc = 0u32
-    crc_bytes(mut crc, out, 0, size)
-    crc_bytes(mut crc, body, 0, body_size)
+    let mut crc = crc_from(header_block(out, 0), out, 26, size)
+    if body_size < 16 {
+        for byte in body {
+            crc = crc_byte(crc, byte)
+        }
+    } else {
+        crc = crc_from(carried(crc) ^ block(body, 0), body, 16, body_size)
+    }
     list.set_word_le(mut out, 22, crc)
     Ok(size)
 }

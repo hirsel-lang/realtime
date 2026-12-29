@@ -21,6 +21,9 @@ initial mono or stereo identification packet and vendor-only comment packet.
 Pass encoded audio directly as the bodies of later pages. The caller supplies
 granule positions in 48 kHz samples, including pre-skip and any final trim.
 
+Page checksums use carry-less multiplication. A native program that reads or writes
+Ogg pages needs a processor that has it: PCLMULQDQ on x86-64, PMULL on AArch64.
+
 ## Fragmented MP4
 
 `mp4.read_init` reads an initialization segment and loans each audio or video
