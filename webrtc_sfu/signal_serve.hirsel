@@ -488,19 +488,19 @@ fn run_room_client[S: codec + send, M: codec + send](
         if me != was {
             was = me
             if let Error(_) = channel.send(entries, You(me)) {
-                return option.unwrap(runner.room_local.leave(take c))
+                return runner.room_local.leave(take c)
             }
             moved = true
         }
         for take e in into {
             if let Error(_) = channel.send(entries, In(take e)) {
-                return option.unwrap(runner.room_local.leave(take c))
+                return runner.room_local.leave(take c)
             }
             moved = true
         }
         if moved {
             if let Error(_) = channel.send(ready, room) {
-                return option.unwrap(runner.room_local.leave(take c))
+                return runner.room_local.leave(take c)
             }
         }
         while let Ok(o) = channel.try_receive(outs) {
@@ -510,7 +510,7 @@ fn run_room_client[S: codec + send, M: codec + send](
                     let _ = runner.room_local.send(mut c, take m)
                 },
                 Quit => {
-                    return option.unwrap(runner.room_local.leave(take c))
+                    return runner.room_local.leave(take c)
                 },
             }
         }
@@ -524,7 +524,7 @@ fn run_room_client[S: codec + send, M: codec + send](
             let _ = channel.receive_until(notes, At(clock, at))
         }
     }
-    option.unwrap(runner.room_local.leave(take c))
+    runner.room_local.leave(take c)
 }
 
 /// Run the pool until `p.until` (RTC-10): units 1 and up in unit tasks; unit 0, every
