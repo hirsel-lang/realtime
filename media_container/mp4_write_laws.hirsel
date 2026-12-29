@@ -60,16 +60,17 @@ fn mux_test_track(base: u64) -> mp4.MuxTrack {
 }
 
 fn written_vod(payload: u64, base: u64, expected_header: u64) waits {
+    let limits = mp4.MuxLimits(metadata_bytes: 65536, sample_count: 3)
+    let mut endless = mux_test_track(base)
+    list.set_word_be(mut endless.sample_entry, 0, 0u32)
     let mut tracks: List[mp4.MuxTrack] = list.with_capacity(1)
+    list.push(mut tracks, take endless)
+    if let Ok(_) = mp4.write_vod(1000, 125, tracks, payload, limits) {
+        fail("wrote a sample entry of size zero")
+    }
+    list.clear(mut tracks)
     list.push(mut tracks, mux_test_track(base))
-    let headers = result
-        .unwrap(mp4.write_vod(
-        1000,
-        125,
-        tracks,
-        payload,
-        mp4.MuxLimits(metadata_bytes: 65536, sample_count: 3),
-    ))
+    let headers = result.unwrap(mp4.write_vod(1000, 125, tracks, payload, limits))
     if list.len(headers.prefix) != expected_header {
         fail("mdat header width")
     }

@@ -38,7 +38,7 @@ fn check_mux_track(track: MuxTrack, payload_size: u64) -> Result[MuxFacts, VodEr
         return Error(BadMovie)
     }
     let n = list.len(track.sample_entry)
-    let entry = vod_box(track.sample_entry, 0, n)?
+    let entry = read_entry(track.sample_entry, 0, n) ?=> |e| Framing(e)
     if entry.next != n || entry.body != 8 || n < 16 {
         return Error(BadMovie)
     }

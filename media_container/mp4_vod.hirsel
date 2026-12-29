@@ -469,7 +469,7 @@ fn read_vod_track(input: Bytes, trak: BoxHeader, movie_scale: u32) -> Result[Vod
         return Error(UnsupportedVod)
     }
     let start = stsd.body + 8
-    let entry = vod_box(input, start, stsd.next)?
+    let entry = read_entry(input, start, stsd.next) ?=> |e| Framing(e)
     if entry.next != stsd.next || entry.next - entry.body < 8 {
         return Error(BadMovie)
     }

@@ -24,8 +24,29 @@ fn mp4_reference() -> Result[(), ()] {
             }
             defaults = trex
             result.unwrap(mp4.write_init(mut pref, track, configuration))
+            // ISO/IEC 14496-12 §4.2: size zero runs to the end of the file. ffprobe 6.1.1 refuses
+            // it in stsd.
+            let mut endless = clone(configuration)
+            list.set_word_be(mut endless, 0, 0u32)
+            let mut unwritten: Bytes = list.with_capacity(1024)
+            if let Ok(_) = mp4.write_init(mut unwritten, track, endless) {
+                fail("wrote a sample entry of size zero")
+            }
         },
     ))
+    let mut endless = avc_fixture()
+    // Byte 417 starts the vector's avc1 entry.
+    list.set_word_be(mut endless, 417, 0u32)
+    if let Ok(
+        _,
+    ) = mp4.read_init(
+        endless,
+        0,
+        true,
+        scoped fn(_track: mp4.Track, _trex: mp4.Defaults, _configuration: Bytes) {},
+    ) {
+        fail("read a sample entry of size zero")
+    }
     let hashes: Inline[
         String,
         3,
