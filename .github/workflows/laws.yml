@@ -85,6 +85,7 @@ jobs:
         hirsel.ai/media_bits@1/h264_laws/h264_rtp_parameter_sets
         hirsel.ai/media_bits@1/hevc_aac_laws/hevc_aac_headers
         hirsel.ai/media_bits@1/opus_laws/opus_packet_framing
+        hirsel.ai/media_bits@1/rbsp_laws/rbsp_reads_as_specified
         hirsel.ai/media_bits@1/totality_laws/media_bits_frame_size_vectors
         hirsel.ai/media_bits@1/vp8_laws/unit_adapter
         hirsel.ai/media_bits@1/vp8_laws/vp8_descriptor_and_av1_targets
