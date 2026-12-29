@@ -406,6 +406,7 @@ fn sparse_vod_sample_tables() -> Result[(), ()] waits {
         },
     ))
     sparse_webm_tracks()
+    sparse_webm_cues()
     Ok(())
 }
 
@@ -485,4 +486,66 @@ fn sparse_webm_tracks() waits {
             }
         },
     ))
+}
+
+/// A file put together from RFC 9559. Its first CuePoint gives the time after the two positions
+/// that it belongs to, and its last block is the last five bytes of the file.
+fn sparse_webm_cues() waits {
+    let mut file: Bytes = list.with_capacity(171)
+    // The EBML header, and a Segment of 123 bytes whose body starts at 48.
+    list.append(
+        mut file,
+        b"\x1a\x45\xdf\xa3\x01\x00\x00\x00\x00\x00\x00\x1f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84\x77\x65\x62\x6d\x42\x87\x81\x04\x42\x85\x81\x02\x18\x53\x80\x67\xfb",
+    )
+    // Info with the timestamp scale, and Tracks with one mono Opus track.
+    list.append(
+        mut file,
+        b"\x15\x49\xa9\x66\x87\x2a\xd7\xb1\x83\x0f\x42\x40\x16\x54\xae\x6b\x9f\xae\x9d\xd7\x81\x01\x73\xc5\x81\x01\x83\x81\x02\x86\x86\x41\x5f\x4f\x50\x55\x53\xe1\x89\x9f\x81\x01\xb5\x84\x47\x3b\x80\x00",
+    )
+    // Cues: positions 91 and 91 (block at 3) before time 5, then time 265 before position 107.
+    list.append(
+        mut file,
+        b"\x1c\x53\xbb\x6b\xa6\xbb\x96\xb7\x86\xf7\x81\x01\xf1\x81\x5b\xb7\x89\xf7\x81\x01\xf1\x81\x5b\xf0\x81\x03\xb3\x81\x05\xbb\x8c\xb3\x82\x01\x09\xb7\x86\xf7\x81\x01\xf1\x81\x6b",
+    )
+    // Clusters at times 5 and 265, each with one key SimpleBlock.
+    list.append(
+        mut file,
+        b"\x1f\x43\xb6\x75\x8b\xe7\x81\x05\xa3\x86\x81\x00\x00\x80\xfc\xfe\x1f\x43\xb6\x75\x8b\xe7\x82\x01\x09\xa3\x85\x81\x00\x00\x80\xfd",
+    )
+    let read = scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] waits {
+        if at > list.len(file) || n > list.len(file) - at {
+            fail("WebM probe read past the end of the file")
+        }
+        Ok(clone(list.slice(file, at, at + n)))
+    }
+    let limits = webm.ProbeLimits(metadata_bytes: 4096, top_elements: 8, tracks: 2)
+    let stream = result.unwrap(webm.video_probe(list.len(file), limits, read))
+    let mut cues: List[webm.Cue] = list.new()
+    webm.probe_cues(
+        stream,
+        scoped fn(cue: webm.Cue) {
+            list.push(mut cues, cue)
+        },
+    )
+    let expected = [
+        (5u64, 139u64, 155u64, b"\xfc\xfe"),
+        (5u64, 139u64, 155u64, b"\xfc\xfe"),
+        (265u64, 155u64, 171u64, b"\xfd"),
+    ]
+    if list.len(cues) != 3 {
+        fail("WebM cue count")
+    }
+    for i in 0u64 .. 3 {
+        let (time, start, end, payload) = expected[i]
+        let cue = cues[i]
+        if cue.time != time
+            || cue.track != 1
+            || cue.cluster_start != start
+            || cue.cluster_end != end {
+            fail("WebM cue \(i) names the wrong time or Cluster")
+        }
+        if result.unwrap(webm.read_cue(cue, 64, read)) != payload {
+            fail("WebM cue \(i) reads the wrong block")
+        }
+    }
 }

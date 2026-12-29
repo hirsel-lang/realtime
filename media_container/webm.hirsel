@@ -45,27 +45,28 @@ fn read_vint(input: Bytes, at: u64, limit: u64, max_width: u64) -> Result[Vint, 
     if at == limit {
         return Error(Truncated)
     }
-    let first = input[at]
-    if first == 0 {
-        return Error(InvalidVint)
-    }
-    let width: u64 = int.widen(int.leading_zeros(first)) + 1
+    let width: u64 = int.widen(int.leading_zeros(input[at])) + 1
     if width > max_width {
         return Error(InvalidVint)
     }
-    let mut c = std.cursor.over(input, at, limit) ?=> |_| Truncated
-    let value = std.cursor.ebml_vint(mut c)
-        ?=> |e| match e {
-            Short => Truncated,
-            std.cursor.Bounds
-                | std.cursor.Width
-                | std.cursor.Overflow
-                | std.cursor.NonCanonical
-                | std.cursor.Invalid
-                | std.cursor.Trailing
-                | std.cursor.Limit => InvalidVint,
-        }
+    if width > limit - at {
+        return Error(Truncated)
+    }
+    let value = bytes_be(input, at, width) & ((1u64 << (7 * width)) - 1)
     Ok(Vint(value: value, width: width, unknown: value == (1u64 << (7 * width)) - 1))
+}
+
+// The big-endian number in the `n` bytes at `at`, for `n` from 1 to 8.
+fn bytes_be(input: Bytes, at: u64, n: u64) -> u64 noalloc {
+    if list.len(input) - at >= 8 {
+        let word: u64 = list.word_be(input, at)
+        return word >> (64 - 8 * n)
+    }
+    let mut value = 0u64
+    for byte in list.slice(input, at, at + n) {
+        value = value << 8 | int.widen(byte)
+    }
+    value
 }
 
 fn element_header(input: Bytes, at: u64, limit: u64) -> Result[Element, Error] {
@@ -132,12 +133,10 @@ fn uint(input: Bytes, lo: u64, hi: u64) -> Result[u64, Error] {
     if hi - lo > 8 {
         return Error(InvalidElement)
     }
-    let mut value = 0u64
-    for i in lo .. hi {
-        let byte: u64 = int.widen(input[i])
-        value = (value << 8) | byte
+    if hi == lo {
+        return Ok(0)
     }
-    Ok(value)
+    Ok(bytes_be(input, lo, hi - lo))
 }
 
 fn xiph_size(input: Bytes, limit: u64, mut at: u64) -> Result[u64, Error] {

@@ -56,59 +56,25 @@ fn read_exact(
     Ok(take raw)
 }
 
-fn read_vint_prefix(
-    at: u64,
-    end: u64,
-    max_width: u64,
-    mut header: Bytes,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[u64, ProbeError] waits {
-    if at >= end {
-        return Error(ProbeFraming(Truncated))
-    }
-    let first = read_exact(at, 1, read)?
-    if first[0] == 0 {
-        return Error(ProbeFraming(InvalidVint))
-    }
-    let mut marker = 128u8
-    let mut width = 1u64
-    while (first[0] & marker) == 0 {
-        marker >>= 1
-        width += 1
-    }
-    if width > max_width || width > end - at {
-        return Error(ProbeFraming(InvalidVint))
-    }
-    list.append(mut header, first)
-    if width > 1 {
-        let rest = read_exact(at + 1, width - 1, read)?
-        list.append(mut header, rest)
-    }
-    Ok(width)
-}
-
+// One read covers the longest ID and size, but never goes past `end`.
 fn sparse_element(
     at: u64,
     end: u64,
     read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
 ) -> Result[Element, ProbeError] waits {
-    let mut header: Bytes = list.with_capacity(12)
-    let id = read_vint_prefix(at, end, 4, mut header, read)?
-    let _ = read_vint_prefix(at + id, end, 8, mut header, read)?
-    let e = webm_error(element_header(header, 0, list.len(header)))?
+    if at >= end {
+        return Error(ProbeFraming(Truncated))
+    }
+    let n = order.min(end - at, 12)
+    let header = read_exact(at, n, read)?
+    let e = webm_error(element_header(header, 0, n))?
+    if !e.known_size {
+        return Ok(Element(id: e.id, body: at + e.body, next: end, known_size: false))
+    }
     if e.next > end - at {
         return Error(ProbeFraming(Truncated))
     }
-    Ok(Element(
-        id: e.id,
-        body: at + e.body,
-        next: if e.known_size {
-            at + e.next
-        } else {
-            end
-        },
-        known_size: e.known_size,
-    ))
+    Ok(Element(id: e.id, body: at + e.body, next: at + e.next, known_size: true))
 }
 
 fn webm_duration(input: Bytes, info: Element) -> Result[Option[f64], ProbeError] {
@@ -213,7 +179,6 @@ fn cue_position(
     input: Bytes,
     e: Element,
     base: u64,
-    time: u64,
     clusters: List[ElementRange],
 ) -> Result[Cue, ProbeError] {
     let mut cursor = e.body
@@ -250,7 +215,7 @@ fn cue_position(
         return Error(ProbeFraming(InvalidElement))
     }
     Ok(Cue(
-        time: time,
+        time: 0,
         track: track,
         cluster_start: start,
         cluster_end: span.end,
@@ -272,6 +237,8 @@ fn read_cues(
             return Error(ProbeFraming(InvalidElement))
         }
         if point.id == 0xbb {
+            // The time may follow the positions that it belongs to.
+            let first = list.len(cues)
             let mut cursor = point.body
             let mut time: Option[u64] = None
             while cursor < point.next {
@@ -281,20 +248,16 @@ fn read_cues(
                 }
                 if b.id == 0xb3 {
                     time = Some(webm_error(uint(input, b.body, b.next))?)
+                } else if b.id == 0xb7 {
+                    list.push(mut cues, cue_position(input, b, segment_base, clusters)?)
                 }
                 cursor = b.next
             }
             let Some(ticks) = time else {
                 return Error(ProbeFraming(InvalidElement))
             }
-            cursor = point.body
-            while cursor < point.next {
-                let b = webm_error(read_element(input, cursor, point.next))?
-                if b.id == 0xb7 {
-                    let cue = cue_position(input, b, segment_base, ticks, clusters)?
-                    list.push(mut cues, cue)
-                }
-                cursor = b.next
+            for i in first .. list.len(cues) {
+                cues[i].time = ticks
             }
         }
         at = point.next
@@ -447,20 +410,18 @@ fn cue_payload(
     max_bytes: u64,
     read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
 ) -> Result[Option[Bytes], ProbeError] waits {
-    let mut track: Bytes = list.with_capacity(8)
-    let width = read_vint_prefix(block.body, block.next, 8, mut track, read)?
-    let id = webm_error(read_vint(track, 0, width, 8))?
-    let at = block.body + width
-    if block.next - at < 3 {
+    let window = order.min(block.next - block.body, 11)
+    let prefix = read_exact(block.body, window, read)?
+    let id = webm_error(read_vint(prefix, 0, window, 8))?
+    if window - id.width < 3 {
         return Error(ProbeFraming(InvalidBlock))
     }
-    let prefix = read_exact(at, 3, read)?
-    let raw_delta: u16 = list.word_be(prefix, 0)
+    let raw_delta: u16 = list.word_be(prefix, id.width)
     let delta: i16 = int.truncate(raw_delta)
     let Some(time) = int.checked_add(base, int.widen(delta)) else {
         return Error(ProbeFraming(InvalidBlock))
     }
-    let flags = prefix[2]
+    let flags = prefix[id.width + 2]
     let timestamp: u64 = int.truncate(time)
     if id.value != cue.track
         || time < 0
@@ -472,7 +433,7 @@ fn cue_payload(
     if (flags & 0x76) != 0 || (block.id == BLOCK && (flags & 0x81) != 0) {
         return Error(ProbeFraming(Unsupported))
     }
-    let start = at + 3
+    let start = block.body + id.width + 3
     let n = block.next - start
     if n == 0 {
         return Error(ProbeFraming(InvalidBlock))
