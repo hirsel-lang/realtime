@@ -197,7 +197,14 @@ fn empty_simulcast() -> Simulcast {
 }
 
 fn same(a: Bytes, b: Bytes) -> bool {
-    list.compare_bytes(a, b) == Equal
+    let n = list.len(a)
+    if n != list.len(b) {
+        return false
+    }
+    if n == 0 {
+        return true
+    }
+    a[0] == b[0] && list.compare_bytes(a, b) == Equal
 }
 
 fn ascii_lower(b: u8) -> u8 {
@@ -225,21 +232,29 @@ fn decimal(b: Bytes, max: u64) -> Option[u64] {
         return None
     }
     let mut n: u64 = 0
+    if max <= 0xffffffff {
+        for c in b {
+            if c < b'0' || c > b'9' {
+                return None
+            }
+            n = n * 10 + int.widen(c - b'0')
+            if n > max {
+                return None
+            }
+        }
+        return Some(n)
+    }
+    let limit = max / 10
+    let rem = max % 10
     for c in b {
         if c < b'0' || c > b'9' {
             return None
         }
         let digit: u64 = int.widen(c - b'0')
-        let Some(next) = int.checked_mul(n, 10) else {
+        if n > limit || (n == limit && digit > rem) {
             return None
         }
-        let Some(value) = int.checked_add(next, digit) else {
-            return None
-        }
-        if value > max {
-            return None
-        }
-        n = value
+        n = n * 10 + digit
     }
     Some(n)
 }
@@ -346,13 +361,20 @@ pub fn red_base(f: Format) -> Option[u8] {
     base
 }
 
-fn parameter(b: Bytes, key: Bytes) -> Option[Bytes] {
-    for part in pieces(b, b';') {
-        let start = skip_space(part, 0)
-        let at = delimiter(part, start, b'=')
-        if at < list.len(part) && same(trim(list.slice(part, start, at)), key) {
-            return Some(clone(trim(list.slice(part, at + 1, list.len(part)))))
+fn parameter(b: Bytes, key: Bytes) -> Option[View[Bytes]] in b {
+    let n = list.len(b)
+    let mut at: u64 = 0
+    loop {
+        let end = delimiter(b, at, b';')
+        let start = skip_space(b, at)
+        let eq = delimiter(b, start, b'=')
+        if eq < end && same(trim(list.slice(b, start, eq)), key) {
+            return Some(trim(list.slice(b, eq + 1, end)))
         }
+        if end == n {
+            break
+        }
+        at = end + 1
     }
     None
 }
@@ -451,11 +473,26 @@ fn same_parameters(a: Bytes, b: Bytes) -> bool {
 }
 
 fn connection(b: Bytes) -> bool {
-    let fields = words(b)
-    list.len(fields) == 3
-        && same(fields[0], b"IN")
-        && (same(fields[1], b"IP4") || same(fields[1], b"IP6"))
-        && token(fields[2])
+    let n = list.len(b)
+    let a0 = skip_space(b, 0)
+    let a1 = whitespace(b, a0)
+    if a1 - a0 != 2 || b[a0] != b'I' || b[a0 + 1] != b'N' {
+        return false
+    }
+    let b0 = skip_space(b, a1)
+    let b1 = whitespace(b, b0)
+    if b1 - b0 != 3
+        || b[b0] != b'I'
+        || b[b0 + 1] != b'P'
+        || (b[b0 + 2] != b'4' && b[b0 + 2] != b'6') {
+        return false
+    }
+    let c0 = skip_space(b, b1)
+    let c1 = whitespace(b, c0)
+    if c0 == c1 || skip_space(b, c1) != n {
+        return false
+    }
+    token(list.slice(b, c0, c1))
 }
 
 fn token(b: Bytes) -> bool {
@@ -495,16 +532,28 @@ fn rid_id(r: Rid) -> Id {
 }
 
 fn direction(b: Bytes) -> Option[Direction] {
-    if same(b, b"sendrecv") {
-        Some(SendRecv)
-    } else if same(b, b"sendonly") {
-        Some(SendOnly)
-    } else if same(b, b"recvonly") {
-        Some(RecvOnly)
-    } else if same(b, b"inactive") {
-        Some(Inactive)
-    } else {
-        None
+    if list.len(b) != 8 {
+        return None
+    }
+    match b[0] {
+        b's' => if same(b, b"sendrecv") {
+            Some(SendRecv)
+        } else if same(b, b"sendonly") {
+            Some(SendOnly)
+        } else {
+            None
+        },
+        b'r' => if same(b, b"recvonly") {
+            Some(RecvOnly)
+        } else {
+            None
+        },
+        b'i' => if same(b, b"inactive") {
+            Some(Inactive)
+        } else {
+            None
+        },
+        _ => None,
     }
 }
 
@@ -535,6 +584,30 @@ fn same_encoding(a: Format, b: Format) -> bool {
         && (a.codec != H264 || h264_mode(a.fmtp) == h264_mode(b.fmtp))
 }
 
+fn ext_tag(ext: Ext) -> u8 {
+    match ext {
+        Mid => 1,
+        RidExtension => 2,
+        RepairedRid => 3,
+        AudioLevel => 4,
+        AbsSendTime => 5,
+        TransportCc => 6,
+        DependencyDescriptor => 7,
+        VideoLayersAllocation => 8,
+        PlayoutDelay => 9,
+        VideoOrientation => 10,
+        AbsCaptureTime => 11,
+    }
+}
+
+fn encode_h264_mode(m: Option[H264Mode]) -> u8 {
+    match m {
+        None => 0,
+        Some(SingleNal) => 1,
+        Some(NonInterleaved) => 2,
+    }
+}
+
 fn ext_uri(ext: Ext) -> Bytes {
     match ext {
         Mid => b"urn:ietf:params:rtp-hdrext:sdes:mid",
@@ -550,6 +623,33 @@ fn ext_uri(ext: Ext) -> Bytes {
         PlayoutDelay => b"http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
         VideoOrientation => b"urn:3gpp:video-orientation",
         AbsCaptureTime => b"http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time",
+    }
+}
+
+fn ext_from_uri(uri: Bytes) -> Option[Ext] {
+    let cand = match list.len(uri) {
+        26 => VideoOrientation,
+        35 => Mid,
+        43 => AudioLevel,
+        45 => RidExtension,
+        54 => RepairedRid,
+        58 => if uri[45] == b'a' {
+            AbsSendTime
+        } else {
+            PlayoutDelay
+        },
+        61 => AbsCaptureTime,
+        70 => VideoLayersAllocation,
+        73 => TransportCc,
+        87 => DependencyDescriptor,
+        _ => {
+            return None
+        },
+    }
+    if same(uri, ext_uri(cand)) {
+        Some(cand)
+    } else {
+        None
     }
 }
 

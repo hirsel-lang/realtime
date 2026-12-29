@@ -35,9 +35,30 @@ fn append(mut out: Bytes, input: Bytes) {
 }
 
 fn number(mut out: Bytes, value: u64) {
-    let mut buf: Inline[u8, 64] = [0; 64]
-    let first = int.radix_digits(value, 10, mut buf)
-    for i in first .. 64 {
+    if value < 10 {
+        list.push(mut out, int.narrow(value) + b'0')
+        return
+    }
+    if value < 100 {
+        list.push(mut out, int.narrow(value / 10) + b'0')
+        list.push(mut out, int.narrow(value % 10) + b'0')
+        return
+    }
+    if value < 1000 {
+        list.push(mut out, int.narrow(value / 100) + b'0')
+        list.push(mut out, int.narrow((value / 10) % 10) + b'0')
+        list.push(mut out, int.narrow(value % 10) + b'0')
+        return
+    }
+    let mut buf: Inline[u8, 24] = [0; 24]
+    let mut v = value
+    let mut pos: u64 = 24
+    while v != 0 {
+        pos -= 1
+        buf[pos] = int.narrow(v % 10) + b'0'
+        v = v / 10
+    }
+    for i in pos .. 24 {
         list.push(mut out, buf[i])
     }
 }
@@ -314,10 +335,28 @@ fn put_section(mut b: Bytes, s: Section, d: Description, tagged: bool) {
 }
 
 fn valid_text(b: Bytes) -> bool {
-    for c in b {
+    let n = list.len(b)
+    let mut pos: u64 = 0
+    let v_sp: Simd[u8, 32] = simd.splat(32u8)
+    let v_del: Simd[u8, 32] = simd.splat(127u8)
+    let v_tab: Simd[u8, 32] = simd.splat(b'\t')
+    while pos + 32 <= n {
+        let chunk: Simd[u8, 32] = list.lanes(b, pos)
+        let mask = simd.bitmask(simd.lt(chunk, v_sp) | simd.eq(chunk, v_del))
+        if mask != 0 {
+            let tab_mask = simd.bitmask(simd.eq(chunk, v_tab))
+            if (mask & (mask ^ tab_mask)) != 0 {
+                return false
+            }
+        }
+        pos += 32
+    }
+    while pos < n {
+        let c = b[pos]
         if (c < 32 && c != b'\t') || c == 127 {
             return false
         }
+        pos += 1
     }
     true
 }
@@ -326,12 +365,25 @@ fn valid_id(id: Id, is_rid: bool) -> bool {
     if id.len == 0 || id.len > 16 {
         return false
     }
-    let mut b: Bytes = list.new()
-    put_id(mut b, id)
-    if let Some(canonical) = identifier(b, is_rid) {
-        return canonical == id
+    let n: u64 = int.widen(id.len)
+    for i in 0 .. n {
+        let c = id.name[i]
+        if c <= 32 || c >= 127 {
+            return false
+        }
+        if is_rid {
+            let l = ascii_lower(c)
+            if !(l >= b'a' && l <= b'z') && !(c >= b'0' && c <= b'9') && c != b'-' && c != b'_' {
+                return false
+            }
+        }
     }
-    false
+    for i in n .. 16 {
+        if id.name[i] != 0 {
+            return false
+        }
+    }
+    true
 }
 
 fn validate_streams(
@@ -340,17 +392,17 @@ fn validate_streams(
     dir: RidDir,
     index: u8,
 ) -> Result[(), SdpError] {
-    let mut seen: List[u8] = list.new()
+    let mut seen: u64 = 0
     for s in streams {
         if list.len(s.alternatives) == 0 || list.len(s.alternatives) != list.len(s.paused) {
             return Error(BadRid(index))
         }
         for n in s.alternatives {
             let i: u64 = int.widen(n)
-            if i >= list.len(rs) || rs[i].dir != dir || list_has(seen, n) {
+            if i >= list.len(rs) || rs[i].dir != dir || (seen & (1u64 << i)) != 0 {
                 return Error(BadRid(index))
             }
-            add(mut seen, n)?
+            seen = seen | (1u64 << i)
         }
     }
     Ok(())
@@ -397,12 +449,25 @@ fn validate_section(s: Section, index: u8) -> Result[(), SdpError] {
     } else if s.media == Application || list.len(s.fallback) != 0 {
         return Error(Malformed(0))
     }
-    let mut pts: List[u8] = list.new()
+    let mut pts_lo: u64 = 0
+    let mut pts_hi: u64 = 0
     for f in s.formats {
-        if f.pt > 127 || list_has(pts, f.pt) || (s.port != Rejected && f.pt >= 64 && f.pt <= 95) {
+        if f.pt > 127 || (s.port != Rejected && f.pt >= 64 && f.pt <= 95) {
             return Error(PayloadConflict(f.pt))
         }
-        add(mut pts, f.pt)?
+        if f.pt < 64 {
+            let bit = 1u64 << int.widen(f.pt)
+            if (pts_lo & bit) != 0 {
+                return Error(PayloadConflict(f.pt))
+            }
+            pts_lo = pts_lo | bit
+        } else {
+            let bit = 1u64 << int.widen(f.pt - 64)
+            if (pts_hi & bit) != 0 {
+                return Error(PayloadConflict(f.pt))
+            }
+            pts_hi = pts_hi | bit
+        }
         let clock: u32 = if f.codec == Opus || f.codec == Red {
             48000
         } else {
@@ -433,17 +498,20 @@ fn validate_section(s: Section, index: u8) -> Result[(), SdpError] {
             return Error(Malformed(0))
         }
     }
-    let mut ids: List[u8] = list.new()
-    let mut exts: List[Ext] = list.new()
+    let mut id_bits: Inline[u64, 4] = [0; 4]
+    let mut ext_bits: u16 = 0
     for e in s.extmaps {
-        if e.id == 0
-            || list_has(ids, e.id)
-            || list_has(exts, e.ext)
-            || (e.ext != AudioLevel && e.vad != None) {
+        if e.id == 0 || (e.ext != AudioLevel && e.vad != None) {
             return Error(ExtmapConflict(e.id))
         }
-        add(mut ids, e.id)?
-        add(mut exts, e.ext)?
+        let word: u64 = int.widen(e.id >> 6)
+        let id_bit: u64 = 1u64 << int.widen(e.id & 63)
+        let ext_bit: u16 = 1u16 << int.widen(ext_tag(e.ext))
+        if (id_bits[word] & id_bit) != 0 || (ext_bits & ext_bit) != 0 {
+            return Error(ExtmapConflict(e.id))
+        }
+        id_bits[word] = id_bits[word] | id_bit
+        ext_bits = ext_bits | ext_bit
     }
     if list.len(s.rids) > RID_LIMIT {
         return Error(TooManyRids(index))
@@ -476,16 +544,24 @@ fn validate_section(s: Section, index: u8) -> Result[(), SdpError] {
             }
         }
         if list.len(r.restrictions) != 0 {
-            for part in pieces(r.restrictions, b';') {
-                if list.len(part) == 0 {
+            let rlen = list.len(r.restrictions)
+            let mut at: u64 = 0
+            loop {
+                let end = delimiter(r.restrictions, at, b';')
+                if end == at {
                     return Error(BadRid(index))
                 }
+                let part = list.slice(r.restrictions, at, end)
                 if let Some(_) = parameter(part, b"pt") {
                     return Error(BadRid(index))
                 }
                 if let Some(_) = parameter(part, b"depend") {
                     return Error(BadRid(index))
                 }
+                if end == rlen {
+                    break
+                }
+                at = end + 1
             }
         }
     }
@@ -513,16 +589,18 @@ fn validate_description(d: Description) -> Result[(), SdpError] {
         return Error(Malformed(0))
     }
     if list.len(d.ice_options) != 0
-        && (!valid_text(d.ice_options) || list.len(words(d.ice_options)) == 0) {
+        && (!valid_text(d.ice_options) || skip_space(d.ice_options, 0) == list.len(d.ice_options)) {
         return Error(Malformed(0))
     }
-    let mut seen: List[u8] = list.new()
+    let mut seen: u64 = 0
     for index in d.bundle {
         let i: u64 = int.widen(index)
-        if i >= list.len(d.sections) || d.sections[i].port == Rejected || list_has(seen, index) {
+        if i >= list.len(d.sections)
+            || d.sections[i].port == Rejected
+            || (seen & (1u64 << i)) != 0 {
             return Error(NotBundled(index))
         }
-        add(mut seen, index)?
+        seen = seen | (1u64 << i)
     }
     if list.len(d.bundle) != 0 {
         let tag = d.bundle[0]
@@ -555,40 +633,42 @@ fn validate_description(d: Description) -> Result[(), SdpError] {
 
 pub fn write(d: Description, mut out: Bytes) -> Result[u64, SdpError] {
     validate_description(d)?
-    let mut b: Bytes = list.new()
-    append(mut b, b"v=0\r\no=- ")
-    number(mut b, d.origin_session)
-    list.push(mut b, b' ')
-    number(mut b, d.origin_version)
-    append(mut b, b" IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE")
-    for n in d.bundle {
-        list.push(mut b, b' ')
-        put_id(mut b, section_id(d.sections[int.widen(n)]))
+    let base = list.len(out)
+    let est = 48 + list.len(d.sections) * 48
+    if let Error(e) = list.try_reserve(mut out, est) {
+        return Error(Capacity(e))
     }
-    append(mut b, b"\r\n")
+    append(mut out, b"v=0\r\no=- ")
+    number(mut out, d.origin_session)
+    list.push(mut out, b' ')
+    number(mut out, d.origin_version)
+    append(mut out, b" IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE")
+    for n in d.bundle {
+        list.push(mut out, b' ')
+        put_id(mut out, section_id(d.sections[int.widen(n)]))
+    }
+    append(mut out, b"\r\n")
     if d.ice_lite {
-        append(mut b, b"a=ice-lite\r\n")
+        append(mut out, b"a=ice-lite\r\n")
     }
     if d.mixed_extmaps {
-        append(mut b, b"a=extmap-allow-mixed\r\n")
+        append(mut out, b"a=extmap-allow-mixed\r\n")
     }
     if list.len(d.bundle) == 0 {
-        put_transport(mut b, d)
+        put_transport(mut out, d)
     }
     for i in 0 .. list.len(d.sections) {
         let tagged = list.len(d.bundle) != 0 && d.bundle[0] == int.narrow(i)
-        put_section(mut b, d.sections[i], d, tagged)
-        if list.len(b) > TEXT_LIMIT {
+        put_section(mut out, d.sections[i], d, tagged)
+        if list.len(out) - base > TEXT_LIMIT {
+            list.truncate(mut out, base)
             return Error(TooLarge)
         }
     }
-    let length = list.len(b)
+    let length = list.len(out) - base
     if length > TEXT_LIMIT {
+        list.truncate(mut out, base)
         return Error(TooLarge)
     }
-    if let Error(e) = list.try_reserve(mut out, length) {
-        return Error(Capacity(e))
-    }
-    append(mut out, b)
     Ok(length)
 }

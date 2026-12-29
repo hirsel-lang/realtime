@@ -19,6 +19,7 @@ type Draft {
     section: Section,
     transport: Transport,
     payloads: List[Payload],
+    pt_map: Inline[u8, 128],
     dependencies: List[List[Id]],
     simulcast: Option[Bytes]
 }
@@ -28,7 +29,7 @@ type SessionLines {
     origin: bool,
     name: bool,
     time: bool,
-    bundle: Option[List[Bytes]],
+    bundle: Option[(u64, u64)],
     dir: Direction,
     connection: Bytes,
     transport: Transport
@@ -64,205 +65,301 @@ fn blank_format(pt: u8) -> Format {
 }
 
 fn mline(b: Bytes, index: u8, dir: Direction, at: u64) -> Result[Draft, SdpError] {
-    let fields = words(b)
-    if list.len(fields) < 4 || !token(fields[2]) {
+    let n = list.len(b)
+    let m0 = skip_space(b, 0)
+    let m1 = whitespace(b, m0)
+    let p0 = skip_space(b, m1)
+    let p1 = whitespace(b, p0)
+    let pr0 = skip_space(b, p1)
+    let pr1 = whitespace(b, pr0)
+    let f0 = skip_space(b, pr1)
+    let f1 = whitespace(b, f0)
+    let proto = list.slice(b, pr0, pr1)
+    if f0 == f1 || !token(proto) {
         return Error(Malformed(at))
     }
-    let media = if same(fields[0], b"audio") {
+    let mword = list.slice(b, m0, m1)
+    let media = if same(mword, b"audio") {
         Audio
-    } else if same(fields[0], b"video") {
+    } else if same(mword, b"video") {
         Video
-    } else if same(fields[0], b"application") {
+    } else if same(mword, b"application") {
         Application
     } else {
         return Error(Malformed(at))
     }
-    let Some(n) = decimal(fields[1], 65535) else {
+    let Some(port_num) = decimal(list.slice(b, p0, p1), 65535) else {
         return Error(Malformed(at))
     }
-    let port = if n == 0 {
+    let port = if port_num == 0 {
         Rejected
     } else {
-        Port(int.narrow(n))
+        Port(int.narrow(port_num))
     }
-    let mut s = empty_section(media, port, clone(fields[2]))
+    let mut s = empty_section(media, port, clone(proto))
     s.dir = dir
     let mut ps: List[Payload] = list.new()
+    let mut pt_map: Inline[u8, 128] = [255; 128]
     if media == Application {
-        let mut start: u64 = skip_space(b, 0)
-        for _ in 0u64 .. 3 {
-            start = skip_space(b, whitespace(b, start))
-        }
-        let mut end = list.len(b)
-        while end > start && space(b[end - 1]) {
+        let mut end = n
+        while end > f0 && space(b[end - 1]) {
             end -= 1
         }
-        s.fallback = clone(list.slice(b, start, end))
+        s.fallback = clone(list.slice(b, f0, end))
     } else {
-        if list.len(fields) - 3 > FORMAT_LIMIT {
-            return Error(TooManyFormats(index))
+        let mut count: u64 = 0
+        let mut cur = f0
+        while cur < n {
+            count += 1
+            if count > FORMAT_LIMIT {
+                return Error(TooManyFormats(index))
+            }
+            cur = skip_space(b, whitespace(b, cur))
         }
-        for i in 3 .. list.len(fields) {
-            let Some(pt) = decimal(fields[i], 127) else {
+        if let Error(e) = list.try_reserve(mut ps, count) {
+            return Error(Capacity(e))
+        }
+        cur = f0
+        while cur < n {
+            let nxt = whitespace(b, cur)
+            let Some(pt) = decimal(list.slice(b, cur, nxt), 127) else {
                 return Error(Malformed(at))
             }
             let pt8: u8 = int.narrow(pt)
             if pt8 >= 64 && pt8 <= 95 && port != Rejected {
                 return Error(PayloadConflict(pt8))
             }
-            if let Some(_) = payload_index(ps, pt8) {
+            if pt_map[pt] != 255 {
                 return Error(PayloadConflict(pt8))
             }
-            add(mut ps, Payload(format: blank_format(pt8), known: false))?
+            pt_map[pt] = int.narrow(list.len(ps))
+            list.push(mut ps, Payload(format: blank_format(pt8), known: false))
+            cur = skip_space(b, nxt)
         }
-        s.fallback = clone(fields[3])
+        s.fallback = clone(list.slice(b, f0, f1))
     }
     Ok(Draft(
         section: take s,
         transport: transport(),
         payloads: take ps,
+        pt_map: pt_map,
         dependencies: list.new(),
         simulcast: None,
     ))
 }
 
-fn payload_index(ps: List[Payload], pt: u8) -> Option[u64] {
-    for i in 0 .. list.len(ps) {
-        if ps[i].format.pt == pt {
-            return Some(i)
-        }
-    }
-    None
-}
-
 fn transport_attr(key: Bytes, value: Bytes, at: u64, mut t: Transport) -> Result[bool, SdpError] {
-    if same(key, b"ice-ufrag") || same(key, b"ice-pwd") || same(key, b"tls-id") {
-        if !token(value) {
-            return Error(Malformed(at))
-        }
-        if same(key, b"ice-ufrag") {
-            t.ufrag = Some(clone(value))
-        } else if same(key, b"ice-pwd") {
-            t.pwd = Some(clone(value))
-        } else {
-            t.tls_id = Some(clone(value))
-        }
-    } else if same(key, b"fingerprint") {
-        let fields = words(value)
-        if list.len(fields) == 0 {
-            return Error(Malformed(at))
-        }
-        t.has_fingerprints = true
-        if ascii_same(fields[0], b"sha-256")
-            || ascii_same(fields[0], b"sha-384")
-            || ascii_same(fields[0], b"sha-512") {
-            if list.len(fields) != 2 {
-                return Error(WrongFingerprint)
+    match list.len(key) {
+        5 => if same(key, b"setup") {
+            if same(value, b"active") {
+                t.setup = Some(Active)
+            } else if same(value, b"passive") {
+                t.setup = Some(Passive)
+            } else if same(value, b"actpass") {
+                t.setup = Some(ActPass)
+            } else {
+                return Error(Malformed(at))
             }
-            let mut text = clone(fields[0])
-            list.push(mut text, b' ')
-            list.append(mut text, fields[1])
-            let pin = dtls.parse_fingerprint(text) ?=> |_| WrongFingerprint
-            add(mut t.fingerprints, take pin)?
-        }
-    } else if same(key, b"setup") {
-        if same(value, b"active") {
-            t.setup = Some(Active)
-        } else if same(value, b"passive") {
-            t.setup = Some(Passive)
-        } else if same(value, b"actpass") {
-            t.setup = Some(ActPass)
-        } else {
-            return Error(Malformed(at))
-        }
-    } else if same(key, b"ice-options") {
-        if list.len(words(value)) == 0 {
-            return Error(Malformed(at))
-        }
-        t.ice_options = Some(clone(value))
-    } else if same(key, b"candidate") {
-        let fields = words(value)
-        if list.len(fields) < 8 || (list.len(fields) - 8) % 2 != 0 {
-            return Error(Malformed(at))
-        }
-        let Some(comp) = decimal(fields[1], 256) else {
-            return Error(Malformed(at))
-        }
-        let Some(prio) = decimal(fields[3], 0xffffffff) else {
-            return Error(Malformed(at))
-        }
-        let Some(_) = decimal(fields[5], 65535) else {
-            return Error(Malformed(at))
-        }
-        if comp == 0
-            || prio == 0
-            || !token(fields[0])
-            || !token(fields[2])
-            || !token(fields[4])
-            || !same(fields[6], b"typ")
-            || !token(fields[7]) {
-            return Error(Malformed(at))
-        }
-        add(mut t.candidates, clone(value))?
-    } else if same(key, b"end-of-candidates") {
-        t.ended = true
-    } else {
-        return Ok(false)
+            return Ok(true)
+        },
+        6 => if same(key, b"tls-id") {
+            if !token(value) {
+                return Error(Malformed(at))
+            }
+            t.tls_id = Some(clone(value))
+            return Ok(true)
+        },
+        7 => if same(key, b"ice-pwd") {
+            if !token(value) {
+                return Error(Malformed(at))
+            }
+            t.pwd = Some(clone(value))
+            return Ok(true)
+        },
+        9 => if key[0] == b'i' && same(key, b"ice-ufrag") {
+            if !token(value) {
+                return Error(Malformed(at))
+            }
+            t.ufrag = Some(clone(value))
+            return Ok(true)
+        } else if key[0] == b'c' && same(key, b"candidate") {
+            let vlen = list.len(value)
+            let f0a = skip_space(value, 0)
+            let f0b = whitespace(value, f0a)
+            let f1a = skip_space(value, f0b)
+            let f1b = whitespace(value, f1a)
+            let f2a = skip_space(value, f1b)
+            let f2b = whitespace(value, f2a)
+            let f3a = skip_space(value, f2b)
+            let f3b = whitespace(value, f3a)
+            let f4a = skip_space(value, f3b)
+            let f4b = whitespace(value, f4a)
+            let f5a = skip_space(value, f4b)
+            let f5b = whitespace(value, f5a)
+            let f6a = skip_space(value, f5b)
+            let f6b = whitespace(value, f6a)
+            let f7a = skip_space(value, f6b)
+            let f7b = whitespace(value, f7a)
+            if f7a == f7b {
+                return Error(Malformed(at))
+            }
+            let mut extra: u64 = 0
+            let mut cur = skip_space(value, f7b)
+            while cur < vlen {
+                extra += 1
+                cur = skip_space(value, whitespace(value, cur))
+            }
+            if extra % 2 != 0 {
+                return Error(Malformed(at))
+            }
+            let Some(comp) = decimal(list.slice(value, f1a, f1b), 256) else {
+                return Error(Malformed(at))
+            }
+            let Some(prio) = decimal(list.slice(value, f3a, f3b), 0xffffffff) else {
+                return Error(Malformed(at))
+            }
+            let Some(_) = decimal(list.slice(value, f5a, f5b), 65535) else {
+                return Error(Malformed(at))
+            }
+            if comp == 0
+                || prio == 0
+                || !token(list.slice(value, f0a, f0b))
+                || !token(list.slice(value, f2a, f2b))
+                || !token(list.slice(value, f4a, f4b))
+                || !same(list.slice(value, f6a, f6b), b"typ")
+                || !token(list.slice(value, f7a, f7b)) {
+                return Error(Malformed(at))
+            }
+            add(mut t.candidates, clone(value))?
+            return Ok(true)
+        },
+        11 => if key[0] == b'f' && same(key, b"fingerprint") {
+            let vlen = list.len(value)
+            let a0 = skip_space(value, 0)
+            let a1 = whitespace(value, a0)
+            if a0 == a1 {
+                return Error(Malformed(at))
+            }
+            t.has_fingerprints = true
+            let alg = list.slice(value, a0, a1)
+            if list.len(alg) == 7
+                && (
+                    ascii_same(alg, b"sha-256")
+                        || ascii_same(alg, b"sha-384")
+                        || ascii_same(alg, b"sha-512")
+                ) {
+                let d0 = skip_space(value, a1)
+                let d1 = whitespace(value, d0)
+                if d0 == d1 || skip_space(value, d1) != vlen {
+                    return Error(WrongFingerprint)
+                }
+                let pin = if a0 == 0 && d0 == a1 + 1 && value[a1] == b' ' && d1 == vlen {
+                    dtls.parse_fingerprint(value) ?=> |_| WrongFingerprint
+                } else {
+                    let mut text = clone(alg)
+                    list.push(mut text, b' ')
+                    list.append(mut text, list.slice(value, d0, d1))
+                    dtls.parse_fingerprint(text) ?=> |_| WrongFingerprint
+                }
+                add(mut t.fingerprints, take pin)?
+            }
+            return Ok(true)
+        } else if key[0] == b'i' && same(key, b"ice-options") {
+            if skip_space(value, 0) == list.len(value) {
+                return Error(Malformed(at))
+            }
+            t.ice_options = Some(clone(value))
+            return Ok(true)
+        },
+        17 => if same(key, b"end-of-candidates") {
+            t.ended = true
+            return Ok(true)
+        },
+        _ => (),
     }
-    Ok(true)
+    Ok(false)
 }
 
-fn supported_codec(value: Bytes) -> Option[(Codec, u32, u8)] {
-    let fields = pieces(value, b'/')
-    if list.len(fields) < 2 || list.len(fields) > 3 {
-        return None
+fn match_codec(name: Bytes, clock: u64, channels: u64) -> Option[(Codec, u32, u8)] {
+    let cand = match list.len(name) {
+        3 => if clock == 90000 && channels == 1 {
+            match ascii_lower(name[0]) {
+                b'v' => if name[2] == b'8' {
+                    Vp8
+                } else {
+                    Vp9
+                },
+                b'a' => Av1,
+                b'r' => Rtx,
+                _ => {
+                    return None
+                },
+            }
+        } else if clock == 48000 && channels == 2 {
+            Red
+        } else {
+            return None
+        },
+        4 => if clock == 48000 && channels == 2 {
+            Opus
+        } else if clock == 90000 && channels == 1 {
+            H264
+        } else {
+            return None
+        },
+        6 => if clock == 90000 && channels == 1 {
+            Ulpfec
+        } else {
+            return None
+        },
+        10 => if clock == 90000 && channels == 1 {
+            Flexfec
+        } else {
+            return None
+        },
+        _ => {
+            return None
+        },
     }
-    let clock = decimal(fields[1], 0xffffffff)?
-    let channels = if list.len(fields) == 3 {
-        decimal(fields[2], 255)?
+    if ascii_same(name, codec_name(cand)) {
+        Some((cand, int.narrow(clock), int.narrow(channels)))
     } else {
-        1
+        None
     }
-    for codec in [Opus, Vp8, Vp9, H264, Av1, Rtx, Red, Ulpfec, Flexfec] {
-        let expected_clock: u64 = if codec == Opus || codec == Red {
-            48000
-        } else {
-            90000
-        }
-        let expected_channels: u64 = if codec == Opus || codec == Red {
-            2
-        } else {
-            1
-        }
-        if ascii_same(fields[0], codec_name(codec))
-            && clock == expected_clock
-            && channels == expected_channels {
-            return Some((codec, int.narrow(clock), int.narrow(channels)))
-        }
-    }
-    None
 }
 
 fn feedback(mut f: Format, value: Bytes) {
-    if same(value, b"nack") {
-        f.nack = true
-    } else if same(value, b"nack pli") {
-        f.pli = true
-    } else if same(value, b"ccm fir") {
-        f.fir = true
-    } else if same(value, b"transport-cc") {
-        f.twcc = true
+    match list.len(value) {
+        4 => if same(value, b"nack") {
+            f.nack = true
+        },
+        7 => if same(value, b"ccm fir") {
+            f.fir = true
+        },
+        8 => if same(value, b"nack pli") {
+            f.pli = true
+        },
+        12 => if same(value, b"transport-cc") {
+            f.twcc = true
+        },
+        _ => (),
     }
 }
 
-fn format_attr(key: Bytes, b: Bytes, at: u64, mut ps: List[Payload]) -> Result[(), SdpError] {
+fn format_attr(
+    kind: u8,
+    b: Bytes,
+    at: u64,
+    pt_map: Inline[u8, 128],
+    mut ps: List[Payload],
+) -> Result[(), SdpError] {
     let end = whitespace(b, 0)
     let value = list.slice(b, skip_space(b, end), list.len(b))
     if end == list.len(b) || list.len(value) == 0 {
         return Error(Malformed(at))
     }
     let raw_pt = list.slice(b, 0, end)
-    if same(key, b"rtcp-fb") && same(raw_pt, b"*") {
+    if kind == 2 && list.len(raw_pt) == 1 && raw_pt[0] == b'*' {
         for i in 0 .. list.len(ps) {
             feedback(mut ps[i].format, value)
         }
@@ -271,30 +368,52 @@ fn format_attr(key: Bytes, b: Bytes, at: u64, mut ps: List[Payload]) -> Result[(
     let Some(pt) = decimal(raw_pt, 127) else {
         return Error(Malformed(at))
     }
-    let Some(i) = payload_index(ps, int.narrow(pt)) else {
+    let slot = pt_map[pt]
+    if slot == 255 {
         return Ok(())
     }
-    if same(key, b"rtpmap") {
-        let fields = pieces(value, b'/')
-        if list.len(fields) < 2 || list.len(fields) > 3 || !token(fields[0]) {
+    let i: u64 = int.widen(slot)
+    if kind == 0 {
+        let vlen = list.len(value)
+        let s1 = delimiter(value, 0, b'/')
+        if s1 == vlen {
             return Error(Malformed(at))
         }
-        let Some(clock) = decimal(fields[1], 0xffffffff) else {
+        let s2 = delimiter(value, s1 + 1, b'/')
+        if s2 < vlen && delimiter(value, s2 + 1, b'/') < vlen {
             return Error(Malformed(at))
         }
-        if clock == 0 || (list.len(fields) == 3 && !token(fields[2])) {
+        let name = list.slice(value, 0, s1)
+        if !token(name) {
             return Error(Malformed(at))
         }
-        if let Some((codec, clock, channels)) = supported_codec(value) {
+        let Some(clock) = decimal(list.slice(value, s1 + 1, s2), 0xffffffff) else {
+            return Error(Malformed(at))
+        }
+        if clock == 0 {
+            return Error(Malformed(at))
+        }
+        let mut channels: u64 = 1
+        if s2 < vlen {
+            let ch_raw = list.slice(value, s2 + 1, vlen)
+            if !token(ch_raw) {
+                return Error(Malformed(at))
+            }
+            let Some(ch) = decimal(ch_raw, 255) else {
+                return Ok(())
+            }
+            channels = ch
+        }
+        if let Some((codec, clock32, channels8)) = match_codec(name, clock, channels) {
             if ps[i].known && ps[i].format.codec != codec {
                 return Error(PayloadConflict(int.narrow(pt)))
             }
             ps[i].known = true
             ps[i].format.codec = codec
-            ps[i].format.clock = clock
-            ps[i].format.channels = channels
+            ps[i].format.clock = clock32
+            ps[i].format.channels = channels8
         }
-    } else if same(key, b"fmtp") {
+    } else if kind == 1 {
         ps[i].format.fmtp = clone(value)
     } else {
         feedback(mut ps[i].format, value)
@@ -303,58 +422,57 @@ fn format_attr(key: Bytes, b: Bytes, at: u64, mut ps: List[Payload]) -> Result[(
 }
 
 fn parse_extmap(b: Bytes, at: u64, mut out: List[Extmap]) -> Result[(), SdpError] {
-    let fields = words(b)
-    if list.len(fields) < 2 {
+    let blen = list.len(b)
+    let t0 = skip_space(b, 0)
+    let t1 = whitespace(b, t0)
+    let u0 = skip_space(b, t1)
+    let u1 = whitespace(b, u0)
+    if u0 == u1 {
         return Error(Malformed(at))
     }
-    let spec = pieces(fields[0], b'/')
-    let Some(n) = decimal(spec[0], 255) else {
+    let spec = list.slice(b, t0, t1)
+    let slen = list.len(spec)
+    let s1 = delimiter(spec, 0, b'/')
+    if s1 < slen && delimiter(spec, s1 + 1, b'/') < slen {
         return Error(Malformed(at))
     }
-    if n == 0 || list.len(spec) > 2 {
+    let Some(n) = decimal(list.slice(spec, 0, s1), 255) else {
+        return Error(Malformed(at))
+    }
+    if n == 0 {
         return Error(Malformed(at))
     }
     let mut dir: Option[Direction] = None
-    if list.len(spec) == 2 {
-        let Some(d) = direction(spec[1]) else {
+    if s1 < slen {
+        let Some(d) = direction(list.slice(spec, s1 + 1, slen)) else {
             return Error(Malformed(at))
         }
         dir = Some(d)
     }
-    for ext in [
-        Mid,
-        RidExtension,
-        RepairedRid,
-        AudioLevel,
-        AbsSendTime,
-        TransportCc,
-        DependencyDescriptor,
-        VideoLayersAllocation,
-        PlayoutDelay,
-        VideoOrientation,
-        AbsCaptureTime,
-    ] {
-        if same(fields[1], ext_uri(ext)) {
-            let mut vad: Option[Vad] = None
-            if ext == AudioLevel {
-                for i in 2 .. list.len(fields) {
-                    if same(fields[i], b"vad=on") {
-                        vad = Some(VadOn)
-                    } else if same(fields[i], b"vad=off") {
-                        vad = Some(VadOff)
-                    }
-                }
+    let Some(ext) = ext_from_uri(list.slice(b, u0, u1)) else {
+        return Ok(())
+    }
+    let mut vad: Option[Vad] = None
+    if ext == AudioLevel {
+        let mut cur = skip_space(b, u1)
+        while cur < blen {
+            let nxt = whitespace(b, cur)
+            let tok = list.slice(b, cur, nxt)
+            if same(tok, b"vad=on") {
+                vad = Some(VadOn)
+            } else if same(tok, b"vad=off") {
+                vad = Some(VadOff)
             }
-            let id: u8 = int.narrow(n)
-            for e in out {
-                if e.id == id || e.ext == ext {
-                    return Error(ExtmapConflict(id))
-                }
-            }
-            return add(mut out, Extmap(id: id, ext: ext, dir: dir, vad: vad))
+            cur = skip_space(b, nxt)
         }
     }
-    Ok(())
+    let id: u8 = int.narrow(n)
+    for e in out {
+        if e.id == id || e.ext == ext {
+            return Error(ExtmapConflict(id))
+        }
+    }
+    add(mut out, Extmap(id: id, ext: ext, dir: dir, vad: vad))
 }
 
 fn parse_rid(b: Bytes, index: u8, mut d: Draft) -> Result[(), SdpError] {
@@ -389,32 +507,49 @@ fn parse_rid(b: Bytes, index: u8, mut d: Draft) -> Result[(), SdpError] {
     )
     let mut dependencies: List[Id] = list.new()
     let start = skip_space(b, dir_end)
-    if start < list.len(b) {
-        for part in pieces(list.slice(b, start, list.len(b)), b';') {
+    let blen = list.len(b)
+    if start < blen {
+        let mut pat = start
+        loop {
+            let pend = delimiter(b, pat, b';')
+            let part = list.slice(b, pat, pend)
+            let plen = list.len(part)
             let key = delimiter(part, 0, b'=')
             let name = trim(list.slice(part, 0, key))
-            if key < list.len(part) && same(name, b"pt") {
+            if key < plen && same(name, b"pt") {
                 if list.len(r.pts) != 0 {
                     return Error(BadRid(index))
                 }
-                for pt in pieces(list.slice(part, key + 1, list.len(part)), b',') {
-                    let Some(n) = decimal(trim(pt), 127) else {
+                let mut cat = key + 1
+                loop {
+                    let cend = delimiter(part, cat, b',')
+                    let Some(n) = decimal(trim(list.slice(part, cat, cend)), 127) else {
                         return Error(BadRid(index))
                     }
                     add(mut r.pts, int.narrow(n))?
+                    if cend == plen {
+                        break
+                    }
+                    cat = cend + 1
                 }
-            } else if key < list.len(part) && same(name, b"depend") {
+            } else if key < plen && same(name, b"depend") {
                 if list.len(dependencies) != 0 {
                     return Error(BadRid(index))
                 }
-                for dep in pieces(list.slice(part, key + 1, list.len(part)), b',') {
-                    let Some(dep_id) = identifier(trim(dep), true) else {
+                let mut cat = key + 1
+                loop {
+                    let cend = delimiter(part, cat, b',')
+                    let Some(dep_id) = identifier(trim(list.slice(part, cat, cend)), true) else {
                         return Error(BadRid(index))
                     }
                     add(mut dependencies, dep_id)?
+                    if cend == plen {
+                        break
+                    }
+                    cat = cend + 1
                 }
             } else {
-                if list.len(part) == 0 {
+                if plen == 0 {
                     return Error(BadRid(index))
                 }
                 if list.len(r.restrictions) != 0 {
@@ -422,6 +557,10 @@ fn parse_rid(b: Bytes, index: u8, mut d: Draft) -> Result[(), SdpError] {
                 }
                 list.append(mut r.restrictions, part)
             }
+            if pend == blen {
+                break
+            }
+            pat = pend + 1
         }
     }
     add(mut d.dependencies, take dependencies)?
@@ -445,16 +584,26 @@ fn parse_streams(
 ) -> Result[List[Stream], SdpError] {
     let mut out: List[Stream] = list.new()
     let mut seen: List[u8] = list.new()
-    for item in pieces(b, b';') {
+    let blen = list.len(b)
+    let mut iat: u64 = 0
+    loop {
+        let iend = delimiter(b, iat, b';')
         let mut stream = Stream(alternatives: list.new(), paused: list.new())
-        for alt in pieces(item, b',') {
-            let paused = list.len(alt) != 0 && alt[0] == b'~'
-            let start: u64 = if paused {
-                1
+        let mut aat = iat
+        loop {
+            let aend = delimiter(b, aat, b',')
+            let stop = if aend < iend {
+                aend
             } else {
-                0
+                iend
             }
-            let Some(id) = identifier(list.slice(alt, start, list.len(alt)), true) else {
+            let paused = stop > aat && b[aat] == b'~'
+            let lo = if paused {
+                aat + 1
+            } else {
+                aat
+            }
+            let Some(id) = identifier(list.slice(b, lo, stop), true) else {
                 return Error(BadRid(index))
             }
             let Some(i) = rid_index(rs, id, dir) else {
@@ -466,18 +615,37 @@ fn parse_streams(
             add(mut seen, i)?
             add(mut stream.alternatives, i)?
             add(mut stream.paused, paused)?
+            if stop == iend {
+                break
+            }
+            aat = stop + 1
         }
         add(mut out, take stream)?
+        if iend == blen {
+            break
+        }
+        iat = iend + 1
     }
     Ok(take out)
 }
 
-fn finish_section(mut draft: Draft, index: u8) -> Result[(), SdpError] {
-    for payload in draft.payloads {
-        if !payload.known {
+fn finish_section(
+    mut section: Section,
+    take payloads: List[Payload],
+    dependencies: List[List[Id]],
+    simulcast: Option[Bytes],
+    index: u8,
+) -> Result[(), SdpError] {
+    let mut conflict_pt: Option[u8] = None
+    for take payload in take payloads {
+        let Payload(format: take format0, known: known) = take payload
+        if conflict_pt == None && format0.pt >= 64 && format0.pt <= 95 {
+            conflict_pt = Some(format0.pt)
+        }
+        if !known {
             continue
         }
-        let mut format: Format = clone(payload.format)
+        let mut format = take format0
         if format.codec == Rtx {
             let Some(apt) = parameter(format.fmtp, b"apt") else {
                 return Error(Malformed(0))
@@ -487,84 +655,101 @@ fn finish_section(mut draft: Draft, index: u8) -> Result[(), SdpError] {
             }
             format.apt = Some(int.narrow(pt))
         }
-        add(mut draft.section.formats, take format)?
+        add(mut section.formats, take format)?
     }
-    if list.len(draft.section.formats) != 0 {
-        draft.section.fallback = b""
+    if list.len(section.formats) != 0 {
+        section.fallback = b""
     }
-    if let Some(data) = draft.simulcast {
-        let fields = words(data)
-        if list.len(fields) != 2 && list.len(fields) != 4 {
+    if let Some(data) = simulcast {
+        let dlen = list.len(data)
+        let mut cur = skip_space(data, 0)
+        let mut count: u64 = 0
+        while cur < dlen {
+            count += 1
+            cur = skip_space(data, whitespace(data, cur))
+        }
+        if count != 2 && count != 4 {
             return Error(BadRid(index))
         }
-        let mut i: u64 = 0
-        while i < list.len(fields) {
-            if same(fields[i], b"send") && list.len(draft.section.simulcast.send) == 0 {
-                draft
-                    .section
-                    .simulcast
-                    .send = parse_streams(fields[i + 1], draft.section.rids, RidSend, index)?
-            } else if same(fields[i], b"recv") && list.len(draft.section.simulcast.recv) == 0 {
-                draft
-                    .section
-                    .simulcast
-                    .recv = parse_streams(fields[i + 1], draft.section.rids, RidRecv, index)?
+        cur = skip_space(data, 0)
+        while cur < dlen {
+            let k_end = whitespace(data, cur)
+            let v_start = skip_space(data, k_end)
+            let v_end = whitespace(data, v_start)
+            let key = list.slice(data, cur, k_end)
+            let val = list.slice(data, v_start, v_end)
+            if same(key, b"send") && list.len(section.simulcast.send) == 0 {
+                section.simulcast.send = parse_streams(val, section.rids, RidSend, index)?
+            } else if same(key, b"recv") && list.len(section.simulcast.recv) == 0 {
+                section.simulcast.recv = parse_streams(val, section.rids, RidRecv, index)?
             } else {
                 return Error(BadRid(index))
             }
-            i += 2
+            cur = skip_space(data, v_end)
         }
-    } else if list.len(draft.section.rids) != 0 {
+    } else if list.len(section.rids) != 0 {
         return Error(BadRid(index))
     }
-    for i in 0 .. list.len(draft.dependencies) {
-        for dep in draft.dependencies[i] {
-            let dir = draft.section.rids[i].dir
-            if let Some(ref_index) = rid_index(draft.section.rids, dep, dir) {
-                add(mut draft.section.rids[i].depend, ref_index)?
+    for i in 0 .. list.len(dependencies) {
+        for dep in dependencies[i] {
+            let dir = section.rids[i].dir
+            if let Some(ref_index) = rid_index(section.rids, dep, dir) {
+                add(mut section.rids[i].depend, ref_index)?
             } else {
-                add(mut draft.section.rids[i].unresolved, dep)?
+                add(mut section.rids[i].unresolved, dep)?
             }
         }
     }
-    if draft.section.port != Rejected {
-        for p in draft.payloads {
-            if p.format.pt >= 64 && p.format.pt <= 95 {
-                return Error(PayloadConflict(p.format.pt))
-            }
+    if section.port != Rejected {
+        if let Some(pt) = conflict_pt {
+            return Error(PayloadConflict(pt))
         }
     }
     Ok(())
 }
 
-fn ssrc_attr(k: Bytes, b: Bytes, at: u64, mut s: Section) -> Result[(), SdpError] {
-    let fields = words(b)
-    if same(k, b"ssrc-group") {
-        if list.len(fields) == 0 || (!same(fields[0], b"FID") && !same(fields[0], b"FEC-FR")) {
+fn ssrc_attr(is_group: bool, b: Bytes, at: u64, mut s: Section) -> Result[(), SdpError] {
+    let blen = list.len(b)
+    let f0a = skip_space(b, 0)
+    let f0b = whitespace(b, f0a)
+    if is_group {
+        if f0a == f0b {
             return Ok(())
         }
-        if list.len(fields) != 3 {
+        let tag = list.slice(b, f0a, f0b)
+        let is_fec = same(tag, b"FEC-FR")
+        if !is_fec && !same(tag, b"FID") {
+            return Ok(())
+        }
+        let f1a = skip_space(b, f0b)
+        let f1b = whitespace(b, f1a)
+        let f2a = skip_space(b, f1b)
+        let f2b = whitespace(b, f2a)
+        if f2a == f2b || skip_space(b, f2b) != blen {
             return Error(Malformed(at))
         }
-        let Some(a) = decimal(fields[1], 0xffffffff) else {
+        let Some(a) = decimal(list.slice(b, f1a, f1b), 0xffffffff) else {
             return Error(Malformed(at))
         }
-        let Some(repair) = decimal(fields[2], 0xffffffff) else {
+        let Some(repair) = decimal(list.slice(b, f2a, f2b), 0xffffffff) else {
             return Error(Malformed(at))
         }
-        if same(fields[0], b"FEC-FR") {
+        if is_fec {
             return add(mut s.fec_pairs, (int.narrow(a), int.narrow(repair)))
         }
         return add(mut s.rtx_pairs, (int.narrow(a), int.narrow(repair)))
     }
-    if list.len(fields) < 2 {
+    let f1a = skip_space(b, f0b)
+    let f1b = whitespace(b, f1a)
+    if f1a == f1b {
         return Error(Malformed(at))
     }
-    let Some(n) = decimal(fields[0], 0xffffffff) else {
+    let Some(n) = decimal(list.slice(b, f0a, f0b), 0xffffffff) else {
         return Error(Malformed(at))
     }
-    let end = delimiter(fields[1], 0, b':')
-    let attr = list.slice(fields[1], 0, end)
+    let field1 = list.slice(b, f1a, f1b)
+    let end = delimiter(field1, 0, b':')
+    let attr = list.slice(field1, 0, end)
     if same(attr, b"cname") || same(attr, b"msid") {
         let ssrc: u32 = int.narrow(n)
         if !list_has(s.ssrcs, ssrc) {
@@ -575,62 +760,105 @@ fn ssrc_attr(k: Bytes, b: Bytes, at: u64, mut s: Section) -> Result[(), SdpError
 }
 
 fn section_attr(k: Bytes, b: Bytes, index: u8, at: u64, mut d: Draft) -> Result[(), SdpError] {
-    if transport_attr(k, b, at, mut d.transport)? {
-        return Ok(())
-    }
-    if let Some(dir) = direction(k) {
-        d.section.dir = dir
-    } else if same(k, b"mid") {
-        let Some(id) = identifier(b, false) else {
-            return Error(NoMid(index))
-        }
-        if d.section.mid_len != 0 {
-            return Error(NoMid(index))
-        }
-        d.section.mid = id.name
-        d.section.mid_len = id.len
-    } else if d.section.media == Application && same(k, b"sctp-port") {
-        let Some(port) = decimal(b, 65535) else {
-            return Error(Malformed(at))
-        }
-        if d.section.sctp_port != None {
-            return Error(Malformed(at))
-        }
-        d.section.sctp_port = Some(int.narrow(port))
-    } else if d.section.media == Application && same(k, b"max-message-size") {
-        let Some(size) = decimal(b, 0xffffffffffffffff) else {
-            return Error(Malformed(at))
-        }
-        if d.section.max_message_size != None {
-            return Error(Malformed(at))
-        }
-        d.section.max_message_size = Some(size)
-    } else if same(k, b"rtcp-mux") {
-        d.section.rtcp_mux = true
-    } else if same(k, b"rtcp-rsize") {
-        d.section.rtcp_rsize = true
-    } else if same(k, b"bundle-only") {
-        if d.section.port != Rejected {
-            return Error(Malformed(at))
-        }
-        d.section.port = BundleOnly
-    } else if same(k, b"extmap-allow-mixed") {
-        d.section.mixed_extmaps = true
-    } else if same(k, b"extmap") {
-        parse_extmap(b, at, mut d.section.extmaps)?
-    } else if same(k, b"rtpmap") || same(k, b"fmtp") || same(k, b"rtcp-fb") {
-        format_attr(k, b, at, mut d.payloads)?
-    } else if same(k, b"msid") {
-        d.section.msid = clone(b)
-    } else if same(k, b"ssrc") || same(k, b"ssrc-group") {
-        ssrc_attr(k, b, at, mut d.section)?
-    } else if same(k, b"rid") {
-        parse_rid(b, index, mut d)?
-    } else if same(k, b"simulcast") {
-        if let Some(_) = d.simulcast {
-            return Error(BadRid(index))
-        }
-        d.simulcast = Some(clone(b))
+    match list.len(k) {
+        3 => if k[0] == b'm' && same(k, b"mid") {
+            let Some(id) = identifier(b, false) else {
+                return Error(NoMid(index))
+            }
+            if d.section.mid_len != 0 {
+                return Error(NoMid(index))
+            }
+            d.section.mid = id.name
+            d.section.mid_len = id.len
+        } else if k[0] == b'r' && same(k, b"rid") {
+            parse_rid(b, index, mut d)?
+        },
+        4 => match k[0] {
+            b'f' => if same(k, b"fmtp") {
+                format_attr(1, b, at, d.pt_map, mut d.payloads)?
+            },
+            b's' => if same(k, b"ssrc") {
+                ssrc_attr(false, b, at, mut d.section)?
+            },
+            b'm' => if same(k, b"msid") {
+                d.section.msid = clone(b)
+            },
+            _ => (),
+        },
+        5 => {
+            let _ = transport_attr(k, b, at, mut d.transport)?
+        },
+        6 => match k[0] {
+            b'r' => if same(k, b"rtpmap") {
+                format_attr(0, b, at, d.pt_map, mut d.payloads)?
+            },
+            b'e' => if same(k, b"extmap") {
+                parse_extmap(b, at, mut d.section.extmaps)?
+            },
+            b't' => {
+                let _ = transport_attr(k, b, at, mut d.transport)?
+            },
+            _ => (),
+        },
+        7 => if k[0] == b'r' && same(k, b"rtcp-fb") {
+            format_attr(2, b, at, d.pt_map, mut d.payloads)?
+        } else if k[0] == b'i' {
+            let _ = transport_attr(k, b, at, mut d.transport)?
+        },
+        8 => if k[0] == b'r' && same(k, b"rtcp-mux") {
+            d.section.rtcp_mux = true
+        } else if let Some(dir) = direction(k) {
+            d.section.dir = dir
+        },
+        9 => match k[0] {
+            b'i' | b'c' => {
+                let _ = transport_attr(k, b, at, mut d.transport)?
+            },
+            b's' => if same(k, b"simulcast") {
+                if let Some(_) = d.simulcast {
+                    return Error(BadRid(index))
+                }
+                d.simulcast = Some(clone(b))
+            } else if d.section.media == Application && same(k, b"sctp-port") {
+                let Some(port) = decimal(b, 65535) else {
+                    return Error(Malformed(at))
+                }
+                if d.section.sctp_port != None {
+                    return Error(Malformed(at))
+                }
+                d.section.sctp_port = Some(int.narrow(port))
+            },
+            _ => (),
+        },
+        10 => if k[0] == b's' && same(k, b"ssrc-group") {
+            ssrc_attr(true, b, at, mut d.section)?
+        } else if k[0] == b'r' && same(k, b"rtcp-rsize") {
+            d.section.rtcp_rsize = true
+        },
+        11 => if k[0] == b'b' && same(k, b"bundle-only") {
+            if d.section.port != Rejected {
+                return Error(Malformed(at))
+            }
+            d.section.port = BundleOnly
+        } else {
+            let _ = transport_attr(k, b, at, mut d.transport)?
+        },
+        16 => if d.section.media == Application && same(k, b"max-message-size") {
+            let Some(size) = decimal(b, 0xffffffffffffffff) else {
+                return Error(Malformed(at))
+            }
+            if d.section.max_message_size != None {
+                return Error(Malformed(at))
+            }
+            d.section.max_message_size = Some(size)
+        },
+        17 => {
+            let _ = transport_attr(k, b, at, mut d.transport)?
+        },
+        18 => if same(k, b"extmap-allow-mixed") {
+            d.section.mixed_extmaps = true
+        },
+        _ => (),
     }
     Ok(())
 }
@@ -648,14 +876,34 @@ fn bandwidth(b: Bytes) -> bool {
 }
 
 fn origin(b: Bytes, at: u64, mut d: Description) -> Result[(), SdpError] {
-    let ws = words(b)
-    if list.len(ws) != 6 || !same(ws[3], b"IN") || !(same(ws[4], b"IP4") || same(ws[4], b"IP6")) {
+    let n = list.len(b)
+    let f0a = skip_space(b, 0)
+    let f0b = whitespace(b, f0a)
+    let f1a = skip_space(b, f0b)
+    let f1b = whitespace(b, f1a)
+    let f2a = skip_space(b, f1b)
+    let f2b = whitespace(b, f2a)
+    let f3a = skip_space(b, f2b)
+    let f3b = whitespace(b, f3a)
+    let f4a = skip_space(b, f3b)
+    let f4b = whitespace(b, f4a)
+    let f5a = skip_space(b, f4b)
+    let f5b = whitespace(b, f5a)
+    if f5a == f5b
+        || skip_space(b, f5b) != n
+        || f3b - f3a != 2
+        || b[f3a] != b'I'
+        || b[f3a + 1] != b'N'
+        || f4b - f4a != 3
+        || b[f4a] != b'I'
+        || b[f4a + 1] != b'P'
+        || (b[f4a + 2] != b'4' && b[f4a + 2] != b'6') {
         return Error(Malformed(at))
     }
-    let Some(session) = decimal(ws[1], 0xffffffffffffffff) else {
+    let Some(session) = decimal(list.slice(b, f1a, f1b), 0xffffffffffffffff) else {
         return Error(Malformed(at))
     }
-    let Some(version) = decimal(ws[2], 0xffffffffffffffff) else {
+    let Some(version) = decimal(list.slice(b, f2a, f2b), 0xffffffffffffffff) else {
         return Error(Malformed(at))
     }
     d.origin_session = session
@@ -687,14 +935,18 @@ fn session_line(
         }
         lines.name = true
     } else if kind == b't' {
-        let ws = words(b)
-        if list.len(ws) != 2 {
+        let n = list.len(b)
+        let f0a = skip_space(b, 0)
+        let f0b = whitespace(b, f0a)
+        let f1a = skip_space(b, f0b)
+        let f1b = whitespace(b, f1a)
+        if f1a == f1b || skip_space(b, f1b) != n {
             return Error(Malformed(at))
         }
-        let Some(_) = decimal(ws[0], 0xffffffffffffffff) else {
+        let Some(_) = decimal(list.slice(b, f0a, f0b), 0xffffffffffffffff) else {
             return Error(Malformed(at))
         }
-        let Some(_) = decimal(ws[1], 0xffffffffffffffff) else {
+        let Some(_) = decimal(list.slice(b, f1a, f1b), 0xffffffffffffffff) else {
             return Error(Malformed(at))
         }
         lines.time = true
@@ -717,13 +969,15 @@ fn session_line(
         }
         let value = list.slice(b, start, list.len(b))
         if same(k, b"group") {
-            let mut ws = words(value)
-            if list.len(ws) != 0 && same(ws[0], b"BUNDLE") {
+            let w0 = skip_space(value, 0)
+            let w1 = whitespace(value, w0)
+            if same(list.slice(value, w0, w1), b"BUNDLE") {
                 if let Some(_) = lines.bundle {
                     return Error(Malformed(at))
                 }
-                let _ = list.remove(mut ws, 0)
-                lines.bundle = Some(take ws)
+                let lo = at + 2 + start + w1
+                let hi = at + 2 + list.len(b)
+                lines.bundle = Some((lo, hi))
             }
         } else if same(k, b"ice-lite") {
             out.ice_lite = true
@@ -738,7 +992,41 @@ fn session_line(
     Ok(())
 }
 
+fn check_bundle_conflict(ds: List[Section], i: u64) -> Result[(), SdpError] {
+    let s = ds[i]
+    for prev in 0 .. i {
+        let p = ds[prev]
+        if p.port == Rejected {
+            continue
+        }
+        for x in s.extmaps {
+            for y in p.extmaps {
+                if (x.id == y.id) != (x.ext == y.ext) {
+                    return Error(ExtmapConflict(x.id))
+                }
+            }
+        }
+        for x in s.formats {
+            for y in p.formats {
+                if x.pt == y.pt && (s.media != p.media || !same_encoding(x, y)) {
+                    return Error(PayloadConflict(x.pt))
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_bundle(ds: List[Section], bundle: List[u8]) -> Result[(), SdpError] {
+    let mut in_bundle: u64 = 0
+    for idx in bundle {
+        in_bundle = in_bundle | (1u64 << int.widen(idx))
+    }
+    let mut ext_by_id: Inline[u8, 256] = [0; 256]
+    let mut id_by_ext: Inline[u8, 12] = [0; 12]
+    let mut pt_sec: Inline[u8, 128] = [255; 128]
+    let mut pt_fmt: Inline[u8, 128] = [0; 128]
+    let mut pt_h264: Inline[u8, 128] = [255; 128]
     for i in 0 .. list.len(ds) {
         let s = ds[i]
         if s.port == Rejected {
@@ -748,34 +1036,68 @@ fn check_bundle(ds: List[Section], bundle: List[u8]) -> Result[(), SdpError] {
         if s.mid_len == 0 || (s.media != Application && !has_mid(s)) {
             return Error(NoMid(index))
         }
-        if !list_has(bundle, index) {
+        if (in_bundle & (1u64 << i)) == 0 {
             return Error(NotBundled(index))
         }
-        for prev in 0 .. i {
-            let p = ds[prev]
-            if p.port == Rejected {
-                continue
+        let mut conflict = false
+        for x in s.extmaps {
+            let tag = ext_tag(x.ext)
+            let prev_tag = ext_by_id[int.widen(x.id)]
+            let prev_id = id_by_ext[int.widen(tag)]
+            if (prev_tag != 0 && prev_tag != tag) || (prev_id != 0 && prev_id != x.id) {
+                conflict = true
+                break
             }
-            for x in s.extmaps {
-                for y in p.extmaps {
-                    if (x.id == y.id) != (x.ext == y.ext) {
-                        return Error(ExtmapConflict(x.id))
-                    }
-                }
-            }
+        }
+        if !conflict {
             for x in s.formats {
-                for y in p.formats {
-                    if x.pt == y.pt && (s.media != p.media || !same_encoding(x, y)) {
-                        return Error(PayloadConflict(x.pt))
+                let pt_idx: u64 = int.widen(x.pt)
+                let prev_s = pt_sec[pt_idx]
+                if prev_s != 255 {
+                    let p = ds[int.widen(prev_s)]
+                    let y = p.formats[int.widen(pt_fmt[pt_idx])]
+                    if s.media != p.media
+                        || x.codec != y.codec
+                        || x.clock != y.clock
+                        || x.channels != y.channels {
+                        conflict = true
+                        break
+                    }
+                    if x.codec == H264 && !same(x.fmtp, y.fmtp) {
+                        let mut ym = pt_h264[pt_idx]
+                        if ym == 255 {
+                            ym = encode_h264_mode(h264_mode(y.fmtp))
+                            pt_h264[pt_idx] = ym
+                        }
+                        if encode_h264_mode(h264_mode(x.fmtp)) != ym {
+                            conflict = true
+                            break
+                        }
                     }
                 }
+            }
+        }
+        if conflict {
+            check_bundle_conflict(ds, i)?
+        }
+        for x in s.extmaps {
+            let tag = ext_tag(x.ext)
+            ext_by_id[int.widen(x.id)] = tag
+            id_by_ext[int.widen(tag)] = x.id
+        }
+        for fi in 0 .. list.len(s.formats) {
+            let x = s.formats[fi]
+            let pt_idx: u64 = int.widen(x.pt)
+            if pt_sec[pt_idx] == 255 {
+                pt_sec[pt_idx] = index
+                pt_fmt[pt_idx] = int.narrow(fi)
             }
         }
     }
     Ok(())
 }
 
-fn bundle_order(names: List[Bytes], mut d: Description) -> Result[(), SdpError] {
+fn bundle_order(names: Bytes, mut d: Description) -> Result[(), SdpError] {
     list.clear(mut d.bundle)
     for i in 0 .. list.len(d.sections) {
         let s = d.sections[i]
@@ -791,17 +1113,22 @@ fn bundle_order(names: List[Bytes], mut d: Description) -> Result[(), SdpError] 
             }
         }
     }
-    for b in names {
-        let Some(id) = identifier(b, false) else {
+    let nlen = list.len(names)
+    let mut bundle_seen: u64 = 0
+    let mut cur = skip_space(names, 0)
+    while cur < nlen {
+        let nxt = whitespace(names, cur)
+        let Some(id) = identifier(list.slice(names, cur, nxt), false) else {
             return Error(Malformed(0))
         }
         let mut found = false
         for i in 0 .. list.len(d.sections) {
             if section_id(d.sections[i]) == id && d.sections[i].port != Rejected {
                 let index: u8 = int.narrow(i)
-                if list_has(d.bundle, index) {
+                if (bundle_seen & (1u64 << i)) != 0 {
                     return Error(NotBundled(index))
                 }
+                bundle_seen = bundle_seen | (1u64 << i)
                 add(mut d.bundle, index)?
                 found = true
                 break
@@ -810,40 +1137,66 @@ fn bundle_order(names: List[Bytes], mut d: Description) -> Result[(), SdpError] 
         if !found {
             return Error(NoBundle)
         }
+        cur = skip_space(names, nxt)
     }
     Ok(())
 }
 
-fn inherit_bytes(own_level: Option[Bytes], enclosing: Option[Bytes]) -> Option[Bytes] {
+fn take_inherit_bytes(
+    take own_level: Option[Bytes],
+    take enclosing: Option[Bytes],
+) -> Option[Bytes] {
     match own_level {
-        Some(x) => Some(clone(x)),
-        None => clone(enclosing),
+        Some(take x) => Some(take x),
+        None => take enclosing,
     }
 }
 
 fn finish_transport(
-    tag: Transport,
-    session: Transport,
+    take tag: Transport,
+    take session: Transport,
     mut d: Description,
 ) -> Result[(), SdpError] {
-    let Some(ufrag) = inherit_bytes(tag.ufrag, session.ufrag) else {
+    let Transport(
+        ufrag: take tag_ufrag,
+        pwd: take tag_pwd,
+        fingerprints: take tag_fps,
+        has_fingerprints: tag_has_fps,
+        setup: tag_setup,
+        tls_id: take tag_tls_id,
+        ice_options: take tag_ice_options,
+        candidates: take tag_candidates,
+        ended: tag_ended,
+    ) = take tag
+    let Transport(
+        ufrag: take ses_ufrag,
+        pwd: take ses_pwd,
+        fingerprints: take ses_fps,
+        has_fingerprints: _,
+        setup: ses_setup,
+        tls_id: take ses_tls_id,
+        ice_options: take ses_ice_options,
+        candidates: _,
+        ended: _,
+    ) = take session
+    let Some(take ufrag) = take_inherit_bytes(take tag_ufrag, take ses_ufrag) else {
         return Error(NoIceCredentials)
     }
-    let Some(pwd) = inherit_bytes(tag.pwd, session.pwd) else {
+    let Some(take pwd) = take_inherit_bytes(take tag_pwd, take ses_pwd) else {
         return Error(NoIceCredentials)
     }
-    let pins = if tag.has_fingerprints {
-        clone(tag.fingerprints)
+    let pins = if tag_has_fps {
+        take tag_fps
     } else {
-        clone(session.fingerprints)
+        take ses_fps
     }
     if list.len(pins) == 0 {
         return Error(NoFingerprint)
     }
     let Some(setup) = (
-        match tag.setup {
+        match tag_setup {
             Some(role) => Some(role),
-            None => session.setup
+            None => ses_setup
         }
     ) else {
         return Error(Malformed(0))
@@ -852,34 +1205,100 @@ fn finish_transport(
     d.ice_pwd = take pwd
     d.fingerprints = take pins
     d.setup = setup
-    d.ice_options = match inherit_bytes(tag.ice_options, session.ice_options) {
-        Some(value) => take value,
+    d.ice_options = match take_inherit_bytes(take tag_ice_options, take ses_ice_options) {
+        Some(take value) => take value,
         None => b""
     }
-    d.tls_id = match inherit_bytes(tag.tls_id, session.tls_id) {
-        Some(id) => take id,
+    d.tls_id = match take_inherit_bytes(take tag_tls_id, take ses_tls_id) {
+        Some(take id) => take id,
         None => b""
     }
-    list.clear(mut d.candidates)
-    for candidate in tag.candidates {
-        add(mut d.candidates, clone(candidate))?
-    }
-    d.end_of_candidates = tag.ended
+    d.candidates = take tag_candidates
+    d.end_of_candidates = tag_ended
     Ok(())
 }
 
 fn emit_section(
-    mut draft: Draft,
+    take draft: Draft,
     mut out: Description,
     mut ts: List[Transport],
 ) -> Result[(), SdpError] {
-    finish_section(mut draft, int.narrow(list.len(out.sections)))?
-    add(mut ts, clone(draft.transport))?
-    add(mut out.sections, clone(draft.section))
+    let Draft(
+        section: take section0,
+        transport: take tr,
+        payloads: take payloads,
+        pt_map: _,
+        dependencies: take deps,
+        simulcast: take sim,
+    ) = take draft
+    let mut section = take section0
+    finish_section(mut section, take payloads, deps, sim, int.narrow(list.len(out.sections)))?
+    add(mut ts, take tr)?
+    add(mut out.sections, take section)
+}
+
+fn scan_body(text: Bytes, start: u64, at: u64) -> Result[(u64, u64), SdpError] {
+    let n = list.len(text)
+    let mut pos = start
+    let v_sp: Simd[u8, 32] = simd.splat(32u8)
+    let v_del: Simd[u8, 32] = simd.splat(127u8)
+    while pos + 32 <= n {
+        let chunk: Simd[u8, 32] = list.lanes(text, pos)
+        let mask = simd.bitmask(simd.lt(chunk, v_sp) | simd.eq(chunk, v_del))
+        if mask == 0 {
+            pos += 32
+            continue
+        }
+        let hit = pos + int.widen(int.trailing_zeros(mask))
+        let c = text[hit]
+        if c == b'\n' {
+            return Ok((hit, hit + 1))
+        }
+        if c == b'\r' {
+            if hit + 1 == n {
+                return Ok((hit, n))
+            }
+            if text[hit + 1] == b'\n' {
+                return Ok((hit, hit + 2))
+            }
+            return Error(Malformed(at))
+        }
+        if c == b'\t' {
+            pos = hit + 1
+            continue
+        }
+        return Error(Malformed(at))
+    }
+    while pos < n {
+        let c = text[pos]
+        if c >= 32 && c != 127 {
+            pos += 1
+            continue
+        }
+        if c == b'\n' {
+            return Ok((pos, pos + 1))
+        }
+        if c == b'\r' {
+            if pos + 1 == n {
+                return Ok((pos, n))
+            }
+            if text[pos + 1] == b'\n' {
+                return Ok((pos, pos + 2))
+            }
+            return Error(Malformed(at))
+        }
+        if c == b'\t' {
+            pos += 1
+            continue
+        }
+        return Error(Malformed(at))
+    }
+    Ok((n, n))
 }
 
 pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
-    if list.len(text) > TEXT_LIMIT {
+    let text_len = list.len(text)
+    if text_len > TEXT_LIMIT {
         return Error(TooLarge)
     }
     list.clear(mut out.sections)
@@ -898,33 +1317,33 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
     let mut ts: List[Transport] = list.new()
     let mut active: Option[Draft] = None
     let mut start: u64 = 0
-    while start < list.len(text) {
-        let stop = delimiter(text, start, b'\n')
-        let mut end = stop
-        if end > start && text[end - 1] == b'\r' {
-            end -= 1
-        }
+    while start < text_len {
         let at = start
-        start = stop + 1
-        if end == at {
+        let first = text[at]
+        if first == b'\n' {
+            start = at + 1
             continue
         }
-        if end - at < 2 || text[at + 1] != b'=' {
-            return Error(Malformed(at))
-        }
-        let b = list.slice(text, at + 2, end)
-        for c in b {
-            if (c < 32 && c != b'\t') || c == 127 {
-                return Error(Malformed(at))
+        if first == b'\r' {
+            if at + 1 == text_len {
+                break
             }
-        }
-        let kind = text[at]
-        if kind < b'a' || kind > b'z' {
+            if text[at + 1] == b'\n' {
+                start = at + 2
+                continue
+            }
             return Error(Malformed(at))
         }
+        if at + 1 >= text_len || text[at + 1] != b'=' || first < b'a' || first > b'z' {
+            return Error(Malformed(at))
+        }
+        let (end, next_start) = scan_body(text, at + 2, at)?
+        start = next_start
+        let b = list.slice(text, at + 2, end)
+        let kind = first
         if kind == b'm' {
-            if let Some(mut draft) = active {
-                emit_section(mut draft, mut out, mut ts)?
+            if let Some(take draft) = take active {
+                emit_section(take draft, mut out, mut ts)?
             }
             if list.len(out.sections) == SECTION_LIMIT {
                 return Error(TooManySections)
@@ -963,20 +1382,30 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
             session_line(kind, b, at, mut session, mut out)?
         }
     }
-    if let Some(mut draft) = active {
-        emit_section(mut draft, mut out, mut ts)?
+    if let Some(take draft) = take active {
+        emit_section(take draft, mut out, mut ts)?
     }
-    if !session.version || !session.origin || !session.name || !session.time {
+    let SessionLines(
+        version: has_v,
+        origin: has_o,
+        name: has_s,
+        time: has_t,
+        bundle: bundle_span,
+        dir: _,
+        connection: _,
+        transport: take ses_transport,
+    ) = take session
+    if !has_v || !has_o || !has_s || !has_t {
         return Error(Malformed(0))
     }
-    let Some(names) = view session.bundle else {
+    let Some((b_lo, b_hi)) = bundle_span else {
         return Error(NoBundle)
     }
-    bundle_order(names, mut out)?
+    bundle_order(list.slice(text, b_lo, b_hi), mut out)?
     if list.len(out.bundle) == 0 {
         check_bundle(out.sections, out.bundle)?
         let empty = transport()
-        return finish_transport(empty, session.transport, mut out)
+        return finish_transport(take empty, take ses_transport, mut out)
     }
     let tag = out.bundle[0]
     let index: u64 = int.widen(tag)
@@ -987,5 +1416,6 @@ pub fn parse(text: Bytes, mut out: Description) -> Result[(), SdpError] {
         return Error(NoRtcpMux(tag))
     }
     check_bundle(out.sections, out.bundle)?
-    finish_transport(ts[index], session.transport, mut out)
+    let tag_transport = list.set(mut ts, index, transport())
+    finish_transport(take tag_transport, take ses_transport, mut out)
 }
