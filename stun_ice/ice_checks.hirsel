@@ -177,13 +177,11 @@ fn write_request(
     check: Option[Check],
     mut out: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_request_with_key(
+    match binding_request_prepared(
         tx,
         remote.username,
         check,
-        Sha1,
-        true,
-        PreparedView(view remote.credentials.password, view remote.credentials.prepared_sha1),
+        remote.credentials.prepared_sha1,
         mut out,
     ) {
         Ok(n) => Ok(n),

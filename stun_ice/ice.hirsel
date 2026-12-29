@@ -598,12 +598,10 @@ fn full_request(
     if signaled {
         if let (Some(priority), Some(peer_role)) = (msg.priority, msg.role) {
             let Some(role) = resolve_role(agent.role, agent.tie, peer_role) else {
-                return match binding_error_with_key(
+                return match binding_error_prepared(
                     msg.transaction,
                     487,
-                    Sha1,
-                    true,
-                    PreparedView(view agent.local.password, view agent.local.prepared_sha1),
+                    agent.local.prepared_sha1,
                     mut out,
                 ) {
                     Ok(n) => Ok(Reply(n)),
@@ -656,9 +654,10 @@ pub fn full_receive(
     let authenticated = match agent.remote {
         Some(
             remote,
-        ) => verify_short(
+        ) => verify_prepared(
             packet,
-            PreparedView(view remote.credentials.password, view remote.credentials.prepared_sha1),
+            remote.credentials.password,
+            remote.credentials.prepared_sha1,
             agent.strict_trailers,
         ),
         None => {

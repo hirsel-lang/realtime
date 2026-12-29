@@ -138,11 +138,7 @@ fn incoming_check(
     strict_trailers: bool,
     packet: Bytes,
 ) -> Result[Message, IceError] {
-    let msg = match verify_short(
-        packet,
-        PreparedView(view local.password, view local.prepared_sha1),
-        strict_trailers,
-    ) {
+    let msg = match verify_prepared(packet, local.password, local.prepared_sha1, strict_trailers) {
         Ok(m) => m,
         Error(e) => {
             return Error(Wire(e))
@@ -170,14 +166,7 @@ fn reply_success(
     local: Credentials,
     mut out: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_success_with_key(
-        tx,
-        peer,
-        Sha1,
-        true,
-        PreparedView(view local.password, view local.prepared_sha1),
-        mut out,
-    ) {
+    match binding_success_prepared(tx, peer, local.prepared_sha1, mut out) {
         Ok(n) => Ok(n),
         Error(e) => Error(Wire(e)),
     }

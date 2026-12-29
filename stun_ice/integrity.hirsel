@@ -14,10 +14,7 @@ type PreparedSha1 {
     outer: Inline[u32, 5]
 }
 
-scoped type KeyView =
-    ShortView(View[Bytes])
-    | PreparedView(View[Bytes], View[PreparedSha1])
-    | LongView(View[Secret[Bytes]])
+scoped type KeyView = ShortView(View[Bytes]) | LongView(View[Secret[Bytes]])
 
 fn fill_pad(mut pad: Inline[u64, 8], key: Bytes, sha256_key: bool) {
     let n = list.len(key)
@@ -342,12 +339,6 @@ fn write_signed_sha1(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Error]
             write_sha1_tag(mut out, at + 4, tag)
             Ok(())
         },
-        PreparedView(_, prep) => {
-            let tag = hmac_sha1_prepared(prep, out, at)
-            list.set_word_be(mut out, at, 0x00080014u32)
-            write_sha1_tag(mut out, at + 4, tag)
-            Ok(())
-        },
         LongView(secret_key) => {
             let saved: u16 = list.word_be(out, 2)
             let length: u16 = int.narrow(at + 4)
@@ -366,7 +357,7 @@ fn write_signed_sha1(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Error]
 
 fn write_signed_sha256(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Error] {
     match key {
-        ShortView(raw_key) | PreparedView(raw_key, _) => {
+        ShortView(raw_key) => {
             let tag = hmac_sha256_stun(raw_key, out, at)
             list.set_word_be(mut out, at, 0x001c0020u32)
             write_sha256_tag(mut out, at + 4, tag)
@@ -388,31 +379,41 @@ fn write_signed_sha256(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Erro
     }
 }
 
-fn verify_tag_short(
+fn verify_tag_raw(
     packet: Bytes,
     integrity: Integrity,
     at: u64,
-    key: KeyView,
+    raw_key: Bytes,
 ) -> Result[(), Error] {
     if integrity == NoIntegrity {
         return Error(MissingIntegrity)
     }
-    let verdict = match key {
-        ShortView(raw_key) => {
-            if integrity == Sha1 {
-                eq_sha1_tag(hmac_sha1_raw(raw_key, packet, at), packet, at + 4)
-            } else {
-                eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
-            }
-        },
-        PreparedView(raw_key, prep) => {
-            if integrity == Sha1 {
-                eq_sha1_tag(hmac_sha1_prepared(prep, packet, at), packet, at + 4)
-            } else {
-                eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
-            }
-        },
-        LongView(_) => return Error(BadIntegrity),
+    let verdict = if integrity == Sha1 {
+        eq_sha1_tag(hmac_sha1_raw(raw_key, packet, at), packet, at + 4)
+    } else {
+        eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
+    }
+    if verdict {
+        Ok(())
+    } else {
+        Error(BadIntegrity)
+    }
+}
+
+fn verify_tag_prepared(
+    packet: Bytes,
+    integrity: Integrity,
+    at: u64,
+    raw_key: Bytes,
+    prep: PreparedSha1,
+) -> Result[(), Error] {
+    if integrity == NoIntegrity {
+        return Error(MissingIntegrity)
+    }
+    let verdict = if integrity == Sha1 {
+        eq_sha1_tag(hmac_sha1_prepared(prep, packet, at), packet, at + 4)
+    } else {
+        eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
     }
     if verdict {
         Ok(())
@@ -465,6 +466,6 @@ fn verify_tag(
                 Error(BadIntegrity)
             }
         },
-        ShortView(..) | PreparedView(..) => verify_tag_short(packet, integrity, at, key),
+        ShortView(raw_key) => verify_tag_raw(packet, integrity, at, raw_key),
     }
 }
