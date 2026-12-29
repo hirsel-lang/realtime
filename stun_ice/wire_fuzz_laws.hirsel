@@ -341,12 +341,14 @@ fn stun_hostile_law(pkt: Bytes) -> Result[(), String] {
     let mut attrs: List[stun_ice.Attr] = list.with_capacity(64)
     let key = b"fuzz-integrity-key-012345"
     let n = list.len(pkt)
-    // Header, decode, verify, verify_key, and xor_addr must never trap or allocate.
+    // Header, decode, verify, verify_key, attrs, and xor_addr must never trap or allocate.
     let zero_alloc = bound bytes 0 {
         let _ = stun_ice.header(pkt)
         let _ = stun_ice.decode(pkt)
         let _ = stun_ice.verify(pkt, key)
         let _ = stun_ice.verify_key(pkt, Short(key), mut scratch)
+        list.clear(mut attrs)
+        let _ = stun_ice.attrs_with(pkt, false, mut attrs)
         // Exercise xor_addr on edge/OOB/inverted ranges too.
         let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: 0, hi: n))
         let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: n + 4, hi: n))

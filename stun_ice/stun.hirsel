@@ -250,15 +250,15 @@ fn check_auth_attr(
     }
 }
 
-// Single attribute walker shared by decode/verify (binding = true),
-// attrs_with (out = Some), and verify_key_with (binding = false, out = None).
+// Single attribute walker shared by decode/verify (mode = 0),
+// attrs_with (mode = 1), and verify_key_with (mode = 2).
 fn walk_attrs(
     packet: Bytes,
     tx: Transaction,
     strict_trailers: bool,
-    binding: bool,
+    mode: u8,
     mut msg: Message,
-    mut out: Option[List[Attr]],
+    mut out: List[Attr],
 ) -> Result[u64, Error] {
     let end = list.len(packet)
     let mut at = HEADER
@@ -284,7 +284,7 @@ fn walk_attrs(
             }
             continue
         }
-        if binding {
+        if mode == 0 {
             match kind {
                 0x0006 => {
                     if len > 763 || !valid_utf8(packet, data, len) {
@@ -429,12 +429,12 @@ fn walk_attrs(
         } else if kind < 0x8000 && !required_known(kind) && unknown == 0x10000 {
             unknown = int.widen(kind)
         }
-        if let Some(mut dst) = out {
-            list.push(mut dst, Attr(kind: kind, value: Range(lo: data, hi: data + len)))
+        if mode == 1 {
+            list.push(mut out, Attr(kind: kind, value: Range(lo: data, hi: data + len)))
         }
     }
     if unknown != 0x10000 {
-        if let Some(_) = out {
+        if mode == 1 {
             return Error(UnknownRequired(int.truncate(unknown)))
         }
     }
@@ -470,12 +470,7 @@ pub fn attrs_with(
         fingerprint: false,
         integrity: NoIntegrity,
     )
-    let mut collected: Option[List[Attr]] = Some(list.new())
-    let res = walk_attrs(packet, h.transaction, strict_trailers, false, mut msg, mut collected)
-    if let Some(xs) = collected {
-        list.append(mut out, xs)
-    }
-    let _ = res?
+    let _ = walk_attrs(packet, h.transaction, strict_trailers, 1, mut msg, mut out)?
     Ok(msg.integrity)
 }
 
@@ -534,8 +529,8 @@ pub fn decode_with(packet: Bytes, strict_trailers: bool) -> Result[Message, Erro
         fingerprint: false,
         integrity: NoIntegrity,
     )
-    let mut no_out: Option[List[Attr]] = None
-    let _ = walk_attrs(packet, h.transaction, strict_trailers, true, mut msg, mut no_out)?
+    let mut no_out: List[Attr] = list.new()
+    let _ = walk_attrs(packet, h.transaction, strict_trailers, 0, mut msg, mut no_out)?
     Ok(msg)
 }
 
@@ -564,8 +559,8 @@ fn verify_short(packet: Bytes, key: KeyView, strict_trailers: bool) -> Result[Me
         fingerprint: false,
         integrity: NoIntegrity,
     )
-    let mut no_out: Option[List[Attr]] = None
-    let tag_at = walk_attrs(packet, h.transaction, strict_trailers, true, mut msg, mut no_out)?
+    let mut no_out: List[Attr] = list.new()
+    let tag_at = walk_attrs(packet, h.transaction, strict_trailers, 0, mut msg, mut no_out)?
     verify_tag_short(packet, msg.integrity, tag_at, key)?
     Ok(msg)
 }
@@ -597,8 +592,8 @@ pub fn verify_key_with(
         fingerprint: false,
         integrity: NoIntegrity,
     )
-    let mut no_out: Option[List[Attr]] = None
-    let tag_at = walk_attrs(packet, h.transaction, strict_trailers, false, mut msg, mut no_out)?
+    let mut no_out: List[Attr] = list.new()
+    let tag_at = walk_attrs(packet, h.transaction, strict_trailers, 2, mut msg, mut no_out)?
     match key {
         Short(
             raw_key,
