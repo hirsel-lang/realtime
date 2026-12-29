@@ -91,6 +91,7 @@ jobs:
         hirsel.ai/media_bits@1/vp8_laws/vp8_descriptor_and_av1_targets
         hirsel.ai/media_bits@1/vp9_laws/vp9_descriptor_wire
         hirsel.ai/media_container@1/tests/clip_vod_uses_preceding_idr
+        hirsel.ai/media_container@1/tests/every_page_length_has_the_rfc_checksum
         hirsel.ai/media_container@1/tests/media_container_hostile_inputs
         hirsel.ai/media_container@1/tests/media_container_probe_limits
         hirsel.ai/media_container@1/tests/mp4_reference
