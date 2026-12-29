@@ -341,6 +341,15 @@ fn stun_hostile_law(pkt: Bytes) -> Result[(), String] {
     let mut attrs: List[stun_ice.Attr] = list.with_capacity(64)
     let key = b"fuzz-integrity-key-012345"
     let n = list.len(pkt)
+    let fixed =
+        b"\x00\x01\x00\x50\x21\x12\xa4\x42\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00\x80\x22\x00\x00"
+    let mut fixed_attrs: List[stun_ice.Attr] = list.with_capacity(20)
+    let fixed_probe = bound bytes 0 {
+        stun_ice.attrs_with(fixed, false, mut fixed_attrs)
+    }
+    let Ok(_) = fixed_probe else {
+        return Error(string.from("attrs_with allocated on a complete packet"))
+    }
     // Header, decode, verify, verify_key, attrs, and xor_addr must never trap or allocate.
     let zero_alloc = bound bytes 0 {
         let _ = stun_ice.header(pkt)
