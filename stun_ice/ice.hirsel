@@ -580,9 +580,8 @@ fn full_request(
     now: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Receive, IceError] {
-    let msg = incoming_check(agent.local, agent.strict_trailers, packet, mut scratch)?
+    let msg = incoming_check(agent.local, agent.strict_trailers, packet)?
     let Some(user) = request_username(msg.username, list.len(agent.local.ufrag)) else {
         return Error(BadCredentials)
     }
@@ -599,31 +598,22 @@ fn full_request(
     if signaled {
         if let (Some(priority), Some(peer_role)) = (msg.priority, msg.role) {
             let Some(role) = resolve_role(agent.role, agent.tie, peer_role) else {
-                return match binding_error(
+                return match binding_error_prepared_sha1(
                     msg.transaction,
                     487,
-                    Sha1,
-                    true,
-                    agent.local.password,
+                    agent.local.prepared_sha1,
                     mut out,
-                    mut scratch,
                 ) {
                     Ok(n) => Ok(Reply(n)),
                     Error(e) => Error(Wire(e)),
                 }
             }
-            let n = reply_success(
-                msg.transaction,
-                peer,
-                agent.local.password,
-                mut out,
-                mut scratch,
-            )?
+            let n = reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?
             apply_check(mut agent, local, peer, priority, msg.nominate, role, now, entropy.jitter)?
             return Ok(Reply(n))
         }
     } else if let (Some(priority), Some(peer_role)) = (msg.priority, msg.role) {
-        let n = reply_success(msg.transaction, peer, agent.local.password, mut out, mut scratch)?
+        let n = reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?
         remember_early(
             mut agent,
             path_for(local, peer),
@@ -635,7 +625,7 @@ fn full_request(
         )?
         return Ok(Reply(n))
     }
-    Ok(Reply(reply_success(msg.transaction, peer, agent.local.password, mut out, mut scratch)?))
+    Ok(Reply(reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?))
 }
 
 /// Handle a datagram with explicit destination, source, and time.
@@ -648,7 +638,7 @@ pub fn full_receive(
     now: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut scratch: Bytes,
+    mut _scratch: Bytes,
 ) -> Result[Receive, IceError] {
     let Some(local) = best_base(agent.candidates, base) else {
         return Error(UnknownBase)
@@ -659,13 +649,18 @@ pub fn full_receive(
     if list.len(packet) >= 2 {
         let kind: u16 = list.word_be(packet, 0)
         if kind == 0x0001 {
-            return full_request(mut agent, local, peer, packet, now, entropy, mut out, mut scratch)
+            return full_request(mut agent, local, peer, packet, now, entropy, mut out)
         }
     }
     let authenticated = match agent.remote {
         Some(
             remote,
-        ) => verify_with(packet, remote.credentials.password, agent.strict_trailers, mut scratch),
+        ) => verify_with_prepared_sha1(
+            packet,
+            remote.credentials.password,
+            remote.credentials.prepared_sha1,
+            agent.strict_trailers,
+        ),
         None => {
             return match decode_with(packet, agent.strict_trailers) {
                 Ok(_) => Ok(Ignored),

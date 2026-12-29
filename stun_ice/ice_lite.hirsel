@@ -23,7 +23,8 @@ pub type IceError =
 
 pub opaque type Credentials {
     ufrag: Bytes,
-    password: Bytes
+    password: Bytes,
+    prepared_sha1: PreparedSha1
 }
 
 pub opaque type Lite {
@@ -64,7 +65,8 @@ pub fn credentials(take ufrag: Bytes, take password: Bytes) -> Result[Credential
         || !ice_text(password, 0, p) {
         return Error(BadCredentials)
     }
-    Ok(Credentials(ufrag: take ufrag, password: take password))
+    let prepared_sha1 = prepare_sha1_state(password)
+    Ok(Credentials(ufrag: take ufrag, password: take password, prepared_sha1: prepared_sha1))
 }
 
 /// Create an ICE-Lite responder for the local UDP bases advertised to the peer.
@@ -135,9 +137,13 @@ fn incoming_check(
     local: Credentials,
     strict_trailers: bool,
     packet: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Message, IceError] {
-    let msg = match verify_with(packet, local.password, strict_trailers, mut scratch) {
+    let msg = match verify_with_prepared_sha1(
+        packet,
+        local.password,
+        local.prepared_sha1,
+        strict_trailers,
+    ) {
         Ok(m) => m,
         Error(e) => {
             return Error(Wire(e))
@@ -162,11 +168,10 @@ fn incoming_check(
 fn reply_success(
     tx: Transaction,
     peer: Addr,
-    key: Bytes,
+    prep: PreparedSha1,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_success(tx, peer, Sha1, true, key, mut out, mut scratch) {
+    match binding_success_prepared_sha1(tx, peer, prep, mut out) {
         Ok(n) => Ok(n),
         Error(e) => Error(Wire(e)),
     }
@@ -182,13 +187,13 @@ pub fn lite_receive(
     peer: Addr,
     packet: Bytes,
     mut out: Bytes,
-    mut scratch: Bytes,
+    mut _scratch: Bytes,
 ) -> Result[u64, IceError] {
     let Some(component) = local_component(agent.bases, base) else {
         return Error(UnknownBase)
     }
-    let msg = incoming_check(agent.credentials, agent.strict_trailers, packet, mut scratch)?
-    let n = reply_success(msg.transaction, peer, agent.credentials.password, mut out, mut scratch)?
+    let msg = incoming_check(agent.credentials, agent.strict_trailers, packet)?
+    let n = reply_success(msg.transaction, peer, agent.credentials.prepared_sha1, mut out)?
     if msg.nominate {
         if let Some(i) = selection_index(agent.paths, component) {
             agent.paths[

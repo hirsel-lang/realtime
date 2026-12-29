@@ -176,17 +176,14 @@ fn write_request(
     tx: Transaction,
     check: Option[Check],
     mut out: Bytes,
-    mut scratch: Bytes,
+    mut _scratch: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_request(
+    match binding_request_prepared_sha1(
         tx,
         remote.username,
         check,
-        Sha1,
-        true,
-        remote.credentials.password,
+        remote.credentials.prepared_sha1,
         mut out,
-        mut scratch,
     ) {
         Ok(n) => Ok(n),
         Error(e) => Error(Wire(e)),

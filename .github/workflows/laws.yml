@@ -245,6 +245,7 @@ jobs:
         hirsel.ai/stun_ice@1/laws/lite_peer_signaling
         hirsel.ai/stun_ice@1/laws/long_term_key_vectors
         hirsel.ai/stun_ice@1/laws/minted_credentials
+        hirsel.ai/stun_ice@1/laws/optimized_codec_matches_reference_property
         hirsel.ai/stun_ice@1/laws/stun_wire_fuzz_and_oracle_property
         hirsel.ai/turn@1/laws/allocate_check_order
         hirsel.ai/turn@1/laws/allocation_password_algorithm

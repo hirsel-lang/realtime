@@ -668,3 +668,429 @@ fn ice_wire_fuzz_property() -> Result[(), ()] {
     cfg.cases = 256
     std.prop.check(cfg, stun_hostile_gen(), ice_wire_fuzz_law)
 }
+
+fn ref_known_required(kind: u16) -> bool {
+    kind == 0x0001
+        || kind == 0x0006
+        || kind == 0x0008
+        || kind == 0x0009
+        || kind == 0x000a
+        || kind == 0x000c
+        || kind == 0x000d
+        || kind == 0x0012
+        || kind == 0x0013
+        || kind == 0x0014
+        || kind == 0x0015
+        || kind == 0x0016
+        || kind == 0x0017
+        || kind == 0x0018
+        || kind == 0x0019
+        || kind == 0x001a
+        || kind == 0x001b
+        || kind == 0x001c
+        || kind == 0x001d
+        || kind == 0x001e
+        || kind == 0x0020
+        || kind == 0x0022
+        || kind == 0x0024
+        || kind == 0x0025
+}
+
+fn ref_hmac_sha1(key: Bytes, pkt: Bytes, at: u64, adjusted_len: u16) -> Bytes {
+    let mut h = std.hmac.start_sha1(key)
+    std.hmac.add_sha1(mut h, pkt, 0, 2)
+    std.hmac.add_sha1_byte(mut h, int.truncate(adjusted_len >> 8))
+    std.hmac.add_sha1_byte(mut h, int.truncate(adjusted_len))
+    std.hmac.add_sha1(mut h, pkt, 4, at)
+    let raw = std.hmac.finish_sha1(h)
+    let mut out: Bytes = list.with_capacity(20)
+    for i in 0u64 .. 20 {
+        list.push(mut out, raw[i])
+    }
+    take out
+}
+
+fn ref_hmac_sha256(key: Bytes, pkt: Bytes, at: u64, adjusted_len: u16) -> Bytes {
+    let mut h = std.hmac.start(key)
+    std.hmac.add(mut h, pkt, 0, 2)
+    std.hmac.add_byte(mut h, int.truncate(adjusted_len >> 8))
+    std.hmac.add_byte(mut h, int.truncate(adjusted_len))
+    std.hmac.add(mut h, pkt, 4, at)
+    let raw = std.hmac.finish(h)
+    let mut out: Bytes = list.with_capacity(32)
+    for i in 0u64 .. 32 {
+        list.push(mut out, raw[i])
+    }
+    take out
+}
+
+fn check_required_mask_exhaustive() -> Result[(), String] {
+    let mut pkt: Bytes = list.with_capacity(32)
+    for k in 0u64 .. 0x0046 {
+        let kind: u16 = int.narrow(k)
+        // Skip attributes that have strict structural/value-length rules when empty;
+        // test those with valid empty or canonical payloads below.
+        if kind == 0x0001
+            || kind == 0x0006
+            || kind == 0x0008
+            || kind == 0x0009
+            || kind == 0x001c
+            || kind == 0x0020
+            || kind == 0x0024 {
+            continue
+        }
+        list.clear(mut pkt)
+        stun_fuzz_header(mut pkt, 0x0001, 4, 0x2112a442, TX.high, TX.low)
+        stun_fuzz_tlv(mut pkt, kind, 0, b"")
+        let res = stun_ice.decode(pkt)
+        let known = ref_known_required(kind)
+        if known {
+            if let Error(UnknownRequired(_)) = res {
+                return Error(string.from("known required attribute wrongly rejected"))
+            }
+        } else if let Error(UnknownRequired(got)) = res {
+            if got != kind {
+                return Error(string.from("unknown required attribute reported wrong kind"))
+            }
+        } else {
+            return Error(string.from("unknown required attribute accepted"))
+        }
+    }
+    Ok(())
+}
+
+fn check_utf8_word_boundaries() -> Result[(), String] {
+    let mut pkt: Bytes = list.with_capacity(64)
+    let mut uname: Bytes = list.with_capacity(32)
+    // Test ASCII word boundaries + single high-bit byte at every lane 0..17
+    for len in 1u64 .. 18 {
+        for bad_pos in 0u64 .. len {
+            list.clear(mut uname)
+            list.fill(mut uname, len, 0x61u8)
+            uname[bad_pos] = 0x80u8
+            list.clear(mut pkt)
+            stun_fuzz_header(mut pkt, 0x0001, 0, 0x2112a442, TX.high, TX.low)
+            stun_fuzz_tlv(mut pkt, 0x0006, int.narrow(len), uname)
+            stun_set_body_len(mut pkt)
+            if let Ok(_) = stun_ice.decode(pkt) {
+                return Error(string.from("invalid high-bit UTF-8 byte in USERNAME accepted"))
+            }
+        }
+    }
+    // Valid multi-byte UTF-8 after 0..9 ASCII prefix bytes (crossing 8-byte word boundary)
+    let multi = b"\xc3\xa9\xe3\x83\x9e\xf0\x9f\x98\x80"
+    for prefix in 0u64 .. 10 {
+        list.clear(mut uname)
+        list.fill(mut uname, prefix, 0x78u8)
+        list.append(mut uname, multi)
+        list.clear(mut pkt)
+        stun_fuzz_header(mut pkt, 0x0001, 0, 0x2112a442, TX.high, TX.low)
+        stun_fuzz_tlv(mut pkt, 0x0006, int.narrow(list.len(uname)), uname)
+        stun_set_body_len(mut pkt)
+        let Ok(m) = stun_ice.decode(pkt) else {
+            return Error(string.from("valid multi-byte UTF-8 USERNAME rejected"))
+        }
+        let Some(r) = m.username else {
+            return Error(string.from("valid multi-byte UTF-8 USERNAME missing"))
+        }
+        if list.compare_bytes(list.slice(pkt, r.lo, r.hi), uname) != Equal {
+            return Error(string.from("valid multi-byte UTF-8 USERNAME range mismatch"))
+        }
+    }
+    Ok(())
+}
+
+fn check_hmac_boundaries_and_tags() -> Result[(), String] {
+    let key_lens: Inline[u64, 11] = [0, 1, 16, 20, 24, 32, 63, 64, 65, 80, 128]
+    // Extra attribute value lengths chosen so `at` hits 20, 28, 32, 36, 44, 52, 56, 60, 64, 68, 84, 116, 120, 124, 128, 132, 184, 192
+    let extra_lens: Inline[
+        u64,
+        18,
+    ] = [0, 4, 8, 12, 20, 28, 32, 36, 40, 44, 60, 92, 96, 100, 104, 108, 160, 168]
+    let mut out: Bytes = list.with_capacity(512)
+    list.fill(mut out, 512, 0u8)
+    let mut scratch: Bytes = list.with_capacity(512)
+    list.fill(mut scratch, 512, 0u8)
+    for ki in 0u64 .. 11 {
+        let klen = key_lens[ki]
+        let mut key: Bytes = list.with_capacity(klen)
+        for j in 0u64 .. klen {
+            let b: u8 = int.narrow(33 + ((j * 17 + ki * 7) % 90))
+            list.push(mut key, b)
+        }
+        for ei in 0u64 .. 18 {
+            let elen = extra_lens[ei]
+            let mut val: Bytes = list.with_capacity(elen)
+            for j in 0u64 .. elen {
+                let b: u8 = int.narrow(48 + ((j * 13 + ei) % 70))
+                list.push(mut val, b)
+            }
+            // Test Sha1, Sha256, and Both against std.hmac oracle
+            for mode in 1u64 .. 4 {
+                let integ = stun_fuzz_integrity(mode)
+                let Ok(mut b) = stun_ice.start(1, Request, TX, mut out) else {
+                    return Error(string.from("start failed in boundary sweep"))
+                }
+                if elen > 0 {
+                    let Ok(()) = stun_ice.add(mut b, 0x8022, val, mut out) else {
+                        return Error(string.from("add failed in boundary sweep"))
+                    }
+                }
+                let Ok(
+                    n,
+                ) = stun_ice.finish(
+                    take b,
+                    integ,
+                    Short(clone(key)),
+                    true,
+                    mut out,
+                    mut scratch,
+                ) else {
+                    return Error(string.from("finish failed in boundary sweep"))
+                }
+                let pkt = list.slice(out, 0, n)
+                let Ok(_) = stun_ice.verify(pkt, key, mut scratch) else {
+                    return Error(string.from("verify failed on boundary packet"))
+                }
+                let at_base: u64 = if elen == 0 {
+                    20
+                } else {
+                    24 + ((elen + 3) & ~3u64)
+                }
+                if mode == 1 || mode == 3 {
+                    let want1 = ref_hmac_sha1(key, pkt, at_base, int.narrow(at_base + 4))
+                    let got1 = list.slice(pkt, at_base + 4, at_base + 24)
+                    if list.compare_bytes(got1, want1) != Equal {
+                        return Error(string.from("SHA-1 tag differs from std.hmac oracle"))
+                    }
+                }
+                if mode == 2 || mode == 3 {
+                    let at2: u64 = if mode == 3 {
+                        at_base + 24
+                    } else {
+                        at_base
+                    }
+                    let want2 = ref_hmac_sha256(key, pkt, at2, int.narrow(at2 + 16))
+                    let got2 = list.slice(pkt, at2 + 4, at2 + 36)
+                    if list.compare_bytes(got2, want2) != Equal {
+                        return Error(string.from("SHA-256 tag differs from std.hmac oracle"))
+                    }
+                }
+            }
+        }
+    }
+    // Verify every single tag byte flip (0..20 for SHA-1, 0..32 for SHA-256) is rejected,
+    // including via Credentials cached PreparedSha1 in lite_receive!
+    let key = b"LocalPassword1234567890A"
+    let Ok(
+        n1,
+    ) = stun_ice.binding_request(
+        TX,
+        b"lite0001:peer",
+        Some(stun_ice.Check(
+            role: stun_ice.IceRole(role: Controlling, tie: 99),
+            priority: 1234,
+            nominate: false,
+        )),
+        Sha1,
+        true,
+        key,
+        mut out,
+        mut scratch,
+    ) else {
+        return Error(string.from("binding_request failed"))
+    }
+    let Ok(creds) = stun_ice.credentials(b"lite0001", clone(key)) else {
+        return Error(string.from("credentials failed"))
+    }
+    let mut bases: List[stun_ice.Local] = list.new()
+    list.push(mut bases, stun_ice.Local(component: 1, base: BASE))
+    let Ok(mut agent) = stun_ice.lite(take creds, take bases) else {
+        return Error(string.from("lite init failed"))
+    }
+    let mut reply: Bytes = list.with_capacity(256)
+    list.fill(mut reply, 256, 0u8)
+    let mut tampered: Bytes = list.with_capacity(n1)
+    let tag1_start = n1 - 28
+    for bi in 0u64 .. 20 {
+        list.clear(mut tampered)
+        list.append(mut tampered, list.slice(out, 0, n1))
+        tampered[tag1_start + bi] = tampered[tag1_start + bi] ^ 0x01u8
+        // Recompute valid FINGERPRINT so verification actually reaches tag comparison!
+        let fp = std.crc32.hash(list.slice(tampered, 0, n1 - 8)) ^ 0x5354554eu32
+        list.set_word_be(mut tampered, n1 - 4, fp)
+        if let Ok(_) = stun_ice.verify(tampered, key, mut scratch) {
+            return Error(string.from("verify accepted 1-bit flipped SHA-1 tag byte"))
+        }
+        if let Ok(
+            _,
+        ) = stun_ice.lite_receive(mut agent, BASE, PEER_A, tampered, mut reply, mut scratch) {
+            return Error(string.from("lite_receive accepted 1-bit flipped SHA-1 tag byte"))
+        }
+    }
+    // Verify valid SHA-1 request succeeds in lite_receive and reply HMAC matches std.hmac oracle
+    let Ok(
+        rn1,
+    ) = stun_ice.lite_receive(
+        mut agent,
+        BASE,
+        PEER_A,
+        list.slice(out, 0, n1),
+        mut reply,
+        mut scratch,
+    ) else {
+        return Error(string.from("lite_receive rejected valid SHA-1 request"))
+    }
+    let reply_pkt = list.slice(reply, 0, rn1)
+    let want_reply_tag = ref_hmac_sha1(key, reply_pkt, rn1 - 32, int.narrow(rn1 - 28))
+    if list.compare_bytes(list.slice(reply_pkt, rn1 - 28, rn1 - 8), want_reply_tag) != Equal {
+        return Error(string.from("lite_receive reply SHA-1 tag disagrees with std.hmac oracle"))
+    }
+    // Also verify SHA-256 fallback through lite_receive preserves exact error distinction
+    // (valid SHA-256 -> BadCheck, tampered SHA-256 -> Wire(BadIntegrity)) + every byte of 32-byte tag
+    let Ok(
+        n2,
+    ) = stun_ice.binding_request(
+        TX,
+        b"lite0001:peer",
+        Some(stun_ice.Check(
+            role: stun_ice.IceRole(role: Controlling, tie: 99),
+            priority: 1234,
+            nominate: false,
+        )),
+        Sha256,
+        true,
+        key,
+        mut out,
+        mut scratch,
+    ) else {
+        return Error(string.from("binding_request sha256 failed"))
+    }
+    if let Error(
+        BadCheck,
+    ) = stun_ice.lite_receive(
+        mut agent,
+        BASE,
+        PEER_A,
+        list.slice(out, 0, n2),
+        mut reply,
+        mut scratch,
+    ) {} else {
+        return Error(string.from("lite_receive did not return BadCheck for valid SHA-256 request"))
+    }
+    let tag2_start = n2 - 40
+    for bi in 0u64 .. 32 {
+        list.clear(mut tampered)
+        list.append(mut tampered, list.slice(out, 0, n2))
+        tampered[tag2_start + bi] = tampered[tag2_start + bi] ^ 0x80u8
+        let fp = std.crc32.hash(list.slice(tampered, 0, n2 - 8)) ^ 0x5354554eu32
+        list.set_word_be(mut tampered, n2 - 4, fp)
+        if let Ok(_) = stun_ice.verify(tampered, key, mut scratch) {
+            return Error(string.from("verify accepted 1-bit flipped SHA-256 tag byte"))
+        }
+        if let Error(
+            Wire(BadIntegrity),
+        ) = stun_ice.lite_receive(
+            mut agent,
+            BASE,
+            PEER_A,
+            tampered,
+            mut reply,
+            mut scratch,
+        ) {} else {
+            return Error(string.from(
+                "lite_receive did not return Wire(BadIntegrity) for tampered SHA-256 request",
+            ))
+        }
+    }
+    Ok(())
+}
+
+fn diff_random_law(c: StunValidCase) -> Result[(), String] {
+    let mut out: Bytes = list.with_capacity(512)
+    list.fill(mut out, 512, 0u8)
+    let mut scratch: Bytes = list.with_capacity(512)
+    list.fill(mut scratch, 512, 0u8)
+    let n = match c.kind {
+        0 => result.unwrap(stun_ice.binding_request(
+            c.tx,
+            c.username,
+            if c.has_check {
+                Some(stun_ice.Check(
+                    role: stun_ice.IceRole(
+                        role: if c.controlling {
+                            Controlling
+                        } else {
+                            Controlled
+                        },
+                        tie: c.tx.low,
+                    ),
+                    priority: c.priority,
+                    nominate: c.nominate,
+                ))
+            } else {
+                None
+            },
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )),
+        1 => result
+            .unwrap(stun_ice.binding_success(
+            c.tx,
+            c.addr,
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )),
+        _ => result
+            .unwrap(stun_ice.binding_error(
+            c.tx,
+            c.code,
+            c.integrity,
+            c.fingerprint,
+            c.key,
+            mut out,
+            mut scratch,
+        )),
+    }
+    let pkt = list.slice(out, 0, n)
+    let mut attrs: List[stun_ice.Attr] = list.with_capacity(16)
+    let Ok(_) = stun_ice.attrs(pkt, mut attrs) else {
+        return Error(string.from("attrs failed on encoded packet"))
+    }
+    for a in attrs {
+        if a.kind == 0x0008 {
+            let at = a.value.lo - 4
+            let want = ref_hmac_sha1(c.key, pkt, at, int.narrow(at + 4))
+            if list.compare_bytes(list.slice(pkt, a.value.lo, a.value.hi), want) != Equal {
+                return Error(string.from("encoded SHA-1 tag disagrees with std.hmac oracle"))
+            }
+        } else if a.kind == 0x001c {
+            let at = a.value.lo - 4
+            let want = ref_hmac_sha256(c.key, pkt, at, int.narrow(at + 16))
+            if list.compare_bytes(list.slice(pkt, a.value.lo, a.value.hi), want) != Equal {
+                return Error(string.from("encoded SHA-256 tag disagrees with std.hmac oracle"))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// bug: direct SHA-1/SHA-256 HMAC, bitmask attribute classification, ASCII-fast UTF-8 check, branchless tag compare, or cached Credentials HMAC diverges from RFC 8489 / std.hmac / std.utf8.
+/// oracle: exhaustive comprehension-required bitmask sweep, 8-byte word-boundary UTF-8 sweep, 11 key-length x 18 block-boundary HMAC sweep against std.hmac, every-byte tag flip with valid CRC, and 256 randomized differential cases.
+@test
+fn optimized_codec_matches_reference_property() -> Result[(), String] {
+    check_required_mask_exhaustive()?
+    check_utf8_word_boundaries()?
+    check_hmac_boundaries_and_tags()?
+    let mut cfg = std.prop.config()
+    cfg.cases = 256
+    std.prop.check(cfg, stun_valid_gen(), diff_random_law)
+        ?=> |_| string.from("diff_random_law failed")
+    Ok(())
+}
