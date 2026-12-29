@@ -367,8 +367,6 @@ fn speak(mut h: Hall, i: u64) waits {
 fn check_from(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) waits {
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
-    let mut scratch: Bytes = list.with_capacity(576)
-    list.fill(mut scratch, 576, 0)
     let check = stun_ice.Check(
         role: stun_ice.IceRole(role: Controlling, tie: 7),
         priority: 0x6e0001ff,
@@ -383,7 +381,6 @@ fn check_from(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) waits {
         true,
         server_pwd(),
         mut pkt,
-        mut scratch,
     ))
     send_from(mut h, i, list.slice(pkt, 0, k))
 }

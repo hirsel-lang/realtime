@@ -667,10 +667,7 @@ fn build(
         },
     }
     if !authed {
-        return Ok(
-            stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut c.scratch)
-                ?=> Wire,
-        )
+        return Ok(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out) ?=> Wire)
     }
     if c.anonymity {
         let hash = userhash(c.username, c.realm)
@@ -697,15 +694,7 @@ fn build(
     }
     if let Some(key) = c.key {
         return Ok(
-            stun_ice.finish(
-                take b,
-                integrity,
-                Long(secret.share(key)),
-                false,
-                mut out,
-                mut c.scratch,
-            )
-                ?=> Wire,
+            stun_ice.finish(take b, integrity, Long(secret.share(key)), false, mut out) ?=> Wire,
         )
     }
     Error(Config)

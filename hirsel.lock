@@ -81,12 +81,12 @@ pkg_v1.Lock(
             ),
             edges: ["hirsel.ai/media_bits@1", "std@1"],
         )),
-        ("hirsel.ai/media_record@2", LockRow(
+        ("hirsel.ai/media_record@3", LockRow(
             kind: Member(
-                version: "2.0.6",
+                version: "3.0.0",
                 dir: "media_record",
             ),
-            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@2", "std@1"],
+            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@3", "std@1"],
         )),
         ("hirsel.ai/mime@1", LockRow(
             kind: Published(
@@ -170,40 +170,40 @@ pkg_v1.Lock(
             ),
             edges: ["hirsel.ai/rtp@1", "replay@1", "std@1"],
         )),
-        ("hirsel.ai/stun_ice@1", LockRow(
+        ("hirsel.ai/stun_ice@2", LockRow(
             kind: Member(
-                version: "1.1.0",
+                version: "2.0.0",
                 dir: "stun_ice",
             ),
             edges: ["std@1"],
         )),
-        ("hirsel.ai/turn@1", LockRow(
+        ("hirsel.ai/turn@2", LockRow(
             kind: Member(
-                version: "1.1.0",
+                version: "2.0.0",
                 dir: "turn",
             ),
-            edges: ["hirsel.ai/stun_ice@1", "std@1"],
+            edges: ["hirsel.ai/stun_ice@2", "std@1"],
         )),
         ("hirsel.ai/turn_interop@1", LockRow(
             kind: Member(
                 version: "1.0.0",
                 dir: "turn/interop",
             ),
-            edges: ["hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "std@1"],
+            edges: ["hirsel.ai/stun_ice@2", "hirsel.ai/turn@2", "std@1"],
         )),
-        ("hirsel.ai/webrtc_sfu@2", LockRow(
+        ("hirsel.ai/webrtc_sfu@3", LockRow(
             kind: Member(
-                version: "2.0.6",
+                version: "3.0.0",
                 dir: "webrtc_sfu",
             ),
-            edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@2", "hirsel.ai/quic@3", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@2", "lease_directory@1", "runner@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@2", "hirsel.ai/quic@3", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@2", "hirsel.ai/turn@2", "hirsel.ai/webtransport@2", "lease_directory@1", "runner@1", "std@1", "store@1"],
         )),
         ("hirsel.ai/webrtc_sfu_service@1", LockRow(
             kind: Member(
                 version: "1.0.11",
                 dir: "webrtc_sfu/service",
             ),
-            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@2", "runner@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@2", "hirsel.ai/webrtc_sfu@3", "runner@1", "std@1", "store@1"],
         )),
         ("hirsel.ai/webtransport@2", LockRow(
             kind: Member(

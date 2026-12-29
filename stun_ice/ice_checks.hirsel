@@ -176,13 +176,14 @@ fn write_request(
     tx: Transaction,
     check: Option[Check],
     mut out: Bytes,
-    mut _scratch: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_request_prepared_sha1(
+    match binding_request_with_key(
         tx,
         remote.username,
         check,
-        remote.credentials.prepared_sha1,
+        Sha1,
+        true,
+        PreparedView(view remote.credentials.password, view remote.credentials.prepared_sha1),
         mut out,
     ) {
         Ok(n) => Ok(n),
@@ -243,7 +244,6 @@ pub fn full_poll(
     now: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Poll, IceError] {
     if let None = agent.remote {
         return Ok(Idle)
@@ -258,7 +258,7 @@ pub fn full_poll(
             wake = earlier_at(wake, active.expires)
             let due = paced(active.due, pace)
             if now >= due {
-                return start_probe(mut agent, i, active, now, entropy, mut out, mut scratch)
+                return start_probe(mut agent, i, active, now, entropy, mut out)
             }
             wake = earlier_at(wake, due)
         }
@@ -291,7 +291,7 @@ pub fn full_poll(
                     rto: f.rto,
                     due: int.saturating_add(now, delay),
                 )
-                return write_check(mut agent, i, retry, now, mut out, mut scratch)
+                return write_check(mut agent, i, retry, now, mut out)
             }
             wake = earlier_at(wake, due)
         } else if pair_waiting(p.state) {
@@ -309,16 +309,7 @@ pub fn full_poll(
             wake = earlier_at(wake, pace)
             break
         }
-        let got = first_check(
-            mut agent,
-            index,
-            false,
-            now,
-            active_checks,
-            entropy,
-            mut out,
-            mut scratch,
-        )?
+        let got = first_check(mut agent, index, false, now, active_checks, entropy, mut out)?
         pop_trigger(mut agent.triggered)
         return Ok(got)
     }
@@ -343,16 +334,7 @@ pub fn full_poll(
     }
     if let Some(i) = highest {
         if now >= pace {
-            return first_check(
-                mut agent,
-                i,
-                nominate,
-                now,
-                active_checks,
-                entropy,
-                mut out,
-                mut scratch,
-            )
+            return first_check(mut agent, i, nominate, now, active_checks, entropy, mut out)
         }
         wake = earlier_at(wake, pace)
     }
@@ -371,7 +353,6 @@ fn first_check(
     waiting: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Poll, IceError] {
     if outstanding(agent, entropy.transaction) {
         return Error(RepeatedTransaction)
@@ -395,7 +376,7 @@ fn first_check(
         rto: rto,
         due: int.saturating_add(now, rto),
     )
-    write_check(mut agent, i, f, now, mut out, mut scratch)
+    write_check(mut agent, i, f, now, mut out)
 }
 
 fn write_check(
@@ -404,11 +385,10 @@ fn write_check(
     f: Flight,
     now: u64,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Poll, IceError] {
     let path = agent.pairs[i].path
     let n = match agent.remote {
-        Some(remote) => write_request(remote, f.transaction, Some(f.check), mut out, mut scratch)?,
+        Some(remote) => write_request(remote, f.transaction, Some(f.check), mut out)?,
         None => {
             return Ok(Idle)
         },
@@ -425,7 +405,6 @@ fn start_probe(
     now: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Poll, IceError] {
     if outstanding(agent, entropy.transaction) {
         return Error(RepeatedTransaction)
@@ -439,9 +418,7 @@ fn start_probe(
         }
         if reusable {
             let n = match agent.remote {
-                Some(
-                    remote,
-                ) => write_request(remote, entropy.transaction, None, mut out, mut scratch)?,
+                Some(remote) => write_request(remote, entropy.transaction, None, mut out)?,
                 None => {
                     return Ok(Idle)
                 },

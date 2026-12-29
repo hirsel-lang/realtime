@@ -190,8 +190,6 @@ fn stun_hostile_gen() -> std.prop.Gen[Bytes] {
                     // Valid signed/fingerprinted Binding packet with random bit-flip or truncation.
                     let mut out: Bytes = list.with_capacity(512)
                     list.fill(mut out, 512, 0u8)
-                    let mut scratch: Bytes = list.with_capacity(640)
-                    list.fill(mut scratch, 640, 0u8)
                     let key = b"fuzz-integrity-key-012345"
                     let integ = stun_fuzz_integrity(1 + std.prop.below(mut src, 3))
                     let fp = std.prop.weighted(mut src, 1, 2)
@@ -209,7 +207,6 @@ fn stun_hostile_gen() -> std.prop.Gen[Bytes] {
                             fp,
                             key,
                             mut out,
-                            mut scratch,
                         )),
                         1 => result
                             .unwrap(stun_ice.binding_success(
@@ -219,7 +216,6 @@ fn stun_hostile_gen() -> std.prop.Gen[Bytes] {
                             fp,
                             key,
                             mut out,
-                            mut scratch,
                         )),
                         _ => result
                             .unwrap(stun_ice.binding_error(
@@ -229,7 +225,6 @@ fn stun_hostile_gen() -> std.prop.Gen[Bytes] {
                             fp,
                             key,
                             mut out,
-                            mut scratch,
                         )),
                     }
                     list.clear(mut pkt)
@@ -350,7 +345,7 @@ fn stun_hostile_law(pkt: Bytes) -> Result[(), String] {
     let zero_alloc = bound bytes 0 {
         let _ = stun_ice.header(pkt)
         let _ = stun_ice.decode(pkt)
-        let _ = stun_ice.verify(pkt, key, mut scratch)
+        let _ = stun_ice.verify(pkt, key)
         let _ = stun_ice.verify_key(pkt, Short(key), mut scratch)
         // Exercise xor_addr on edge/OOB/inverted ranges too.
         let _ = stun_ice.xor_addr(pkt, stun_ice.Range(lo: 0, hi: n))
@@ -388,7 +383,6 @@ fn stun_build_valid(
     c: StunValidCase,
     short_key_wrap: stun_ice.Key,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, stun_ice.Error] {
     let role: stun_ice.Role = if c.controlling {
         Controlling
@@ -413,44 +407,25 @@ fn stun_build_valid(
             c.fingerprint,
             c.key,
             mut out,
-            mut scratch,
         )
     } else if c.kind == 1 {
-        stun_ice.binding_success(
-            c.tx,
-            c.addr,
-            c.integrity,
-            c.fingerprint,
-            c.key,
-            mut out,
-            mut scratch,
-        )
+        stun_ice.binding_success(c.tx, c.addr, c.integrity, c.fingerprint, c.key, mut out)
     } else if c.kind == 2 {
-        stun_ice.binding_error(
-            c.tx,
-            c.code,
-            c.integrity,
-            c.fingerprint,
-            c.key,
-            mut out,
-            mut scratch,
-        )
+        stun_ice.binding_error(c.tx, c.code, c.integrity, c.fingerprint, c.key, mut out)
     } else {
         let mut b = stun_ice.start(1, Success, c.tx, mut out)?
         stun_ice.add(mut b, 0x8022, c.extra_opt, mut out)?
         stun_ice.add_xor_addr(mut b, 0x0020, c.addr, mut out)?
-        stun_ice.finish(take b, c.integrity, short_key_wrap, c.fingerprint, mut out, mut scratch)
+        stun_ice.finish(take b, c.integrity, short_key_wrap, c.fingerprint, mut out)
     }
 }
 
 fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
     let mut out: Bytes = list.with_capacity(1024)
     list.fill(mut out, 1024, 0u8)
-    let mut scratch: Bytes = list.with_capacity(1200)
-    list.fill(mut scratch, 1200, 0u8)
     let short_key_wrap: stun_ice.Key = Short(clone(c.key))
     let built = bound bytes 0 {
-        stun_build_valid(c, short_key_wrap, mut out, mut scratch)
+        stun_build_valid(c, short_key_wrap, mut out)
     }
     let Ok(Ok(len)) = built else {
         return Error(string.from("valid STUN encode failed or allocated"))
@@ -467,7 +442,7 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
     }
     if c.integrity != NoIntegrity {
         let ver_res = bound bytes 0 {
-            stun_ice.verify(wire, c.key, mut scratch)
+            stun_ice.verify(wire, c.key)
         }
         let Ok(Ok(_)) = ver_res else {
             return Error(string.from("verify refused valid signed STUN packet or allocated"))
@@ -536,7 +511,7 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
             }
         }
         if c.integrity != NoIntegrity {
-            match stun_ice.verify(flipped, c.key, mut scratch) {
+            match stun_ice.verify(flipped, c.key) {
                 Ok(
                     after,
                 ) => if !retyped
@@ -566,7 +541,7 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
                 return Error(string.from("non-final FINGERPRINT accepted"))
             }
         } else {
-            let Ok(after) = stun_ice.verify(trailed, c.key, mut scratch) else {
+            let Ok(after) = stun_ice.verify(trailed, c.key) else {
                 return Error(string.from("trailing PRIORITY invalidated an intact tag"))
             }
             if after.priority != msg.priority || after.integrity != c.integrity {
@@ -589,9 +564,7 @@ fn stun_valid_roundtrip_law(c: StunValidCase) -> Result[(), String] {
     let Ok(()) = stun_ice.add(mut rb, 0x0042, b"req", mut with_req) else {
         return Error(string.from("add failed for unknown required test"))
     }
-    let Ok(
-        rlen,
-    ) = stun_ice.finish(take rb, NoIntegrity, Short(b""), false, mut with_req, mut scratch) else {
+    let Ok(rlen) = stun_ice.finish(take rb, NoIntegrity, Short(b""), false, mut with_req) else {
         return Error(string.from("finish failed for unknown required test"))
     }
     if let Error(UnknownRequired(0x0042)) = stun_ice.decode(list.slice(with_req, 0, rlen)) {} else {
@@ -617,8 +590,6 @@ fn stun_wire_fuzz_and_oracle_property() -> Result[(), ()] {
 fn ice_wire_fuzz_law(pkt: Bytes) -> Result[(), String] {
     let mut output: Bytes = list.with_capacity(2048)
     list.fill(mut output, 2048, 0u8)
-    let mut scratch: Bytes = list.with_capacity(2048)
-    list.fill(mut scratch, 2048, 0u8)
     let Ok(lite_creds) = stun_ice.credentials(b"localu", b"LocalPassword1234567890") else {
         return Error(string.from("credentials failed"))
     }
@@ -631,7 +602,7 @@ fn ice_wire_fuzz_law(pkt: Bytes) -> Result[(), String] {
         return Error(string.from("full init failed"))
     }
     let lite_res = bound bytes 0 {
-        stun_ice.lite_receive(mut lite_agent, BASE, PEER_A, pkt, mut output, mut scratch)
+        stun_ice.lite_receive(mut lite_agent, BASE, PEER_A, pkt, mut output)
     }
     if let Error(_) = lite_res {
         return Error(string.from("lite_receive allocated on hostile packet"))
@@ -640,16 +611,7 @@ fn ice_wire_fuzz_law(pkt: Bytes) -> Result[(), String] {
         return Error(string.from("unauthenticated hostile packet nominated ICE-Lite path"))
     }
     let full_res = bound bytes 0 {
-        stun_ice.full_receive(
-            mut full_agent,
-            BASE,
-            PEER_A,
-            pkt,
-            1000,
-            entropy(7),
-            mut output,
-            mut scratch,
-        )
+        stun_ice.full_receive(mut full_agent, BASE, PEER_A, pkt, 1000, entropy(7), mut output)
     }
     if let Error(_) = full_res {
         return Error(string.from("full_receive allocated on hostile packet"))
@@ -809,8 +771,6 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
     ] = [0, 4, 8, 12, 20, 28, 32, 36, 40, 44, 60, 92, 96, 100, 104, 108, 160, 168]
     let mut out: Bytes = list.with_capacity(512)
     list.fill(mut out, 512, 0u8)
-    let mut scratch: Bytes = list.with_capacity(512)
-    list.fill(mut scratch, 512, 0u8)
     for ki in 0u64 .. 11 {
         let klen = key_lens[ki]
         let mut key: Bytes = list.with_capacity(klen)
@@ -836,20 +796,11 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
                         return Error(string.from("add failed in boundary sweep"))
                     }
                 }
-                let Ok(
-                    n,
-                ) = stun_ice.finish(
-                    take b,
-                    integ,
-                    Short(clone(key)),
-                    true,
-                    mut out,
-                    mut scratch,
-                ) else {
+                let Ok(n) = stun_ice.finish(take b, integ, Short(clone(key)), true, mut out) else {
                     return Error(string.from("finish failed in boundary sweep"))
                 }
                 let pkt = list.slice(out, 0, n)
-                let Ok(_) = stun_ice.verify(pkt, key, mut scratch) else {
+                let Ok(_) = stun_ice.verify(pkt, key) else {
                     return Error(string.from("verify failed on boundary packet"))
                 }
                 let at_base: u64 = if elen == 0 {
@@ -896,7 +847,6 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
         true,
         key,
         mut out,
-        mut scratch,
     ) else {
         return Error(string.from("binding_request failed"))
     }
@@ -919,26 +869,17 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
         // Recompute valid FINGERPRINT so verification actually reaches tag comparison!
         let fp = std.crc32.hash(list.slice(tampered, 0, n1 - 8)) ^ 0x5354554eu32
         list.set_word_be(mut tampered, n1 - 4, fp)
-        if let Ok(_) = stun_ice.verify(tampered, key, mut scratch) {
+        if let Ok(_) = stun_ice.verify(tampered, key) {
             return Error(string.from("verify accepted 1-bit flipped SHA-1 tag byte"))
         }
-        if let Ok(
-            _,
-        ) = stun_ice.lite_receive(mut agent, BASE, PEER_A, tampered, mut reply, mut scratch) {
+        if let Ok(_) = stun_ice.lite_receive(mut agent, BASE, PEER_A, tampered, mut reply) {
             return Error(string.from("lite_receive accepted 1-bit flipped SHA-1 tag byte"))
         }
     }
     // Verify valid SHA-1 request succeeds in lite_receive and reply HMAC matches std.hmac oracle
     let Ok(
         rn1,
-    ) = stun_ice.lite_receive(
-        mut agent,
-        BASE,
-        PEER_A,
-        list.slice(out, 0, n1),
-        mut reply,
-        mut scratch,
-    ) else {
+    ) = stun_ice.lite_receive(mut agent, BASE, PEER_A, list.slice(out, 0, n1), mut reply) else {
         return Error(string.from("lite_receive rejected valid SHA-1 request"))
     }
     let reply_pkt = list.slice(reply, 0, rn1)
@@ -962,20 +903,12 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
         true,
         key,
         mut out,
-        mut scratch,
     ) else {
         return Error(string.from("binding_request sha256 failed"))
     }
     if let Error(
         BadCheck,
-    ) = stun_ice.lite_receive(
-        mut agent,
-        BASE,
-        PEER_A,
-        list.slice(out, 0, n2),
-        mut reply,
-        mut scratch,
-    ) {} else {
+    ) = stun_ice.lite_receive(mut agent, BASE, PEER_A, list.slice(out, 0, n2), mut reply) {} else {
         return Error(string.from("lite_receive did not return BadCheck for valid SHA-256 request"))
     }
     let tag2_start = n2 - 40
@@ -985,19 +918,12 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
         tampered[tag2_start + bi] = tampered[tag2_start + bi] ^ 0x80u8
         let fp = std.crc32.hash(list.slice(tampered, 0, n2 - 8)) ^ 0x5354554eu32
         list.set_word_be(mut tampered, n2 - 4, fp)
-        if let Ok(_) = stun_ice.verify(tampered, key, mut scratch) {
+        if let Ok(_) = stun_ice.verify(tampered, key) {
             return Error(string.from("verify accepted 1-bit flipped SHA-256 tag byte"))
         }
         if let Error(
             Wire(BadIntegrity),
-        ) = stun_ice.lite_receive(
-            mut agent,
-            BASE,
-            PEER_A,
-            tampered,
-            mut reply,
-            mut scratch,
-        ) {} else {
+        ) = stun_ice.lite_receive(mut agent, BASE, PEER_A, tampered, mut reply) {} else {
             return Error(string.from(
                 "lite_receive did not return Wire(BadIntegrity) for tampered SHA-256 request",
             ))
@@ -1009,8 +935,6 @@ fn check_hmac_boundaries_and_tags() -> Result[(), String] {
 fn diff_random_law(c: StunValidCase) -> Result[(), String] {
     let mut out: Bytes = list.with_capacity(512)
     list.fill(mut out, 512, 0u8)
-    let mut scratch: Bytes = list.with_capacity(512)
-    list.fill(mut scratch, 512, 0u8)
     let n = match c.kind {
         0 => result.unwrap(stun_ice.binding_request(
             c.tx,
@@ -1035,7 +959,6 @@ fn diff_random_law(c: StunValidCase) -> Result[(), String] {
             c.fingerprint,
             c.key,
             mut out,
-            mut scratch,
         )),
         1 => result
             .unwrap(stun_ice.binding_success(
@@ -1045,7 +968,6 @@ fn diff_random_law(c: StunValidCase) -> Result[(), String] {
             c.fingerprint,
             c.key,
             mut out,
-            mut scratch,
         )),
         _ => result
             .unwrap(stun_ice.binding_error(
@@ -1055,7 +977,6 @@ fn diff_random_law(c: StunValidCase) -> Result[(), String] {
             c.fingerprint,
             c.key,
             mut out,
-            mut scratch,
         )),
     }
     let pkt = list.slice(out, 0, n)

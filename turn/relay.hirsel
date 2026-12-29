@@ -634,7 +634,6 @@ fn relay_error(
     code: u16,
     unknown: Option[u16],
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, TurnError] {
     let mut b = stun_ice.start(h.method, Failure, h.transaction, mut out) ?=> Wire
     stun_ice.add_error(mut b, code, mut out) ?=> Wire
@@ -643,7 +642,7 @@ fn relay_error(
         list.put_word_be(mut value, kind)
         stun_ice.add(mut b, UNKNOWN_ATTRIBUTES, value, mut out) ?=> Wire
     }
-    sign(v, take b, mut out, mut scratch)
+    sign(v, take b, mut out)
 }
 
 fn has(fields: List[stun_ice.Attr], kind: u16) -> bool {
@@ -698,7 +697,7 @@ fn allocated_reply(
     if partial {
         stun_ice.add(mut b, stun_ice.ADDRESS_ERROR_CODE, b"\x02\x00\x04\x28", mut out) ?=> Wire
     }
-    sign(v, take b, mut out, mut r.scratch)
+    sign(v, take b, mut out)
 }
 
 /// A free address of family, chosen with rnd (an even port when even), removed from the pool.
@@ -781,21 +780,21 @@ fn allocate(
             let left: u32 = int.narrow((r.leases[i].expires_ns - now.mono_ns) / SECOND_NS)
             return allocated_reply(mut r, v, h, i, left, mut out)
         }
-        return relay_error(v, h, 437, None, mut out, mut r.scratch)
+        return relay_error(v, h, 437, None, mut out)
     }
     // 3. REQUESTED-TRANSPORT.
     let Some(t) = find(r.fields, stun_ice.REQUESTED_TRANSPORT) else {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     if t.hi - t.lo != 4 {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     if packet[t.lo] != 17 {
-        return relay_error(v, h, 442, None, mut out, mut r.scratch)
+        return relay_error(v, h, 442, None, mut out)
     }
     // 4. DONT-FRAGMENT is not supported.
     if has(r.fields, stun_ice.DONT_FRAGMENT) {
-        return relay_error(v, h, 420, Some(stun_ice.DONT_FRAGMENT), mut out, mut r.scratch)
+        return relay_error(v, h, 420, Some(stun_ice.DONT_FRAGMENT), mut out)
     }
     let even = find(r.fields, stun_ice.EVEN_PORT)
     let requested = find(r.fields, stun_ice.REQUESTED_ADDRESS_FAMILY)
@@ -822,29 +821,29 @@ fn allocate(
         } else {
             508
         }
-        return relay_error(v, h, code, None, mut out, mut r.scratch)
+        return relay_error(v, h, code, None, mut out)
     }
     // 6. Both family attributes.
     if has_requested && has_additional {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     // 7. The family, which the pool must hold.
     let family = match requested {
         Some(range) => match family_value(packet, range) {
-            None => return relay_error(v, h, 400, None, mut out, mut r.scratch),
-            Some(None) => return relay_error(v, h, 440, None, mut out, mut r.scratch),
+            None => return relay_error(v, h, 400, None, mut out),
+            Some(None) => return relay_error(v, h, 440, None, mut out),
             Some(Some(f)) => f,
         },
         None => V4,
     }
     if family == V4 && !r.has_v4 || family == V6 && !r.has_v6 {
-        return relay_error(v, h, 440, None, mut out, mut r.scratch)
+        return relay_error(v, h, 440, None, mut out)
     }
     // 8. EVEN-PORT with R = 1: no reservation is ever made.
     let mut even_port = false
     if let Some(e) = even {
         if e.hi - e.lo != 1 {
-            return relay_error(v, h, 400, None, mut out, mut r.scratch)
+            return relay_error(v, h, 400, None, mut out)
         }
         if packet[e.lo] & 0x80 != 0 {
             let code: u16 = if has_additional {
@@ -852,7 +851,7 @@ fn allocate(
             } else {
                 508
             }
-            return relay_error(v, h, code, None, mut out, mut r.scratch)
+            return relay_error(v, h, code, None, mut out)
         }
         even_port = true
     }
@@ -866,7 +865,7 @@ fn allocate(
             None
                 | Some(
                     None | Some(turn.V4 | turn.V6),
-                ) => return relay_error(v, h, 400, None, mut out, mut r.scratch),
+                ) => return relay_error(v, h, 400, None, mut out),
         }
     }
     // 10. The subject's quota, under any of its usernames.
@@ -879,17 +878,17 @@ fn allocate(
     }
     let quota: u64 = int.widen(r.c.quota)
     if held_by_subject >= quota {
-        return relay_error(v, h, 486, None, mut out, mut r.scratch)
+        return relay_error(v, h, 486, None, mut out)
     }
     let mut requested_lifetime: Option[u32] = None
     if let Some(l) = find(r.fields, stun_ice.LIFETIME) {
         if l.hi - l.lo != 4 {
-            return relay_error(v, h, 400, None, mut out, mut r.scratch)
+            return relay_error(v, h, 400, None, mut out)
         }
         requested_lifetime = Some(list.word_be(packet, l.lo))
     }
     let Some(take free) = take_address(mut r, rnd, family, even_port) else {
-        return relay_error(v, h, 508, None, mut out, mut r.scratch)
+        return relay_error(v, h, 508, None, mut out)
     }
     let lifetime = granted(r, requested_lifetime)
     let life: u64 = int.widen(lifetime)

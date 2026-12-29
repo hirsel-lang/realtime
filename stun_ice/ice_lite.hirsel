@@ -138,10 +138,9 @@ fn incoming_check(
     strict_trailers: bool,
     packet: Bytes,
 ) -> Result[Message, IceError] {
-    let msg = match verify_with_prepared_sha1(
+    let msg = match verify_short(
         packet,
-        local.password,
-        local.prepared_sha1,
+        PreparedView(view local.password, view local.prepared_sha1),
         strict_trailers,
     ) {
         Ok(m) => m,
@@ -168,10 +167,17 @@ fn incoming_check(
 fn reply_success(
     tx: Transaction,
     peer: Addr,
-    prep: PreparedSha1,
+    local: Credentials,
     mut out: Bytes,
 ) -> Result[u64, IceError] {
-    match binding_success_prepared_sha1(tx, peer, prep, mut out) {
+    match binding_success_with_key(
+        tx,
+        peer,
+        Sha1,
+        true,
+        PreparedView(view local.password, view local.prepared_sha1),
+        mut out,
+    ) {
         Ok(n) => Ok(n),
         Error(e) => Error(Wire(e)),
     }
@@ -187,13 +193,12 @@ pub fn lite_receive(
     peer: Addr,
     packet: Bytes,
     mut out: Bytes,
-    mut _scratch: Bytes,
 ) -> Result[u64, IceError] {
     let Some(component) = local_component(agent.bases, base) else {
         return Error(UnknownBase)
     }
     let msg = incoming_check(agent.credentials, agent.strict_trailers, packet)?
-    let n = reply_success(msg.transaction, peer, agent.credentials.prepared_sha1, mut out)?
+    let n = reply_success(msg.transaction, peer, agent.credentials, mut out)?
     if msg.nominate {
         if let Some(i) = selection_index(agent.paths, component) {
             agent.paths[

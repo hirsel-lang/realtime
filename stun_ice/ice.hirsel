@@ -598,22 +598,24 @@ fn full_request(
     if signaled {
         if let (Some(priority), Some(peer_role)) = (msg.priority, msg.role) {
             let Some(role) = resolve_role(agent.role, agent.tie, peer_role) else {
-                return match binding_error_prepared_sha1(
+                return match binding_error_with_key(
                     msg.transaction,
                     487,
-                    agent.local.prepared_sha1,
+                    Sha1,
+                    true,
+                    PreparedView(view agent.local.password, view agent.local.prepared_sha1),
                     mut out,
                 ) {
                     Ok(n) => Ok(Reply(n)),
                     Error(e) => Error(Wire(e)),
                 }
             }
-            let n = reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?
+            let n = reply_success(msg.transaction, peer, agent.local, mut out)?
             apply_check(mut agent, local, peer, priority, msg.nominate, role, now, entropy.jitter)?
             return Ok(Reply(n))
         }
     } else if let (Some(priority), Some(peer_role)) = (msg.priority, msg.role) {
-        let n = reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?
+        let n = reply_success(msg.transaction, peer, agent.local, mut out)?
         remember_early(
             mut agent,
             path_for(local, peer),
@@ -625,7 +627,7 @@ fn full_request(
         )?
         return Ok(Reply(n))
     }
-    Ok(Reply(reply_success(msg.transaction, peer, agent.local.prepared_sha1, mut out)?))
+    Ok(Reply(reply_success(msg.transaction, peer, agent.local, mut out)?))
 }
 
 /// Handle a datagram with explicit destination, source, and time.
@@ -638,7 +640,6 @@ pub fn full_receive(
     now: u64,
     entropy: Entropy,
     mut out: Bytes,
-    mut _scratch: Bytes,
 ) -> Result[Receive, IceError] {
     let Some(local) = best_base(agent.candidates, base) else {
         return Error(UnknownBase)
@@ -655,10 +656,9 @@ pub fn full_receive(
     let authenticated = match agent.remote {
         Some(
             remote,
-        ) => verify_with_prepared_sha1(
+        ) => verify_short(
             packet,
-            remote.credentials.password,
-            remote.credentials.prepared_sha1,
+            PreparedView(view remote.credentials.password, view remote.credentials.prepared_sha1),
             agent.strict_trailers,
         ),
         None => {

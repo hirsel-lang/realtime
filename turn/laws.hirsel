@@ -159,7 +159,6 @@ fn request(
     integrity: stun_ice.Integrity,
 ) -> Bytes {
     let mut out = buffer(512)
-    let mut scratch = buffer(512)
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(method, Request, tx, mut out))
     if method == stun_ice.ALLOCATE {
@@ -167,20 +166,17 @@ fn request(
             .unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
     }
     add_credentials(mut b, name, nonce, algs, mut out)
-    let n = result
-        .unwrap(stun_ice.finish(take b, integrity, Long(take key), false, mut out, mut scratch))
+    let n = result.unwrap(stun_ice.finish(take b, integrity, Long(take key), false, mut out))
     list.truncate(mut out, n)
     out
 }
 
 fn bare(low: u64) -> Bytes {
     let mut out = buffer(512)
-    let mut scratch = buffer(64)
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(stun_ice.ALLOCATE, Request, tx, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
-    let n = result
-        .unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch))
+    let n = result.unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out))
     list.truncate(mut out, n)
     out
 }
@@ -313,7 +309,7 @@ fn serve(
             if rl.refuse != 0 {
                 let mut b = stun_ice.start(h.method, Failure, h.transaction, mut reply) ?=> Wire
                 stun_ice.add_error(mut b, rl.refuse, mut reply) ?=> Wire
-                return turn.sign(v, take b, mut reply, mut scratch)
+                return turn.sign(v, take b, mut reply)
             }
             let mut b = stun_ice.start(h.method, Success, h.transaction, mut reply) ?=> Wire
             if h.method == stun_ice.ALLOCATE {
@@ -324,7 +320,7 @@ fn serve(
             } else if h.method == stun_ice.REFRESH {
                 add_u32(mut b, stun_ice.LIFETIME, grant(rl, packet, h.method), mut reply)
             }
-            let n = turn.sign(v, take b, mut reply, mut scratch)?
+            let n = turn.sign(v, take b, mut reply)?
             if h.method == stun_ice.ALLOCATE {
                 rl
                     .held = Some(turn.Held(
@@ -393,7 +389,6 @@ fn challenge_for(
 ) -> Bytes {
     let h = result.unwrap(stun_ice.header(first_msg))
     let mut out = buffer(1024)
-    let mut scratch = buffer(1024)
     let mut b = result.unwrap(stun_ice.start(h.method, Failure, h.transaction, mut out))
     result.unwrap(stun_ice.add_error(mut b, code, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REALM, b"example.org", mut out))
@@ -402,9 +397,9 @@ fn challenge_for(
         result.unwrap(stun_ice.add(mut b, stun_ice.PASSWORD_ALGORITHMS, algorithms, mut out))
     }
     let n = if let Some(take k) = take key {
-        result.unwrap(stun_ice.finish(take b, Sha256, Long(take k), false, mut out, mut scratch))
+        result.unwrap(stun_ice.finish(take b, Sha256, Long(take k), false, mut out))
     } else {
-        result.unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch))
+        result.unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out))
     }
     list.truncate(mut out, n)
     out
@@ -777,7 +772,7 @@ fn bid_down_refused() -> Result[(), turn.TurnError] {
     }
     let h = result.unwrap(stun_ice.header(legacy))
     let b = stun_ice.start(h.method, Success, h.transaction, mut out) ?=> Wire
-    let m = turn.sign(v, take b, mut out, mut scratch)?
+    let m = turn.sign(v, take b, mut out)?
     list.truncate(mut out, m)
     if let None = find(out, MI_SHA1) {
         fail("MD5 response without MESSAGE-INTEGRITY")

@@ -182,7 +182,6 @@ fn allocation_password_algorithm() -> Result[(), turn.TurnError] {
 /// An Allocate that repeats offer and selects algorithm, or has neither attribute.
 fn allocate_with(low: u64, nonce: Bytes, offer: Bytes, selected: Option[turn.Algorithm]) -> Bytes {
     let mut out = buffer(512)
-    let mut scratch = buffer(512)
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(stun_ice.ALLOCATE, Request, tx, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.REQUESTED_TRANSPORT, b"\x11\x00\x00\x00", mut out))
@@ -193,7 +192,7 @@ fn allocate_with(low: u64, nonce: Bytes, offer: Bytes, selected: Option[turn.Alg
     } else {
         (user_key(Md5), Sha1)
     }
-    let n = result.unwrap(stun_ice.finish(take b, tag, Long(take key), false, mut out, mut scratch))
+    let n = result.unwrap(stun_ice.finish(take b, tag, Long(take key), false, mut out))
     list.truncate(mut out, n)
     out
 }
@@ -277,7 +276,6 @@ fn signed_by(
     extras: List[Extra],
 ) -> Bytes {
     let mut out = buffer(1024)
-    let mut scratch = buffer(1024)
     let tx = stun_ice.Transaction(high: 0x01020304, low: low)
     let mut b = result.unwrap(stun_ice.start(method, Request, tx, mut out))
     for i in 0u64 .. list.len(extras) {
@@ -287,8 +285,7 @@ fn signed_by(
         }
     }
     add_credentials(mut b, name, nonce, 1, mut out)
-    let n = result
-        .unwrap(stun_ice.finish(take b, Sha256, Long(take key), false, mut out, mut scratch))
+    let n = result.unwrap(stun_ice.finish(take b, Sha256, Long(take key), false, mut out))
     list.truncate(mut out, n)
     out
 }
@@ -351,13 +348,11 @@ fn channel_attr(number: u16) -> Extra {
 /// A Send indication to peer carrying payload.
 fn send_indication(peer: Addr, payload: Bytes, low: u64) -> Bytes {
     let mut out = buffer(1024)
-    let mut scratch = buffer(64)
     let tx = stun_ice.Transaction(high: 0x0a0b0c0d, low: low)
     let mut b = result.unwrap(stun_ice.start(stun_ice.SEND, Indication, tx, mut out))
     result.unwrap(stun_ice.add_xor_addr(mut b, stun_ice.XOR_PEER_ADDRESS, peer, mut out))
     result.unwrap(stun_ice.add(mut b, stun_ice.DATA, payload, mut out))
-    let n = result
-        .unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch))
+    let n = result.unwrap(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out))
     list.truncate(mut out, n)
     out
 }

@@ -439,8 +439,6 @@ fn relay_only_over(stream: bool, seed: u64) {
     // ICE: the browser's nomination arrives from the relayed address and selects it.
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
-    let mut scratch: Bytes = list.with_capacity(576)
-    list.fill(mut scratch, 576, 0)
     let mut ice_user = copy_of(creds.ice_ufrag)
     list.append(mut ice_user, b":remote")
     let check = stun_ice.Check(
@@ -457,7 +455,6 @@ fn relay_only_over(stream: bool, seed: u64) {
         true,
         creds.ice_pwd,
         mut pkt,
-        mut scratch,
     ))
     let mut slot = at_sfu(
         browser_send(mut rl, mut l, now, rnd, SFU_MEDIA, list.slice(pkt, 0, k)),

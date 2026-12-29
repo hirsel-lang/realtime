@@ -34,7 +34,7 @@ fn success(
     if let Some(s) = lifetime {
         add_u32(mut b, stun_ice.LIFETIME, s, mut out)?
     }
-    sign(v, take b, mut out, mut r.scratch)
+    sign(v, take b, mut out)
 }
 
 /// RFC 8656 section 8.2. A REQUESTED-ADDRESS-FAMILY other than the allocation's is 443;
@@ -50,16 +50,16 @@ fn refresh(
 ) -> Result[u64, TurnError] {
     if let Some(range) = find(r.fields, stun_ice.REQUESTED_ADDRESS_FAMILY) {
         match family_value(packet, range) {
-            None => return relay_error(v, h, 400, None, mut out, mut r.scratch),
+            None => return relay_error(v, h, 400, None, mut out),
             Some(f) => if f != Some(r.leases[i].family) {
-                return relay_error(v, h, 443, None, mut out, mut r.scratch)
+                return relay_error(v, h, 443, None, mut out)
             },
         }
     }
     let mut requested: Option[u32] = None
     if let Some(l) = find(r.fields, stun_ice.LIFETIME) {
         if l.hi - l.lo != 4 {
-            return relay_error(v, h, 400, None, mut out, mut r.scratch)
+            return relay_error(v, h, 400, None, mut out)
         }
         requested = Some(list.word_be(packet, l.lo))
     }
@@ -102,19 +102,19 @@ fn create_permission(
     mut out: Bytes,
 ) -> Result[u64, TurnError] {
     let Some(peers) = peers_of(r, packet) else {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     if list.len(peers) == 0 {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     for k in 0u64 .. list.len(peers) {
         if family_of(peers[k]) != r.leases[i].family {
-            return relay_error(v, h, 443, None, mut out, mut r.scratch)
+            return relay_error(v, h, 443, None, mut out)
         }
     }
     for k in 0u64 .. list.len(peers) {
         if !peer_allowed(r, peers[k]) {
-            return relay_error(v, h, 403, None, mut out, mut r.scratch)
+            return relay_error(v, h, 403, None, mut out)
         }
     }
     let mut fresh = 0u64
@@ -134,7 +134,7 @@ fn create_permission(
     }
     let most: u64 = int.widen(r.c.permissions)
     if list.len(r.leases[i].grants) + fresh > most {
-        return relay_error(v, h, 508, None, mut out, mut r.scratch)
+        return relay_error(v, h, 508, None, mut out)
     }
     for k in 0u64 .. list.len(peers) {
         permit_ip(mut r, i, peers[k].ip, now.mono_ns)?
@@ -154,39 +154,39 @@ fn channel_bind(
     mut out: Bytes,
 ) -> Result[u64, TurnError] {
     let Some(c) = find(r.fields, stun_ice.CHANNEL_NUMBER) else {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     let Some(p) = find(r.fields, stun_ice.XOR_PEER_ADDRESS) else {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     if c.hi - c.lo != 4 {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     let Ok(peer) = stun_ice.xor_addr(packet, p) else {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     let number: u16 = list.word_be(packet, c.lo)
     if number < FIRST_CHANNEL || number > LAST_CHANNEL {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     r.lookup_steps += 1
     let by_num = option.copied(map.get(r.leases[i].binding_by_number, number))
     let by_peer = option.copied(map.get(r.leases[i].binding_by_peer, peer))
     if by_num != by_peer {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     let mut live: Option[u64] = None
     if let Some(k) = by_num {
         if !r.leases[i].bindings[k].live {
-            return relay_error(v, h, 400, None, mut out, mut r.scratch)
+            return relay_error(v, h, 400, None, mut out)
         }
         live = Some(k)
     }
     if family_of(peer) != r.leases[i].family {
-        return relay_error(v, h, 443, None, mut out, mut r.scratch)
+        return relay_error(v, h, 443, None, mut out)
     }
     if !peer_allowed(r, peer) {
-        return relay_error(v, h, 403, None, mut out, mut r.scratch)
+        return relay_error(v, h, 403, None, mut out)
     }
     let channels: u64 = int.widen(r.c.channels)
     let permissions: u64 = int.widen(r.c.permissions)
@@ -202,7 +202,7 @@ fn channel_bind(
     }
     if new_channel && list.len(r.leases[i].bindings) >= channels
         || list.len(r.leases[i].grants) + new_grant > permissions {
-        return relay_error(v, h, 508, None, mut out, mut r.scratch)
+        return relay_error(v, h, 508, None, mut out)
     }
     let expires = now.mono_ns + CHANNEL_NS
     match live {
@@ -246,10 +246,10 @@ fn dispatch(
         || h.method == stun_ice.CREATE_PERMISSION
         || h.method == stun_ice.CHANNEL_BIND
     if !known {
-        return relay_error(v, h, 400, None, mut out, mut r.scratch)
+        return relay_error(v, h, 400, None, mut out)
     }
     let Some(i) = on else {
-        return relay_error(v, h, 437, None, mut out, mut r.scratch)
+        return relay_error(v, h, 437, None, mut out)
     }
     if h.method == stun_ice.REFRESH {
         refresh(mut r, now, v, h, packet, i, mut out)
@@ -284,7 +284,7 @@ fn serve_request(
     grow(mut out, RESPONSE_MAX)?
     grow(mut r.scratch, list.len(packet) + RESPONSE_MAX)?
     if h.method == 1 {
-        return match binding_answer(mut r.g, now, o, h.transaction, mut out, mut r.scratch)? {
+        return match binding_answer(mut r.g, now, o, h.transaction, mut out)? {
             Reply(n) => Ok(Reply(o, n)),
             turn.Authentic(..) | turn.Dropped => Ok(Nothing),
         }
@@ -352,7 +352,7 @@ fn serve_request(
                 | turn.Wire(..)
                 | turn.Secret(..)
                 | turn.Mac(..),
-        ) => match relay_error(v, h, 500, None, mut out, mut r.scratch) {
+        ) => match relay_error(v, h, 500, None, mut out) {
             Ok(n) => Ok(Reply(o, n)),
             Error(Capacity(c)) => Error(Capacity(c)),
             Error(
