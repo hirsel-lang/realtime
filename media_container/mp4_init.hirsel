@@ -36,7 +36,7 @@ fn track_sample_entry(input: Bytes, mdia: BoxHeader) -> Result[BoxHeader, Error]
     if count != 1 {
         return Error(Unsupported)
     }
-    let entry = read_box(input, stsd.body + 8, stsd.next, true)?
+    let entry = read_entry(input, stsd.body + 8, stsd.next)?
     if entry.next != stsd.next {
         return Error(InvalidTrack)
     }

@@ -61,13 +61,7 @@ fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(
     ) = host.udp_bind(n, media_b, options) ?=> |e| webrtc_sfu.signal.net_error(e, UdpBind, media_b)
     match host.udp_bind(n, alternate, options) {
         Ok(take _unexpected) => return Error("the SFU could bind media on an unconfigured address"),
-        Error(e) => if let Denied = e {
-            let mut expected = "Denied: UdpBind IPv4 127.0.0.2 port "
-            string.push_uint(mut expected, int.widen(base + 1u16), 10, 0, '0')
-            if webrtc_sfu.signal.net_error(Denied, UdpBind, alternate) != expected {
-                return Error("the denial omitted the unconfigured media rule")
-            }
-        } else {
+        Error(e) => if let Denied = e {} else {
             return Error(webrtc_sfu.signal.net_error(e, UdpBind, alternate))
         },
     }

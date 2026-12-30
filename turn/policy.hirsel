@@ -104,7 +104,7 @@ fn peer_allowed(r: Relay, peer: Addr) -> bool noalloc {
             return true
         }
     }
-    if let Public = net.class(peer.ip) {} else {
+    if net.excluded(plain, r.excluded) {
         return false
     }
     !listed_any(r, peer.ip)

@@ -27,7 +27,7 @@ fn hostile_probe_bytes(input: Bytes) waits {
         webm_limits,
         scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
             if at > list.len(input) || n > list.len(input) - at {
-                return Error(ProbeReadFailed)
+                fail("WebM probe read past the end of the file")
             }
             Ok(clone(list.slice(input, at, at + n)))
         },
@@ -50,7 +50,7 @@ fn hostile_input_sweep(input: Bytes) waits {
     }
 }
 
-/// bug: fault, over-allocate, or index outside input on a truncated or one-byte-corrupted media container.
+/// bug: fault, over-allocate, index outside input or ask the reader for bytes outside it on a truncated or one-byte-corrupted media container.
 /// oracle: MP4, WebM and Ogg framing are total: every hostile input ends in Ok or the parser's typed error.
 @test
 fn media_container_hostile_inputs() -> Result[(), ()] waits {
@@ -111,6 +111,20 @@ fn media_container_probe_limits() -> Result[(), ()] waits {
         },
     ) {} else {
         fail("oversized edit-list table did not raise BadTable")
+    }
+    // Byte 425 is the size of the vector's hev1 entry. Zero marks the last box of the file.
+    let mut endless: Bytes = clone(movie)
+    list.set_word_be(mut endless, 425, 0u32)
+    if let Ok(
+        _,
+    ) = mp4.video_probe(
+        list.len(endless),
+        mp4_limits,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
+            Ok(clone(list.slice(endless, at, at + n)))
+        },
+    ) {
+        fail("read a sample entry of size zero")
     }
     // moov starts at byte 0; 0x7fffffff fits the claimed file size but exceeds the metadata budget.
     let mut huge_moov: Bytes = clone(movie)

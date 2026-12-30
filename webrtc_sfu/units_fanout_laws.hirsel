@@ -679,7 +679,7 @@ fn doorbell_retries_after_refusal(
     let mut rules: List[Rule] = list.new()
     list.push(
         mut rules,
-        Rule(dir: UdpBind, prefix: LOOPBACK.ip, bits: 32, ports: (0, 65535), reach: Any),
+        Rule(dir: UdpBind, prefix: LOOPBACK.ip, bits: 32, ports: (0, 65535), except: []),
     )
     let narrow = result.unwrap(net.narrow(network, rules))
     let (take socket, _) = result.unwrap(host.udp_bind(narrow, LOOPBACK, options))

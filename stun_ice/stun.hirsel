@@ -132,14 +132,6 @@ pub opaque type Builder {
     at: u64
 }
 
-type Scan {
-    strict_trailers: bool,
-    at: u64,
-    tag_at: u64,
-    integrity: Integrity,
-    unknown: Option[u16]
-}
-
 fn mapped_address(
     packet: Bytes,
     at: u64,
@@ -155,49 +147,34 @@ fn mapped_address(
     if len != 8 && len != 20 {
         return Error(BadAttribute(kind))
     }
-    let port: u16 = list.word_be(packet, at + 2)
+    let fam_port: u32 = list.word_be(packet, at)
+    let family = (fam_port >> 16) & 0xff
+    let port: u16 = int.truncate(fam_port)
     let port_mask: u16 = if xored {
         0x2112
     } else {
         0
     }
-    let ip = match packet[at + 1] {
-        1 if len == 8 => {
-            let word: u32 = list.word_be(packet, at + 4)
-            std.net.from_v4_bits(
-                word
-                    ^ (
-                        if xored {
-                            COOKIE
-                        } else {
-                            0
-                        }
-                    ),
-            )
-        },
-        2 if len == 20 => {
-            let high: u64 = list.word_be(packet, at + 4)
-            let low: u64 = list.word_be(packet, at + 12)
-            let high_mask: u64 = if xored {
-                list.word_be(packet, 4)
+    let ip = if family == 1 && len == 8 {
+        let word: u32 = list.word_be(packet, at + 4)
+        std.net.from_v4_bits(
+            if xored {
+                word ^ COOKIE
             } else {
-                0
-            }
-            std.net.from_v6_bits(
-                high ^ high_mask,
-                low
-                    ^ (
-                        if xored {
-                            tx.low
-                        } else {
-                            0
-                        }
-                    ),
-            )
-        },
-        _ => {
-            return Error(BadAttribute(kind))
-        },
+                word
+            },
+        )
+    } else if family == 2 && len == 20 {
+        let high: u64 = list.word_be(packet, at + 4)
+        let low: u64 = list.word_be(packet, at + 12)
+        if xored {
+            let high_mask: u64 = list.word_be(packet, 4)
+            std.net.from_v6_bits(high ^ high_mask, low ^ tx.low)
+        } else {
+            std.net.from_v6_bits(high, low)
+        }
+    } else {
+        return Error(BadAttribute(kind))
     }
     Ok(Addr(ip: ip, port: port ^ port_mask))
 }
@@ -208,9 +185,10 @@ pub fn header(packet: Bytes) -> Result[Header, Error] {
     if end < HEADER {
         return Error(BadHeader)
     }
-    let kind: u16 = list.word_be(packet, 0)
-    let length: u16 = list.word_be(packet, 2)
-    let cookie: u32 = list.word_be(packet, 4)
+    let first8: u64 = list.word_be(packet, 0)
+    let kind: u16 = int.truncate(first8 >> 48)
+    let length: u16 = int.truncate(first8 >> 32)
+    let cookie: u32 = int.truncate(first8)
     if (kind & 0xc000) != 0
         || (length & 3) != 0
         || end != HEADER + int.widen(length)
@@ -228,97 +206,352 @@ pub fn header(packet: Bytes) -> Result[Header, Error] {
     Ok(Header(method: method, class: class, transaction: tx, length: length))
 }
 
-fn scan_start(strict_trailers: bool) -> Scan {
-    Scan(
-        strict_trailers: strict_trailers,
-        at: HEADER,
-        tag_at: 0,
-        integrity: NoIntegrity,
-        unknown: None,
-    )
-}
+const REQUIRED_KNOWN_MASK: u64 = 0x000000356ffc3642
 
 fn required_known(kind: u16) -> bool {
-    kind == 0x0001
-        || kind == 0x0006
-        || kind == 0x0009
-        || kind == 0x000a
-        || kind == CHANNEL_NUMBER
-        || kind == LIFETIME
-        || kind == XOR_PEER_ADDRESS
-        || kind == DATA
-        || kind == REALM
-        || kind == NONCE
-        || kind == XOR_RELAYED_ADDRESS
-        || kind == REQUESTED_ADDRESS_FAMILY
-        || kind == EVEN_PORT
-        || kind == REQUESTED_TRANSPORT
-        || kind == DONT_FRAGMENT
-        || kind == ACCESS_TOKEN
-        || kind == PASSWORD_ALGORITHM
-        || kind == USERHASH
-        || kind == 0x0020
-        || kind == RESERVATION_TOKEN
-        || kind == 0x0024
-        || kind == 0x0025
+    kind < 64 && ((REQUIRED_KNOWN_MASK >> int.widen(kind)) & 1) != 0
 }
 
-fn next_attr(packet: Bytes, mut scan: Scan) -> Result[Option[Attr], Error] {
-    let at = scan.at
+fn push_attr(mut out: List[Attr], kind: u16, lo: u64, hi: u64) {
+    list.push(mut out, Attr(kind: kind, value: Range(lo: lo, hi: hi)))
+}
+
+fn check_fingerprint(packet: Bytes, attr_at: u64, data: u64, len: u64, next: u64, end: u64) -> u8 {
+    if len != 4 || next != end {
+        return 1
+    }
+    let got: u32 = list.word_be(packet, data)
+    if got != (std.crc32.update(0, packet, 0, attr_at) ^ CRC_MASK) {
+        return 2
+    }
+    0
+}
+
+// flags bits:
+//   bit 0 (1): decode binding Message fields (decode/verify)
+//   bit 1 (2): append Attr ranges into out (attrs_with)
+//   bit 2 (4): strict_trailers
+fn walk_flags(mode: u8, strict_trailers: bool) -> u8 {
+    if strict_trailers {
+        mode | 4
+    } else {
+        mode
+    }
+}
+
+// Single attribute walker shared by decode/verify (bit 0),
+// attrs_with (bit 1), and verify_key_with (0).
+fn walk_attrs(
+    packet: Bytes,
+    h: Header,
+    flags: u8,
+    mut out_tag: u64,
+    mut out: List[Attr],
+) -> Result[Message, Error] {
+    let decode_binding = (flags & 1) != 0
+    let record_attrs = (flags & 2) != 0
+    let strict_trailers = (flags & 4) != 0
+    let mut msg = Message(
+        class: h.class,
+        transaction: h.transaction,
+        username: None,
+        mapped: None,
+        xor_mapped: false,
+        priority: None,
+        role: None,
+        nominate: false,
+        code: None,
+        fingerprint: false,
+        integrity: NoIntegrity,
+    )
     let end = list.len(packet)
-    let kind: u16 = list.word_be(packet, at)
-    let len16: u16 = list.word_be(packet, at + 2)
-    let len: u64 = int.widen(len16)
-    let data = at + 4
-    let next = data + padded(len)
-    if next > end {
-        return Error(BadAttribute(kind))
-    }
-    scan.at = next
-    if scan.integrity != NoIntegrity
-        && kind != 0x8028
-        && !(scan.integrity == Sha1 && kind == MESSAGE_INTEGRITY_SHA256) {
-        if scan.strict_trailers {
-            return Error(BadAttribute(kind))
+    let mut at = HEADER
+    let mut tag_at = 0u64
+    let mut integrity: Integrity = NoIntegrity
+    let mut unknown = 0x10000u64
+    let mut err: Error = BadHeader
+    let mut failed = false
+    while at < end {
+        let hdr: u32 = list.word_be(packet, at)
+        let kind: u16 = int.truncate(hdr >> 16)
+        let len: u64 = int.widen(hdr & 0xffff)
+        let next = at + 4 + padded(len)
+        if next > end {
+            err = BadAttribute(kind)
+            failed = true
+            break
         }
-        return Ok(None)
-    }
-    match kind {
-        0x8028 => {
-            if len != 4 || next != end {
-                return Error(BadAttribute(kind))
+        let attr_at = at
+        at = next
+        if integrity != NoIntegrity
+            && kind != 0x8028
+            && !(integrity == Sha1 && kind == MESSAGE_INTEGRITY_SHA256) {
+            if strict_trailers {
+                err = BadAttribute(kind)
+                failed = true
+                break
             }
-            let got: u32 = list.word_be(packet, data)
-            if got != (std.crc32.update(0, packet, 0, at) ^ CRC_MASK) {
-                return Error(BadFingerprint)
+            continue
+        }
+        let data = attr_at + 4
+        if decode_binding {
+            match kind {
+                0x0006 => {
+                    if len > 763 || !valid_utf8(packet, data, len) {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    if let None = msg.username {
+                        msg.username = Some(Range(lo: data, hi: data + len))
+                    }
+                },
+                0x0020 => {
+                    if !msg.xor_mapped {
+                        if len == 8 {
+                            let fam_port: u32 = list.word_be(packet, data)
+                            if ((fam_port >> 16) & 0xff) != 1 {
+                                err = BadAttribute(0x0020)
+                                failed = true
+                                break
+                            }
+                            let word: u32 = list.word_be(packet, data + 4)
+                            let port: u16 = int.truncate(fam_port) ^ 0x2112
+                            msg
+                                .mapped = Some(Addr(
+                                ip: std.net.from_v4_bits(word ^ COOKIE),
+                                port: port,
+                            ))
+                            msg.xor_mapped = true
+                        } else if len == 20 {
+                            let fam_port: u32 = list.word_be(packet, data)
+                            if ((fam_port >> 16) & 0xff) != 2 {
+                                err = BadAttribute(0x0020)
+                                failed = true
+                                break
+                            }
+                            let high: u64 = list.word_be(packet, data + 4)
+                            let low: u64 = list.word_be(packet, data + 12)
+                            let high_mask: u64 = list.word_be(packet, 4)
+                            let port: u16 = int.truncate(fam_port) ^ 0x2112
+                            msg
+                                .mapped = Some(Addr(
+                                ip: std.net.from_v6_bits(high ^ high_mask, low ^ h.transaction.low),
+                                port: port,
+                            ))
+                            msg.xor_mapped = true
+                        } else {
+                            err = BadAttribute(0x0020)
+                            failed = true
+                            break
+                        }
+                    }
+                },
+                0x0024 => {
+                    if len != 4 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    if let None = msg.priority {
+                        msg.priority = Some(list.word_be(packet, data))
+                    }
+                },
+                0x0025 => {
+                    if len != 0 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    msg.nominate = true
+                },
+                0x802a => {
+                    if len != 8 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    if let Some(old) = msg.role {
+                        if old.role != Controlling {
+                            err = BadAttribute(kind)
+                            failed = true
+                            break
+                        }
+                    } else {
+                        msg.role = Some(IceRole(role: Controlling, tie: list.word_be(packet, data)))
+                    }
+                },
+                0x8029 => {
+                    if len != 8 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    if let Some(old) = msg.role {
+                        if old.role != Controlled {
+                            err = BadAttribute(kind)
+                            failed = true
+                            break
+                        }
+                    } else {
+                        msg.role = Some(IceRole(role: Controlled, tie: list.word_be(packet, data)))
+                    }
+                },
+                0x0008 => {
+                    if len != 20 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    integrity = Sha1
+                    tag_at = attr_at
+                },
+                0x8028 => {
+                    let fp = check_fingerprint(packet, attr_at, data, len, next, end)
+                    if fp != 0 {
+                        err = if fp == 1 {
+                            BadAttribute(kind)
+                        } else {
+                            BadFingerprint
+                        }
+                        failed = true
+                        break
+                    }
+                    msg.fingerprint = true
+                },
+                0x001c => {
+                    if len != 32 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    integrity = if integrity == Sha1 {
+                        Both
+                    } else {
+                        Sha256
+                    }
+                    tag_at = attr_at
+                },
+                0x0001 => {
+                    if !msg.xor_mapped {
+                        match mapped_address(packet, data, len, h.transaction, false) {
+                            Ok(addr) => {
+                                if let None = msg.mapped {
+                                    msg.mapped = Some(addr)
+                                }
+                            },
+                            Error(e) => {
+                                err = e
+                                failed = true
+                                break
+                            },
+                        }
+                    }
+                },
+                0x0009 => {
+                    if len < 4 || len > 767 || !valid_utf8(packet, data + 4, len - 4) {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    let hundreds: u16 = int.widen(packet[data + 2] & 7)
+                    let number: u16 = int.widen(packet[data + 3])
+                    if hundreds < 3 || hundreds > 6 || number > 99 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                    if let None = msg.code {
+                        msg.code = Some(100 * hundreds + number)
+                    }
+                },
+                0x0014 | 0x0015 => {
+                    if len > 763 || !valid_utf8(packet, data, len) {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                },
+                0x001e => {
+                    if len != 32 {
+                        err = BadAttribute(kind)
+                        failed = true
+                        break
+                    }
+                },
+                _ => {
+                    if kind < 0x8000 && !required_known(kind) {
+                        err = UnknownRequired(kind)
+                        failed = true
+                        break
+                    }
+                },
             }
-        },
-        _ if kind == MESSAGE_INTEGRITY_SHA256 => {
+            continue
+        }
+        if kind == 0x0008 {
+            if len != 20 {
+                err = BadAttribute(kind)
+                failed = true
+                break
+            }
+            integrity = Sha1
+            tag_at = attr_at
+        } else if kind == 0x8028 {
+            let fp = check_fingerprint(packet, attr_at, data, len, next, end)
+            if fp != 0 {
+                err = if fp == 1 {
+                    BadAttribute(kind)
+                } else {
+                    BadFingerprint
+                }
+                failed = true
+                break
+            }
+        } else if kind == MESSAGE_INTEGRITY_SHA256 {
             if len != 32 {
-                return Error(BadAttribute(kind))
+                err = BadAttribute(kind)
+                failed = true
+                break
             }
-            scan.tag_at = at
-            scan.integrity = if scan.integrity == Sha1 {
+            integrity = if integrity == Sha1 {
                 Both
             } else {
                 Sha256
             }
-        },
-        _ => {
-            if kind == 0x0008 {
-                if len != 20 {
-                    return Error(BadAttribute(kind))
-                }
-                scan.tag_at = at
-                scan.integrity = Sha1
-            } else if kind < 0x8000 && !required_known(kind) {
-                if let None = scan.unknown {
-                    scan.unknown = Some(kind)
-                }
-            }
-        },
+            tag_at = attr_at
+        } else if kind < 0x8000 && !required_known(kind) && unknown == 0x10000 {
+            unknown = int.widen(kind)
+        }
+        if record_attrs {
+            push_attr(mut out, kind, data, data + len)
+        }
     }
-    Ok(Some(Attr(kind: kind, value: Range(lo: data, hi: data + len))))
+    if failed {
+        return Error(err)
+    }
+    if !decode_binding {
+        if record_attrs && unknown != 0x10000 {
+            return Error(UnknownRequired(int.truncate(unknown)))
+        }
+        out_tag = tag_at
+        return Ok(Message(
+            class: h.class,
+            transaction: h.transaction,
+            username: None,
+            mapped: None,
+            xor_mapped: false,
+            priority: None,
+            role: None,
+            nominate: false,
+            code: None,
+            fingerprint: false,
+            integrity: integrity,
+        ))
+    }
+    msg.integrity = integrity
+    out_tag = tag_at
+    Ok(msg)
 }
 
 /// Append the attribute value ranges in wire order, leaving out those after the integrity
@@ -335,17 +568,10 @@ pub fn attrs_with(
     strict_trailers: bool,
     mut out: List[Attr],
 ) -> Result[Integrity, Error] {
-    let _ = header(packet)?
-    let mut scan = scan_start(strict_trailers)
-    while scan.at < list.len(packet) {
-        if let Some(attr) = next_attr(packet, mut scan)? {
-            list.push(mut out, attr)
-        }
-    }
-    if let Some(kind) = scan.unknown {
-        return Error(UnknownRequired(kind))
-    }
-    Ok(scan.integrity)
+    let h = header(packet)?
+    let mut tag_at = 0u64
+    let msg = walk_attrs(packet, h, walk_flags(2, strict_trailers), mut tag_at, mut out)?
+    Ok(msg.integrity)
 }
 
 fn binding_header(packet: Bytes) -> Result[Header, Error] {
@@ -356,116 +582,25 @@ fn binding_header(packet: Bytes) -> Result[Header, Error] {
     Ok(h)
 }
 
-fn binding_fields(packet: Bytes, h: Header, mut scan: Scan) -> Result[Message, Error] {
-    let mut msg = Message(
-        class: h.class,
-        transaction: h.transaction,
-        username: None,
-        mapped: None,
-        xor_mapped: false,
-        priority: None,
-        role: None,
-        nominate: false,
-        code: None,
-        fingerprint: false,
-        integrity: NoIntegrity,
-    )
-    while scan.at < list.len(packet) {
-        let Some(attr) = next_attr(packet, mut scan)? else {
-            continue
+fn valid_utf8(packet: Bytes, at: u64, len: u64) -> bool {
+    let end = at + len
+    let mut hi: u64 = 0
+    if len >= 8 {
+        let mut i = at
+        while i + 8 <= end {
+            hi |= list.word_le(packet, i)
+            i += 8
         }
-        if let Some(kind) = scan.unknown {
-            return Error(UnknownRequired(kind))
-        }
-        let kind = attr.kind
-        let data = attr.value.lo
-        let len = attr.value.hi - data
-        match kind {
-            0x0006 => {
-                if len > 763 || !valid_utf8(packet, data, len) {
-                    return Error(BadAttribute(kind))
-                }
-                if let None = msg.username {
-                    msg.username = Some(attr.value)
-                }
-            },
-            _ if kind == 0x0001 || kind == 0x0020 => {
-                if !msg.xor_mapped {
-                    let addr = mapped_address(packet, data, len, h.transaction, kind == 0x0020)?
-                    if kind == 0x0020 {
-                        msg.mapped = Some(addr)
-                        msg.xor_mapped = true
-                    } else if let None = msg.mapped {
-                        msg.mapped = Some(addr)
-                    }
-                }
-            },
-            0x0009 => {
-                if len < 4 || len > 767 || !valid_utf8(packet, data + 4, len - 4) {
-                    return Error(BadAttribute(kind))
-                }
-                let hundreds: u16 = int.widen(packet[data + 2] & 7)
-                let number: u16 = int.widen(packet[data + 3])
-                if hundreds < 3 || hundreds > 6 || number > 99 {
-                    return Error(BadAttribute(kind))
-                }
-                if let None = msg.code {
-                    msg.code = Some(100 * hundreds + number)
-                }
-            },
-            0x0024 => {
-                if len != 4 {
-                    return Error(BadAttribute(kind))
-                }
-                if let None = msg.priority {
-                    msg.priority = Some(list.word_be(packet, data))
-                }
-            },
-            0x0025 => {
-                if len != 0 {
-                    return Error(BadAttribute(kind))
-                }
-                msg.nominate = true
-            },
-            _ if kind == 0x8029 || kind == 0x802a => {
-                if len != 8 {
-                    return Error(BadAttribute(kind))
-                }
-                let role = if kind == 0x802a {
-                    Controlling
-                } else {
-                    Controlled
-                }
-                if let Some(old) = msg.role {
-                    if old.role != role {
-                        return Error(BadAttribute(kind))
-                    }
-                } else {
-                    msg.role = Some(IceRole(role: role, tie: list.word_be(packet, data)))
-                }
-            },
-            _ if kind == REALM || kind == NONCE => {
-                if len > 763 || !valid_utf8(packet, data, len) {
-                    return Error(BadAttribute(kind))
-                }
-            },
-            _ if kind == USERHASH => {
-                if len != 32 {
-                    return Error(BadAttribute(kind))
-                }
-            },
-            0x8028 => {
-                msg.fingerprint = true
-            },
-            _ => (),
+        hi |= list.word_le(packet, end - 8)
+    } else {
+        for i in at .. end {
+            hi |= int.widen(packet[i])
         }
     }
-    msg.integrity = scan.integrity
-    Ok(msg)
-}
-
-fn valid_utf8(packet: Bytes, at: u64, len: u64) -> bool {
-    if let Ok(()) = std.utf8.validate(list.slice(packet, at, at + len)) {
+    if (hi & 0x8080808080808080) == 0 {
+        return true
+    }
+    if let Ok(()) = std.utf8.validate(list.slice(packet, at, end)) {
         true
     } else {
         false
@@ -480,26 +615,38 @@ pub fn decode(packet: Bytes) -> Result[Message, Error] {
 
 /// decode, but strict_trailers refuses an attribute it would ignore with BadAttribute.
 pub fn decode_with(packet: Bytes, strict_trailers: bool) -> Result[Message, Error] {
-    let mut scan = scan_start(strict_trailers)
-    binding_fields(packet, binding_header(packet)?, mut scan)
+    let h = binding_header(packet)?
+    let mut tag_at = 0u64
+    let mut no_out: List[Attr] = list.new()
+    walk_attrs(packet, h, walk_flags(1, strict_trailers), mut tag_at, mut no_out)
 }
 
 /// Authenticate with the usage's prepared key. SHA-256 takes precedence when both tags are present.
-/// SHA-1 needs 64 bytes of scratch plus the prefix before its attribute. Scratch is cleared after use.
-pub fn verify(packet: Bytes, key: Bytes, mut scratch: Bytes) -> Result[Message, Error] {
-    verify_with(packet, key, false, mut scratch)
+pub fn verify(packet: Bytes, key: Bytes) -> Result[Message, Error] {
+    verify_with(packet, key, false)
 }
 
 /// verify, but strict_trailers refuses an attribute it would ignore with BadAttribute.
-pub fn verify_with(
+pub fn verify_with(packet: Bytes, key: Bytes, strict_trailers: bool) -> Result[Message, Error] {
+    let h = binding_header(packet)?
+    let mut tag_at = 0u64
+    let mut no_out: List[Attr] = list.new()
+    let msg = walk_attrs(packet, h, walk_flags(1, strict_trailers), mut tag_at, mut no_out)?
+    verify_tag_raw(packet, msg.integrity, tag_at, key)?
+    Ok(msg)
+}
+
+fn verify_prepared(
     packet: Bytes,
-    key: Bytes,
+    raw_key: Bytes,
+    prep: PreparedSha1,
     strict_trailers: bool,
-    mut scratch: Bytes,
 ) -> Result[Message, Error] {
-    let mut scan = scan_start(strict_trailers)
-    let msg = binding_fields(packet, binding_header(packet)?, mut scan)?
-    verify_tag(packet, scan, ShortView(view key), mut scratch)?
+    let h = binding_header(packet)?
+    let mut tag_at = 0u64
+    let mut no_out: List[Attr] = list.new()
+    let msg = walk_attrs(packet, h, walk_flags(1, strict_trailers), mut tag_at, mut no_out)?
+    verify_tag_prepared(packet, msg.integrity, tag_at, raw_key, prep)?
     Ok(msg)
 }
 
@@ -516,16 +663,19 @@ pub fn verify_key_with(
     strict_trailers: bool,
     mut scratch: Bytes,
 ) -> Result[Integrity, Error] {
-    let _ = header(packet)?
-    let mut scan = scan_start(strict_trailers)
-    while scan.at < list.len(packet) {
-        let _ = next_attr(packet, mut scan)?
-    }
+    let h = header(packet)?
+    let mut tag_at = 0u64
+    let mut no_out: List[Attr] = list.new()
+    let msg = walk_attrs(packet, h, walk_flags(0, strict_trailers), mut tag_at, mut no_out)?
     match key {
-        Short(raw_key) => verify_tag(packet, scan, ShortView(view raw_key), mut scratch)?,
-        Long(secret_key) => verify_tag(packet, scan, LongView(view secret_key), mut scratch)?,
+        Short(
+            raw_key,
+        ) => verify_tag(packet, msg.integrity, tag_at, ShortView(view raw_key), mut scratch)?,
+        Long(
+            secret_key,
+        ) => verify_tag(packet, msg.integrity, tag_at, LongView(view secret_key), mut scratch)?,
     }
-    Ok(scan.integrity)
+    Ok(msg.integrity)
 }
 
 fn padded(n: u64) -> u64 {
@@ -662,33 +812,6 @@ pub fn add_error(mut b: Builder, code: u16, mut out: Bytes) -> Result[(), Error]
     Ok(())
 }
 
-fn finish_size(
-    at: u64,
-    integrity: Integrity,
-    fingerprint: bool,
-    long: bool,
-    out: Bytes,
-    scratch: Bytes,
-) -> Result[u64, Error] {
-    let end = at + trailer_size(integrity, fingerprint)
-    check_output(out, end)?
-    let need = if long {
-        match integrity {
-            NoIntegrity => 0u64,
-            Both => at + 24,
-            Sha1 | Sha256 => at,
-        }
-    } else if integrity == Sha1 || integrity == Both {
-        at + 64
-    } else {
-        0
-    }
-    if list.len(scratch) < need {
-        return Error(BufferTooSmall(need))
-    }
-    Ok(end)
-}
-
 fn finish_packet(
     at: u64,
     end: u64,
@@ -696,33 +819,38 @@ fn finish_packet(
     key: KeyView,
     fingerprint: bool,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, Error] {
-    let length: u16 = int.narrow(end - HEADER)
-    list.set_word_be(mut out, 2, length)
     let mut next = at
-    if integrity == Sha1 || integrity == Both {
-        let tag = sign_sha1(key, out, next, mut scratch)?
-        attribute(mut out, next, 0x0008, 20)
-        for i in 0u64 .. 20 {
-            out[next + 4 + i] = tag[i]
-        }
-        next += 24
-    }
-    if integrity == Sha256 || integrity == Both {
-        let tag = sign_sha256(key, out, next, mut scratch)?
-        attribute(mut out, next, MESSAGE_INTEGRITY_SHA256, 32)
-        for i in 0u64 .. 32 {
-            out[next + 4 + i] = tag[i]
-        }
-        next += 36
+    match integrity {
+        NoIntegrity => (),
+        Sha1 => {
+            write_signed_sha1(key, next, mut out)?
+            next += 24
+        },
+        Sha256 => {
+            write_signed_sha256(key, next, mut out)?
+            next += 36
+        },
+        Both => {
+            write_signed_sha1(key, next, mut out)?
+            next += 24
+            write_signed_sha256(key, next, mut out)?
+            next += 36
+        },
     }
     if fingerprint {
         let crc = std.crc32.update(0, out, 0, next) ^ CRC_MASK
-        attribute(mut out, next, 0x8028, 4)
+        list.set_word_be(mut out, next, 0x80280004u32)
         list.set_word_be(mut out, next + 4, crc)
     }
     Ok(end)
+}
+
+fn write_binding_header(mut out: Bytes, kind: u16, body_len: u16, tx: Transaction) {
+    let first8: u64 = (int.widen(kind) << 48) | (int.widen(body_len) << 32) | int.widen(COOKIE)
+    list.set_word_be(mut out, 0, first8)
+    list.set_word_be(mut out, 8, tx.high)
+    list.set_word_be(mut out, 12, tx.low)
 }
 
 pub fn finish(
@@ -731,50 +859,73 @@ pub fn finish(
     key: Key,
     fingerprint: bool,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, Error] {
+    let end = b.at + trailer_size(integrity, fingerprint)
+    check_output(out, end)?
+    let length: u16 = int.narrow(end - HEADER)
+    list.set_word_be(mut out, 2, length)
     match key {
-        Short(raw_key) => {
-            let end = finish_size(b.at, integrity, fingerprint, false, out, scratch)?
-            finish_packet(
-                b.at,
-                end,
-                integrity,
-                ShortView(view raw_key),
-                fingerprint,
-                mut out,
-                mut scratch,
-            )
-        },
-        Long(secret_key) => {
-            let end = finish_size(b.at, integrity, fingerprint, true, out, scratch)?
-            finish_packet(
-                b.at,
-                end,
-                integrity,
-                LongView(view secret_key),
-                fingerprint,
-                mut out,
-                mut scratch,
-            )
-        },
+        Short(
+            raw_key,
+        ) => finish_packet(b.at, end, integrity, ShortView(view raw_key), fingerprint, mut out),
+        Long(
+            secret_key,
+        ) => finish_packet(b.at, end, integrity, LongView(view secret_key), fingerprint, mut out),
     }
 }
 
-fn add_check(mut b: Builder, check: Check, mut out: Bytes) -> Result[(), Error] {
-    let priority = reserve_attr(mut b, 0x0024, 4, mut out)?
-    list.set_word_be(mut out, priority, check.priority)
-    let kind: u16 = if check.role.role == Controlling {
-        0x802a
-    } else {
-        0x8029
+fn finish_prepared_sha1_fp(
+    at: u64,
+    end: u64,
+    prep: PreparedSha1,
+    mut out: Bytes,
+) -> Result[u64, Error] {
+    let tag = hmac_sha1_prepared(prep, out, at)
+    list.set_word_be(mut out, at, 0x00080014u32)
+    write_sha1_tag(mut out, at + 4, tag)
+    let fp_at = at + 24
+    let crc = std.crc32.update(0, out, 0, fp_at) ^ CRC_MASK
+    list.set_word_be(mut out, fp_at, 0x80280004u32)
+    list.set_word_be(mut out, fp_at + 4, crc)
+    Ok(end)
+}
+
+fn write_binding_request_body(
+    tx: Transaction,
+    username: Bytes,
+    n: u64,
+    check: View[Option[Check]],
+    body_len: u16,
+    mut out: Bytes,
+) -> u64 {
+    write_binding_header(mut out, 0x0001u16, body_len, tx)
+    let mut next = HEADER
+    if n != 0 {
+        let hdr: u32 = 0x00060000u32 | int.narrow(n)
+        list.set_word_be(mut out, next, hdr)
+        let data = next + 4
+        let pad_end = data + padded(n)
+        list.set_word_be(mut out, pad_end - 4, 0u32)
+        list.copy_from_slice(mut out, data, username)
+        next = pad_end
     }
-    let tie = reserve_attr(mut b, kind, 8, mut out)?
-    list.set_word_be(mut out, tie, check.role.tie)
-    if check.nominate {
-        add(mut b, 0x0025, b"", mut out)?
+    if let Some(c) = check {
+        list.set_word_be(mut out, next, 0x00240004u32)
+        list.set_word_be(mut out, next + 4, c.priority)
+        let role_hdr: u32 = if c.role.role == Controlling {
+            0x802a0008u32
+        } else {
+            0x80290008u32
+        }
+        list.set_word_be(mut out, next + 8, role_hdr)
+        list.set_word_be(mut out, next + 12, c.role.tie)
+        next += 20
+        if c.nominate {
+            list.set_word_be(mut out, next, 0x00250000u32)
+            next += 4
+        }
     }
-    Ok(())
+    next
 }
 
 /// Write a Binding request to a caller buffer. Return the number of bytes written.
@@ -787,7 +938,6 @@ pub fn binding_request(
     fingerprint: bool,
     key: Bytes,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, Error] {
     let n = list.len(username)
     if n > 508 || !valid_utf8(username, 0, n) {
@@ -804,15 +954,67 @@ pub fn binding_request(
             20
         }
     }
-    let end = finish_size(at, integrity, fingerprint, false, out, scratch)?
-    let mut b = start(1, Request, tx, mut out)?
+    let end = at + trailer_size(integrity, fingerprint)
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    let body_len: u16 = int.narrow(end - HEADER)
+    let next = write_binding_request_body(tx, username, n, view check, body_len, mut out)
+    finish_packet(next, end, integrity, ShortView(view key), fingerprint, mut out)
+}
+
+fn binding_request_prepared(
+    tx: Transaction,
+    username: Bytes,
+    check: Option[Check],
+    prep: PreparedSha1,
+    mut out: Bytes,
+) -> Result[u64, Error] {
+    let n = list.len(username)
+    if n > 508 || !valid_utf8(username, 0, n) {
+        return Error(BadUsername)
+    }
+    let mut at = HEADER
     if n != 0 {
-        add(mut b, 0x0006, username, mut out)?
+        at += 4 + padded(n)
     }
     if let Some(c) = check {
-        add_check(mut b, c, mut out)?
+        at += if c.nominate {
+            24
+        } else {
+            20
+        }
     }
-    finish_packet(b.at, end, integrity, ShortView(view key), fingerprint, mut out, mut scratch)
+    let end = at + 32
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    let body_len: u16 = int.narrow(end - HEADER)
+    let next = write_binding_request_body(tx, username, n, view check, body_len, mut out)
+    finish_prepared_sha1_fp(next, end, prep, mut out)
+}
+
+fn write_binding_success_body(tx: Transaction, mapped: Addr, body_len: u16, mut out: Bytes) -> u64 {
+    write_binding_header(mut out, 0x0101u16, body_len, tx)
+    let port_xor: u32 = int.widen(mapped.port ^ 0x2112)
+    match std.net.v4_bits(mapped.ip) {
+        Some(ip) => {
+            list.set_word_be(mut out, HEADER, 0x00200008u32)
+            list.set_word_be(mut out, HEADER + 4, 0x00010000u32 | port_xor)
+            list.set_word_be(mut out, HEADER + 8, ip ^ COOKIE)
+            HEADER + 12
+        },
+        None => {
+            let (hi, lo) = option.unwrap(std.net.v6_bits(mapped.ip))
+            let cookie: u64 = int.widen(COOKIE)
+            let mask = (cookie << 32) | int.widen(tx.high)
+            list.set_word_be(mut out, HEADER, 0x00200014u32)
+            list.set_word_be(mut out, HEADER + 4, 0x00020000u32 | port_xor)
+            list.set_word_be(mut out, HEADER + 8, hi ^ mask)
+            list.set_word_be(mut out, HEADER + 16, lo ^ tx.low)
+            HEADER + 24
+        },
+    }
 }
 
 /// Write a Binding success with the source transport address in XOR-MAPPED-ADDRESS.
@@ -823,17 +1025,36 @@ pub fn binding_success(
     fingerprint: bool,
     key: Bytes,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, Error] {
-    let at = HEADER
-        + match mapped.ip {
-            V4(_, _, _, _) => 12u64,
-            V6(_, _, _, _, _, _, _, _) => 24u64
-        }
-    let end = finish_size(at, integrity, fingerprint, false, out, scratch)?
-    let mut b = start(1, Success, tx, mut out)?
-    add_xor_addr(mut b, 0x0020, mapped, mut out)?
-    finish_packet(b.at, end, integrity, ShortView(view key), fingerprint, mut out, mut scratch)
+    let end = HEADER + 4 + xor_addr_len(mapped) + trailer_size(integrity, fingerprint)
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    let body_len: u16 = int.narrow(end - HEADER)
+    let at = write_binding_success_body(tx, mapped, body_len, mut out)
+    finish_packet(at, end, integrity, ShortView(view key), fingerprint, mut out)
+}
+
+fn binding_success_prepared(
+    tx: Transaction,
+    mapped: Addr,
+    prep: PreparedSha1,
+    mut out: Bytes,
+) -> Result[u64, Error] {
+    let end = HEADER + 4 + xor_addr_len(mapped) + 32
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    let body_len: u16 = int.narrow(end - HEADER)
+    let at = write_binding_success_body(tx, mapped, body_len, mut out)
+    finish_prepared_sha1_fp(at, end, prep, mut out)
+}
+
+fn write_binding_error_body(tx: Transaction, code: u16, body_len: u16, mut out: Bytes) {
+    write_binding_header(mut out, 0x0111u16, body_len, tx)
+    let encoded: u32 = int.widen(((code / 100) << 8) | (code % 100))
+    list.set_word_be(mut out, HEADER, 0x00090004u32)
+    list.set_word_be(mut out, HEADER + 4, encoded)
 }
 
 /// Write a Binding error with an empty diagnostic phrase.
@@ -844,15 +1065,34 @@ pub fn binding_error(
     fingerprint: bool,
     key: Bytes,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, Error] {
     if code < 300 || code > 699 {
         return Error(BadErrorCode)
     }
-    let end = finish_size(28, integrity, fingerprint, false, out, scratch)?
-    let mut b = start(1, Failure, tx, mut out)?
-    add_error(mut b, code, mut out)?
-    finish_packet(b.at, end, integrity, ShortView(view key), fingerprint, mut out, mut scratch)
+    let end = 28 + trailer_size(integrity, fingerprint)
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    let body_len: u16 = int.narrow(end - HEADER)
+    write_binding_error_body(tx, code, body_len, mut out)
+    finish_packet(28, end, integrity, ShortView(view key), fingerprint, mut out)
+}
+
+fn binding_error_prepared(
+    tx: Transaction,
+    code: u16,
+    prep: PreparedSha1,
+    mut out: Bytes,
+) -> Result[u64, Error] {
+    if code < 300 || code > 699 {
+        return Error(BadErrorCode)
+    }
+    let end = 60u64
+    if list.len(out) < end {
+        return Error(BufferTooSmall(end))
+    }
+    write_binding_error_body(tx, code, 40u16, mut out)
+    finish_prepared_sha1_fp(28, end, prep, mut out)
 }
 
 fn same_address(a: Addr, b: Addr) -> bool {

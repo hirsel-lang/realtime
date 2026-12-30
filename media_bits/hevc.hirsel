@@ -32,82 +32,27 @@ pub fn nal(unit: Bytes) -> Result[Nal, Error] {
     ))
 }
 
-type Cursor {
-    at: u64,
-    octet: u8,
-    left: u64,
-    zeros: u8
-}
-
-fn parameter_set(unit: Bytes, kind: u8) -> Result[Cursor, Error] {
+fn parameter_set(unit: Bytes, kind: u8) -> Result[rbsp.Reader, Error] {
     let header = nal(unit)?
     if header.kind != kind || header.temporal_id != 0 || (kind == 32 && header.layer_id != 0) {
         return Error(InvalidNal)
     }
-    Ok(Cursor(at: 2, octet: 0, left: 0, zeros: 0))
+    Ok(rbsp.reader(2))
 }
 
-fn bits(unit: Bytes, mut c: Cursor, width: u64) -> Result[u64, Error] {
-    let mut value = 0u64
-    let mut remaining = width
-    while remaining != 0 {
-        if c.left == 0 {
-            let end = list.len(unit)
-            if c.at == end {
-                return Error(Truncated)
-            }
-            let mut octet = unit[c.at]
-            c.at += 1
-            if c.zeros == 2 {
-                if octet < 3 {
-                    return Error(InvalidRbsp)
-                }
-                if octet == 3 {
-                    if c.at == end {
-                        return Error(Truncated)
-                    }
-                    octet = unit[c.at]
-                    if octet > 3 {
-                        return Error(InvalidRbsp)
-                    }
-                    c.at += 1
-                }
-                c.zeros = 0
-            }
-            c.zeros = if octet == 0 {
-                c.zeros + 1
-            } else {
-                0
-            }
-            c.octet = octet
-            c.left = 8
-        }
-        let width_now = if remaining < c.left {
-            remaining
-        } else {
-            c.left
-        }
-        c.left -= width_now
-        remaining -= width_now
-        let octet: u64 = int.widen(c.octet)
-        value = (value << width_now) | ((octet >> c.left) & ((1u64 << width_now) - 1))
+fn refused(take why: rbsp.Fault) -> Error {
+    match why {
+        rbsp.Truncated => Truncated,
+        rbsp.Invalid => InvalidRbsp,
     }
-    Ok(value)
 }
 
-fn ue(unit: Bytes, mut c: Cursor, max: u64) -> Result[u64, Error] {
-    let mut zeros = 0u64
-    while bits(unit, mut c, 1)? == 0 {
-        zeros += 1
-        if zeros > 32 || (1u64 << zeros) - 1 > max {
-            return Error(InvalidRbsp)
-        }
-    }
-    let value = (1u64 << zeros) - 1 + bits(unit, mut c, zeros)?
-    if value > max {
-        return Error(InvalidRbsp)
-    }
-    Ok(value)
+fn bits(unit: Bytes, mut c: rbsp.Reader, width: u32) -> Result[u64, Error] {
+    Ok(rbsp.bits(unit, mut c, width) ?=> refused)
+}
+
+fn ue(unit: Bytes, mut c: rbsp.Reader, max: u64) -> Result[u64, Error] {
+    Ok(rbsp.ue(unit, mut c, max) ?=> refused)
 }
 
 pub type ProfileTierLevel {
@@ -121,7 +66,7 @@ pub type ProfileTierLevel {
 
 fn profile_tier_level(
     unit: Bytes,
-    mut c: Cursor,
+    mut c: rbsp.Reader,
     sub_layers: u64,
 ) -> Result[ProfileTierLevel, Error] {
     let space: u8 = int.narrow(bits(unit, mut c, 2)?)
@@ -134,7 +79,7 @@ fn profile_tier_level(
     for i in 0u64 .. sub_layers {
         present |= bits(unit, mut c, 2)? << (i * 2)
     }
-    if sub_layers != 0 && bits(unit, mut c, (8 - sub_layers) * 2)? != 0 {
+    if sub_layers != 0 && bits(unit, mut c, int.narrow((8 - sub_layers) * 2))? != 0 {
         return Error(InvalidRbsp)
     }
     for i in 0u64 .. sub_layers {

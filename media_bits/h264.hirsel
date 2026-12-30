@@ -17,7 +17,15 @@ pub type Fragment {
     last: bool
 }
 
-pub type RtpPayload = Single(Nal) | StapA(bool) | FuA(Fragment)
+pub type RtpPayload = Single(Nal) | StapA(StapUnits) | FuA(Fragment)
+
+// A walk over a STAP-A packet: where the next unit starts, the NRI that the
+// packet's header declares, and the highest NRI of the units so far.
+pub type StapUnits {
+    at: u64,
+    declared: u8,
+    highest: u8
+}
 
 pub type StapUnit {
     nal: Nal,
@@ -40,16 +48,17 @@ pub fn nal(unit: Bytes) -> Result[Nal, Error] {
     nal_octet(unit[0])
 }
 
-// Initialize at to 1 for a STAP-A packet. Call again with the updated offset.
-pub fn stap_next(packet: Bytes, mut at: u64) -> Result[Option[StapUnit], Error] {
+// The next unit of the packet for which `parse_rtp` returned `units`. Each call
+// checks one unit, and only None says that the whole packet is well formed:
+// keep back what the units gave until then, and drop it on an error.
+pub fn stap_next(packet: Bytes, mut units: StapUnits) -> Result[Option[StapUnit], Error] {
     let end = list.len(packet)
-    if end == 0 {
-        return Error(Truncated)
-    }
-    if (packet[0] & 159) != 24 || at == 0 || at > end {
-        return Error(InvalidNal)
-    }
-    if at == end {
+    let at = units.at
+    if at >= end {
+        // RFC 6184 section 5.7.1: the header carries the highest NRI of the units.
+        if units.highest != units.declared {
+            return Error(InvalidNal)
+        }
         return Ok(None)
     }
     if end - at < 2 {
@@ -65,10 +74,12 @@ pub fn stap_next(packet: Bytes, mut at: u64) -> Result[Option[StapUnit], Error] 
         return Error(Truncated)
     }
     let header = nal_octet(packet[start])?
-    at = start + size
-    Ok(Some(StapUnit(nal: header, start: start, end: at)))
+    units.at = start + size
+    units.highest = std.order.max(units.highest, header.reference)
+    Ok(Some(StapUnit(nal: header, start: start, end: start + size)))
 }
 
+// A STAP-A packet's units are unchecked until `stap_next` has returned them all.
 pub fn parse_rtp(packet: Bytes) -> Result[RtpPayload, Error] {
     let end = list.len(packet)
     if end == 0 {
@@ -100,24 +111,7 @@ pub fn parse_rtp(packet: Bytes) -> Result[RtpPayload, Error] {
         if end == 1 {
             return Error(Truncated)
         }
-        let mut at: u64 = 1
-        let mut idr = false
-        let mut reference: u8 = 0
-        while at < end {
-            match stap_next(packet, mut at)? {
-                Some(unit) => {
-                    idr = idr || unit.nal.idr
-                    if unit.nal.reference > reference {
-                        reference = unit.nal.reference
-                    }
-                },
-                None => {}
-            }
-        }
-        if reference != header >> 5 {
-            return Error(InvalidNal)
-        }
-        return Ok(StapA(idr))
+        return Ok(StapA(StapUnits(at: 1, declared: header >> 5, highest: 0)))
     }
     if kind > 24 {
         return Error(UnsupportedPacket)
@@ -125,78 +119,26 @@ pub fn parse_rtp(packet: Bytes) -> Result[RtpPayload, Error] {
     Ok(Single(nal_octet(header)?))
 }
 
-type Rbsp {
-    at: u64,
-    current: u8,
-    left: u64,
-    zeros: u8
-}
-
-fn rbsp() -> Rbsp {
-    Rbsp(at: 1, current: 0, left: 0, zeros: 0)
-}
-
-fn bit(unit: Bytes, mut cursor: Rbsp) -> Result[u64, Error] {
-    if cursor.left == 0 {
-        let end = list.len(unit)
-        if cursor.at == end {
-            return Error(Truncated)
-        }
-        let mut byte = unit[cursor.at]
-        cursor.at += 1
-        if cursor.zeros == 2 {
-            if byte < 3 {
-                return Error(InvalidRbsp)
-            }
-            if byte == 3 {
-                if cursor.at == end {
-                    return Error(Truncated)
-                }
-                byte = unit[cursor.at]
-                if byte > 3 {
-                    return Error(InvalidRbsp)
-                }
-                cursor.at += 1
-            }
-            cursor.zeros = 0
-        }
-        cursor.zeros = if byte == 0 {
-            cursor.zeros + 1
-        } else {
-            0
-        }
-        cursor.current = byte
-        cursor.left = 8
+fn refused(take why: rbsp.Fault) -> Error {
+    match why {
+        rbsp.Truncated => Truncated,
+        rbsp.Invalid => InvalidRbsp,
     }
-    cursor.left -= 1
-    let value: u64 = int.widen(cursor.current)
-    Ok((value >> cursor.left) & 1)
 }
 
-fn bits(unit: Bytes, mut cursor: Rbsp, width: u64) -> Result[u64, Error] {
-    let mut value: u64 = 0
-    for _ in 0u64 .. width {
-        value = (value << 1) | bit(unit, mut cursor)?
-    }
-    Ok(value)
+fn bits(unit: Bytes, mut cursor: rbsp.Reader, width: u32) -> Result[u64, Error] {
+    Ok(rbsp.bits(unit, mut cursor, width) ?=> refused)
 }
 
-fn ue(unit: Bytes, mut cursor: Rbsp, max: u64) -> Result[u64, Error] {
-    let mut zeros: u64 = 0
-    while bit(unit, mut cursor)? == 0 {
-        zeros += 1
-        if zeros > 32 || (1u64 << zeros) - 1 > max {
-            return Error(InvalidRbsp)
-        }
-    }
-    let value = (1u64 << zeros) - 1 + bits(unit, mut cursor, zeros)?
-    if value > max {
-        return Error(InvalidRbsp)
-    }
-    Ok(value)
+fn bit(unit: Bytes, mut cursor: rbsp.Reader) -> Result[u64, Error] {
+    bits(unit, mut cursor, 1)
 }
 
-fn se(unit: Bytes, mut cursor: Rbsp) -> Result[i64, Error] {
+fn ue(unit: Bytes, mut cursor: rbsp.Reader, max: u64) -> Result[u64, Error] {
+    Ok(rbsp.ue(unit, mut cursor, max) ?=> refused)
+}
+
+fn se(unit: Bytes, mut cursor: rbsp.Reader) -> Result[i64, Error] {
     let value = ue(unit, mut cursor, 4294967295)?
     let half: i64 = int.narrow(value / 2)
     Ok(
@@ -208,31 +150,7 @@ fn se(unit: Bytes, mut cursor: Rbsp) -> Result[i64, Error] {
     )
 }
 
-fn more_rbsp(unit: Bytes, cursor: Rbsp) -> bool {
-    let end = list.len(unit)
-    if cursor.at < end {
-        // With no buffered bits, the stop bit can occupy a whole final byte.
-        return cursor.left != 0 || end - cursor.at != 1 || unit[cursor.at] != 128
-    }
-    if cursor.left == 0 {
-        return false
-    }
-    let value: u64 = int.widen(cursor.current)
-    (value & ((1u64 << cursor.left) - 1)) != (1u64 << (cursor.left - 1))
-}
-
-fn trailing(unit: Bytes, mut cursor: Rbsp) -> Result[(), Error] {
-    if bit(unit, mut cursor)? != 1 {
-        return Error(InvalidRbsp)
-    }
-    let left = cursor.left
-    if bits(unit, mut cursor, left)? != 0 || cursor.at != list.len(unit) {
-        return Error(InvalidRbsp)
-    }
-    Ok(())
-}
-
-fn scaling_lists(unit: Bytes, mut cursor: Rbsp, count: u64) -> Result[(), Error] {
+fn scaling_lists(unit: Bytes, mut cursor: rbsp.Reader, count: u64) -> Result[(), Error] {
     for index in 0u64 .. count {
         if bit(unit, mut cursor)? == 1 {
             let size: u64 = if index < 6 {
@@ -246,7 +164,7 @@ fn scaling_lists(unit: Bytes, mut cursor: Rbsp, count: u64) -> Result[(), Error]
                 if delta < -128 || delta > 127 {
                     return Error(InvalidRbsp)
                 }
-                let next = (scale + delta + 256) % 256
+                let next = (scale + delta) & 255
                 if next == 0 {
                     break
                 }
@@ -257,7 +175,7 @@ fn scaling_lists(unit: Bytes, mut cursor: Rbsp, count: u64) -> Result[(), Error]
     Ok(())
 }
 
-fn hrd(unit: Bytes, mut cursor: Rbsp) -> Result[bool, Error] {
+fn hrd(unit: Bytes, mut cursor: rbsp.Reader) -> Result[bool, Error] {
     if bit(unit, mut cursor)? == 0 {
         return Ok(false)
     }
@@ -272,7 +190,7 @@ fn hrd(unit: Bytes, mut cursor: Rbsp) -> Result[bool, Error] {
     Ok(true)
 }
 
-fn vui(unit: Bytes, mut cursor: Rbsp) -> Result[(), Error] {
+fn vui(unit: Bytes, mut cursor: rbsp.Reader) -> Result[(), Error] {
     if bit(unit, mut cursor)? == 1 {
         let aspect = bits(unit, mut cursor, 8)?
         if aspect == 255 {
@@ -328,7 +246,7 @@ pub type SliceStart {
 // H.264 §7.3.3. The unit may stop after pic_parameter_set_id, as the first
 // fragment of an FU-A does. unit[0] is the NAL or FU header and is skipped.
 pub fn slice_start(unit: Bytes) -> Result[SliceStart, Error] {
-    let mut cursor = rbsp()
+    let mut cursor = rbsp.reader(1)
     let first = ue(unit, mut cursor, 4294967295)?
     let _ = ue(unit, mut cursor, 9)?
     let picture = ue(unit, mut cursor, 255)?
@@ -340,7 +258,7 @@ pub fn pps_ids(unit: Bytes) -> Result[(u64, u64), Error] {
     if nal(unit)?.kind != 8 {
         return Error(WrongParameterSet)
     }
-    let mut cursor = rbsp()
+    let mut cursor = rbsp.reader(1)
     let id = ue(unit, mut cursor, 255)?
     let sequence_id = ue(unit, mut cursor, 31)?
     Ok((id, sequence_id))
@@ -426,9 +344,10 @@ pub fn parse_sps(received: Bytes) -> Result[Sps, Error] {
     if nal(unit)?.kind != 7 {
         return Error(WrongParameterSet)
     }
-    let mut cursor = rbsp()
-    let profile = bits(unit, mut cursor, 8)?
-    let constraints = bits(unit, mut cursor, 8)?
+    let mut cursor = rbsp.reader(1)
+    let start = bits(unit, mut cursor, 16)?
+    let profile = start >> 8
+    let constraints = start & 255
     if (constraints & 3) != 0 {
         return Error(InvalidRbsp)
     }
@@ -517,7 +436,7 @@ pub fn parse_sps(received: Bytes) -> Result[Sps, Error] {
     if bit(unit, mut cursor)? == 1 {
         vui(unit, mut cursor)?
     }
-    trailing(unit, mut cursor)?
+    rbsp.finish(unit, mut cursor) ?=> refused
     Ok(Sps(
         id: id,
         profile: profile,
@@ -542,7 +461,7 @@ pub type Picture {
     transform_8x8: bool
 }
 
-fn slice_groups(unit: Bytes, mut cursor: Rbsp, sps: Sps) -> Result[(), Error] {
+fn slice_groups(unit: Bytes, mut cursor: rbsp.Reader, sps: Sps) -> Result[(), Error] {
     let groups = ue(unit, mut cursor, 7)? + 1
     if groups == 1 {
         return Ok(())
@@ -569,7 +488,7 @@ fn slice_groups(unit: Bytes, mut cursor: Rbsp, sps: Sps) -> Result[(), Error] {
         let _ = ue(unit, mut cursor, max_unit)?
     } else if map_type == 6 {
         let count = ue(unit, mut cursor, max_unit)? + 1
-        let width: u64 = if groups <= 2 {
+        let width: u32 = if groups <= 2 {
             1
         } else if groups <= 4 {
             2
@@ -590,19 +509,20 @@ pub fn parse_pps(received: Bytes, sps: Sps) -> Result[Picture, Error] {
     if nal(unit)?.kind != 8 {
         return Error(WrongParameterSet)
     }
-    let mut cursor = rbsp()
+    let mut cursor = rbsp.reader(1)
     let id = ue(unit, mut cursor, 255)?
     let sequence_id = ue(unit, mut cursor, 31)?
     if sequence_id != sps.id {
         return Error(WrongParameterSet)
     }
-    let entropy = bit(unit, mut cursor)? == 1
-    let field_order = bit(unit, mut cursor)? == 1
+    let modes = bits(unit, mut cursor, 2)?
+    let entropy = (modes & 2) != 0
+    let field_order = (modes & 1) != 0
     slice_groups(unit, mut cursor, sps)?
     let _ = ue(unit, mut cursor, 31)?
     let _ = ue(unit, mut cursor, 31)?
-    let _ = bit(unit, mut cursor)?
-    if bits(unit, mut cursor, 2)? == 3 {
+    // weighted_pred_flag, then weighted_bipred_idc.
+    if (bits(unit, mut cursor, 3)? & 3) == 3 {
         return Error(InvalidRbsp)
     }
     let qp = se(unit, mut cursor)?
@@ -619,7 +539,7 @@ pub fn parse_pps(received: Bytes, sps: Sps) -> Result[Picture, Error] {
     }
     let _ = bits(unit, mut cursor, 3)?
     let mut transform = false
-    if more_rbsp(unit, cursor) {
+    if rbsp.more(unit, mut cursor) {
         transform = bit(unit, mut cursor)? == 1
         if bit(unit, mut cursor)? == 1 {
             let mut count: u64 = 6
@@ -637,7 +557,7 @@ pub fn parse_pps(received: Bytes, sps: Sps) -> Result[Picture, Error] {
             return Error(InvalidRbsp)
         }
     }
-    trailing(unit, mut cursor)?
+    rbsp.finish(unit, mut cursor) ?=> refused
     Ok(Picture(
         id: id,
         sequence_id: sequence_id,

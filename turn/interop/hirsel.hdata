@@ -10,8 +10,8 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         (
             "stun_ice",
-            Path(package: "hirsel.ai/stun_ice", major: 1, path: "../../stun_ice", authority: [Secret]),
+            Path(package: "hirsel.ai/stun_ice", major: 2, path: "../../stun_ice", authority: [Secret]),
         ),
-        ("turn", Path(package: "hirsel.ai/turn", major: 1, path: "..", authority: [Random, Secret])),
+        ("turn", Path(package: "hirsel.ai/turn", major: 2, path: "..", authority: [Random, Secret])),
     ],
 )

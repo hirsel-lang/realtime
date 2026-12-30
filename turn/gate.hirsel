@@ -424,15 +424,12 @@ fn challenge_reply(
     o: Origin,
     local: Addr,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Admit, TurnError] {
     if !challenge(mut g, o, now) {
         return Ok(Dropped)
     }
     let b = challenge_builder(g, r, code, challenge_attrs, now, o, local, mut out)?
-    Ok(Reply(
-        stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out, mut scratch) ?=> Wire,
-    ))
+    Ok(Reply(stun_ice.finish(take b, NoIntegrity, Short(b""), false, mut out) ?=> Wire))
 }
 
 /// RFC 8656 section 4: a TURN server is a STUN server, so a Binding request (method 1) is
@@ -443,7 +440,6 @@ pub fn binding_answer(
     o: Origin,
     tx: stun_ice.Transaction,
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[Admit, TurnError] {
     if now.mono_ns < g.last_ns {
         return Error(Clock)
@@ -452,23 +448,12 @@ pub fn binding_answer(
     if !challenge(mut g, o, now) {
         return Ok(Dropped)
     }
-    Ok(Reply(
-        stun_ice.binding_success(tx, o.client, NoIntegrity, false, b"", mut out, mut scratch)
-            ?=> Wire,
-    ))
+    Ok(Reply(stun_ice.binding_success(tx, o.client, NoIntegrity, false, b"", mut out) ?=> Wire))
 }
 
 /// Sign a response to an authenticated request under its key and integrity.
-pub fn sign(
-    v: Verified,
-    take b: stun_ice.Builder,
-    mut out: Bytes,
-    mut scratch: Bytes,
-) -> Result[u64, TurnError] {
-    Ok(
-        stun_ice.finish(take b, v.respond, Long(secret.share(v.key)), false, mut out, mut scratch)
-            ?=> Wire,
-    )
+pub fn sign(v: Verified, take b: stun_ice.Builder, mut out: Bytes) -> Result[u64, TurnError] {
+    Ok(stun_ice.finish(take b, v.respond, Long(secret.share(v.key)), false, mut out) ?=> Wire)
 }
 
 fn signed_error(
@@ -477,7 +462,6 @@ fn signed_error(
     code: u16,
     unknown: Option[u16],
     mut out: Bytes,
-    mut scratch: Bytes,
 ) -> Result[u64, TurnError] {
     let mut b = stun_ice.start(r.method, Failure, r.tx, mut out) ?=> Wire
     stun_ice.add_error(mut b, code, mut out) ?=> Wire
@@ -486,7 +470,7 @@ fn signed_error(
         list.put_word_be(mut value, kind)
         stun_ice.add(mut b, UNKNOWN_ATTRIBUTES, value, mut out) ?=> Wire
     }
-    sign(v, take b, mut out, mut scratch)
+    sign(v, take b, mut out)
 }
 
 /// TURN-5's check order for one request on origin o, received at local (for a stream
@@ -513,7 +497,7 @@ pub fn admit(
     }
     // 1. No integrity: the challenge.
     if r.integrity == NoIntegrity {
-        return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
     }
     // 2. Integrity without its credentials.
     let has_name = if let Some(_) = r.username {
@@ -522,23 +506,23 @@ pub fn admit(
         r.userhash
     }
     let Some(n) = r.nonce else {
-        return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 400, false, now, o, local, mut out)
     }
     if !has_name || !r.realm {
-        return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 400, false, now, o, local, mut out)
     }
     // 3. Bid-down prevention. The nonce authenticates the offer it was sent with, so a nonce
     // from another offer is stale rather than altered.
     let (algorithm, legacy): (Algorithm, bool) = match algorithm_of(g, packet, r) {
         Negotiated(a) => {
             if g.c.require_sha256 && r.integrity == Sha1 {
-                return challenge_reply(mut g, r, 400, false, now, o, local, mut out, mut scratch)
+                return challenge_reply(mut g, r, 400, false, now, o, local, mut out)
             }
             (a, false)
         },
         Legacy => {
             if g.c.require_sha256 {
-                return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+                return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
             }
             (Md5, true)
         },
@@ -558,24 +542,24 @@ pub fn admit(
             } else {
                 (400u16, false)
             }
-            return challenge_reply(mut g, r, code, attrs, now, o, local, mut out, mut scratch)
+            return challenge_reply(mut g, r, code, attrs, now, o, local, mut out)
         },
     }
     // 4. USERHASH (not offered), the username grammar, expiry and revocation.
     if r.userhash {
-        return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
     }
     let Some(name) = r.username else {
-        return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
     }
     let Some(user) = username_of(packet, name.lo, name.hi) else {
-        return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
     }
     let ceiling = int.saturating_add(now.unix_s, int.widen(g.c.credential_max_s))
     if user.expiry <= now.unix_s
         || user.expiry > ceiling
         || revoked(mut g, packet, user.subject, now.unix_s) {
-        return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
     }
     // 5. The nonce was issued to this 5-tuple, and not after the current clock.
     let now_ms = now.mono_ns / 1000000
@@ -590,10 +574,10 @@ pub fn admit(
         o.client,
     )?
     let Some(t) = issued else {
-        return challenge_reply(mut g, r, 438, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 438, true, now, o, local, mut out)
     }
     if t > now_ms {
-        return challenge_reply(mut g, r, 438, true, now, o, local, mut out, mut scratch)
+        return challenge_reply(mut g, r, 438, true, now, o, local, mut out)
     }
     // 6. The key: the allocation's own under the algorithm fixed at its Allocate, or one
     // derivation within the source's budget for the ingress transport.
@@ -603,7 +587,7 @@ pub fn admit(
     if let Some(h) = existing {
         if list.compare_bytes(h.username, username) == Equal {
             if h.algorithm != algorithm {
-                return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch)
+                return challenge_reply(mut g, r, 401, true, now, o, local, mut out)
             }
             same = true
             held_key = Some(secret.share(h.key))
@@ -629,9 +613,7 @@ pub fn admit(
         mut scratch,
     ) {
         Ok(_) => (),
-        Error(
-            BadIntegrity,
-        ) => return challenge_reply(mut g, r, 401, true, now, o, local, mut out, mut scratch),
+        Error(BadIntegrity) => return challenge_reply(mut g, r, 401, true, now, o, local, mut out),
         Error(BadHeader) => return Error(Wire(BadHeader)),
         Error(UnsupportedMethod(x)) => return Error(Wire(UnsupportedMethod(x))),
         Error(BadAttribute(x)) => return Error(Wire(BadAttribute(x))),
@@ -657,18 +639,18 @@ pub fn admit(
         derived: derived,
     )
     if let Some(kind) = r.unknown {
-        return Ok(Reply(signed_error(v, r, 420, Some(kind), mut out, mut scratch)?))
+        return Ok(Reply(signed_error(v, r, 420, Some(kind), mut out)?))
     }
     // 8. A genuine nonce that has aged.
     let lifetime_ms: u64 = int.widen(g.c.nonce_s)
     if now_ms - t >= 1000 * lifetime_ms {
         let b = challenge_builder(g, r, 438, true, now, o, local, mut out)?
-        return Ok(Reply(sign(v, take b, mut out, mut scratch)?))
+        return Ok(Reply(sign(v, take b, mut out)?))
     }
     // 9. Another username on an existing allocation.
     if let Some(_) = existing {
         if !same {
-            return Ok(Reply(signed_error(v, r, 441, None, mut out, mut scratch)?))
+            return Ok(Reply(signed_error(v, r, 441, None, mut out)?))
         }
     }
     Ok(Authentic(take v))

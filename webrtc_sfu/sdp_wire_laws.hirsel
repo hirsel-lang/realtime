@@ -514,8 +514,6 @@ fn connect_transport(
     let mut out = result.unwrap(peer.outbox(65536, 64))
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
-    let mut scratch: Bytes = list.with_capacity(576)
-    list.fill(mut scratch, 576, 0)
     let check = stun_ice.Check(
         role: stun_ice.IceRole(role: Controlling, tie: 7),
         priority: 0x6e0001ff,
@@ -530,7 +528,6 @@ fn connect_transport(
         true,
         server_pwd(),
         mut pkt,
-        mut scratch,
     ))
     let mut slot = copy_of(list.slice(pkt, 0, k))
     if let Ok(Replied) = peer.receive(mut p, 0, client, mut slot, mut out) {} else {

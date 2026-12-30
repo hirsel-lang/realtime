@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/webrtc_sfu",
-    version: "2.0.6",
+    version: "3.0.0",
     min_hirsel: "0.6.0",
     description: Some(
         "WebRTC Selective Forwarding Unit (SFU) with SDP signaling, multi-unit routing, cascading, and MoQ bridging.",
@@ -79,11 +79,11 @@ pkg_v1.Package(
         ("srtp", Path(package: "hirsel.ai/srtp", major: 1, path: "../srtp", authority: [])),
         (
             "stun_ice",
-            Path(package: "hirsel.ai/stun_ice", major: 1, path: "../stun_ice", authority: [Secret]),
+            Path(package: "hirsel.ai/stun_ice", major: 2, path: "../stun_ice", authority: [Secret]),
         ),
         (
             "turn",
-            Path(package: "hirsel.ai/turn", major: 1, path: "../turn", authority: [Random, Secret]),
+            Path(package: "hirsel.ai/turn", major: 2, path: "../turn", authority: [Random, Secret]),
         ),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
@@ -178,44 +178,44 @@ pkg_v1.Package(
         ],
         runs: [
             (
-                "hirsel.ai/webrtc_sfu@2/laws/service_answers_over_the_room",
+                "hirsel.ai/webrtc_sfu@3/laws/service_answers_over_the_room",
                 TestRun(root_limit: Some(1476395008)),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/spoke_offers_reach_the_service_alone",
+                "hirsel.ai/webrtc_sfu@3/laws/spoke_offers_reach_the_service_alone",
                 TestRun(root_limit: Some(1610612736)),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/pool_room_cost_is_exact",
+                "hirsel.ai/webrtc_sfu@3/laws/pool_room_cost_is_exact",
                 TestRun(root_limit: Some(268435456)),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/fanout_work_is_linear",
+                "hirsel.ai/webrtc_sfu@3/laws/fanout_work_is_linear",
                 TestRun(root_limit: Some(536870912)),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/unwritable_turn_stream_keeps_healthy_media_moving",
+                "hirsel.ai/webrtc_sfu@3/laws/unwritable_turn_stream_keeps_healthy_media_moving",
                 TestRun(
                     root_limit: Some(134217728),
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
                 ),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/idle_relay_waits_until_shutdown",
+                "hirsel.ai/webrtc_sfu@3/laws/idle_relay_waits_until_shutdown",
                 TestRun(
                     root_limit: Some(134217728),
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
                 ),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/stalled_turn_stream_releases_healthy_media",
+                "hirsel.ai/webrtc_sfu@3/laws/stalled_turn_stream_releases_healthy_media",
                 TestRun(
                     root_limit: Some(134217728),
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),
                 ),
             ),
             (
-                "hirsel.ai/webrtc_sfu@2/laws/full_turn_stream_drops_before_first_byte",
+                "hirsel.ai/webrtc_sfu@3/laws/full_turn_stream_drops_before_first_byte",
                 TestRun(
                     root_limit: Some(134217728),
                     grant_change: Some(ReplaceNonDir([Tasks, Stdout])),

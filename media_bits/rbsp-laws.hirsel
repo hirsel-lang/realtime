@@ -1,0 +1,184 @@
+/// The bits of a unit as H.264 §7.3.1 defines them, one per element, and why they stop.
+type Plain {
+    bits: List[u8],
+    stop: rbsp.Fault,
+    whole: bool
+}
+
+fn plain(unit: Bytes) -> Plain {
+    let mut out: List[u8] = list.new()
+    let mut zeros = 0u64
+    let mut i = 1u64
+    while i < list.len(unit) {
+        let mut byte = unit[i]
+        if zeros == 2 {
+            if byte == 3 && i + 1 == list.len(unit) {
+                return Plain(bits: take out, stop: Truncated, whole: false)
+            }
+            if byte < 3 || (byte == 3 && unit[i + 1] > 3) {
+                return Plain(bits: take out, stop: Invalid, whole: false)
+            }
+            zeros = 0
+            if byte == 3 {
+                i += 1
+                byte = unit[i]
+            }
+        }
+        for k in 0u8 .. 8 {
+            list.push(mut out, (byte >> (7 - k)) & 1)
+        }
+        zeros = if byte == 0 {
+            zeros + 1
+        } else {
+            0
+        }
+        i += 1
+    }
+    Plain(bits: take out, stop: Truncated, whole: true)
+}
+
+fn plain_bits(p: Plain, mut at: u64, width: u64) -> Result[u64, rbsp.Fault] {
+    if at + width > list.len(p.bits) {
+        return Error(clone(p.stop))
+    }
+    let mut value = 0u64
+    for _ in 0u64 .. width {
+        value = value * 2 + int.widen(p.bits[at])
+        at += 1
+    }
+    Ok(value)
+}
+
+// §9.1: codeNum = 2^zeros - 1 + read_bits(zeros).
+fn plain_ue(p: Plain, mut at: u64, max: u64) -> Result[u64, rbsp.Fault] {
+    let mut zeros = 0u64
+    while at < list.len(p.bits) && p.bits[at] == 0 {
+        zeros += 1
+        at += 1
+        if zeros > 32 || (1u64 << zeros) - 1 > max {
+            return Error(Invalid)
+        }
+    }
+    let _ = plain_bits(p, mut at, 1)?
+    let value = (1u64 << zeros) - 1 + plain_bits(p, mut at, zeros)?
+    if value > max {
+        return Error(Invalid)
+    }
+    Ok(value)
+}
+
+// A result as an error number and a value, to compare.
+fn told(take got: Result[u64, rbsp.Fault]) -> (u64, u64) {
+    match got {
+        Ok(value) => (0, value),
+        Error(rbsp.Truncated) => (1, 0),
+        Error(rbsp.Invalid) => (2, 0),
+    }
+}
+
+fn finished(unit: Bytes, mut r: rbsp.Reader) -> Result[u64, rbsp.Fault] {
+    rbsp.finish(unit, mut r)?
+    Ok(0)
+}
+
+// Where rbsp_stop_one_bit is, or the end when no bit is set.
+fn stop_bit(p: Plain) -> u64 {
+    let mut at = list.len(p.bits)
+    while at > 0 {
+        at -= 1
+        if p.bits[at] == 1 {
+            return at
+        }
+    }
+    list.len(p.bits)
+}
+
+fn draw(mut state: u64, count: u64) -> u64 {
+    state = int.wrapping_add(state, 0x9e3779b97f4a7c15)
+    let mut z = int.wrapping_mul(state ^ (state >> 30), 0xbf58476d1ce4e5b9)
+    z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    (z >> 32) % count
+}
+
+/// bug: Miss or invent an emulation-prevention byte where a word load begins or ends, misread an Exp-Golomb code longer than the loaded bits, take trailing bits that do not end the unit, confuse a cut unit with a bad one, or trap on an empty unit.
+/// oracle: H.264 7.3.1, 7.3.2.11 and 9.1 applied one bit at a time to the unescaped unit.
+@test
+fn rbsp_reads_as_specified() -> Result[(), ()] {
+    let limits = [9u64, 31u64, 255u64, 139263u64, 4294967294u64, 4294967295u64]
+    let mut state = 1u64
+    for n in 0u64 .. 40000 {
+        // Zeros, ones and threes are common in two units of three and rare in the third.
+        let rare = if n % 3 == 0 {
+            24u64
+        } else {
+            5
+        }
+        let mut unit: Bytes = list.new()
+        for _ in 0u64 .. draw(mut state, 64) {
+            let pick = draw(mut state, rare)
+            list.push(
+                mut unit,
+                match pick {
+                    0 | 1 => 0,
+                    2 => 3,
+                    3 => 1,
+                    _ => int.narrow(draw(mut state, 256)),
+                },
+            )
+        }
+        let p = plain(unit)
+        let stop = stop_bit(p)
+        let to_stop = draw(mut state, 2) == 0
+        let mut at = 0u64
+        let mut r = rbsp.reader(1)
+        loop {
+            let end = list.len(p.bits)
+            let last = p.whole && (at == stop || at == end)
+            // `more` asks for a unit that does not end in a zero byte.
+            if (at <= stop || at == end) && list.len(unit) > 1 && unit[list.len(unit) - 1] != 0 {
+                if rbsp.more(unit, mut r) == last {
+                    fail("unit \(n): more data at \(at)")
+                }
+            }
+            if at >= stop || (!to_stop && draw(mut state, 16) == 0) {
+                let want: Result[u64, rbsp.Fault] = if at == end {
+                    Error(clone(p.stop))
+                } else if last && end - stop <= 8 {
+                    Ok(0)
+                } else {
+                    Error(Invalid)
+                }
+                let got = finished(unit, mut r)
+                if told(got) != told(want) {
+                    fail("unit \(n): trailing bits at \(at)")
+                }
+                break
+            }
+            let mut after = at
+            let (got, want) = if to_stop || draw(mut state, 2) == 0 {
+                // 32-bit reads empty the word, so a load starts from no bits.
+                let mut width = if n % 6 == 0 {
+                    32u64
+                } else {
+                    1 + draw(mut state, 48)
+                }
+                if to_stop && width > stop - at {
+                    width = stop - at
+                }
+                (rbsp.bits(unit, mut r, int.narrow(width)), plain_bits(p, mut after, width))
+            } else {
+                let max = limits[draw(mut state, 6)]
+                (rbsp.ue(unit, mut r, max), plain_ue(p, mut after, max))
+            }
+            let (error, value) = told(got)
+            if (error, value) != told(want) {
+                fail("unit \(n): misread at \(at)")
+            }
+            if error != 0 {
+                break
+            }
+            at = after
+        }
+    }
+    Ok(())
+}

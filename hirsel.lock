@@ -81,12 +81,12 @@ pkg_v1.Lock(
             ),
             edges: ["hirsel.ai/media_bits@1", "std@1"],
         )),
-        ("hirsel.ai/media_record@2", LockRow(
+        ("hirsel.ai/media_record@3", LockRow(
             kind: Member(
-                version: "2.0.6",
+                version: "3.0.0",
                 dir: "media_record",
             ),
-            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@2", "std@1"],
+            edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/webrtc_sfu@3", "std@1"],
         )),
         ("hirsel.ai/mime@1", LockRow(
             kind: Published(
@@ -150,8 +150,8 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
-                version: "2.1.0",
-                root: "sha256:9295b862f4bf362d5c6f342fc8d66ef574f5ae75726e1316fd87cf78451d0c13",
+                version: "2.1.1",
+                root: "sha256:f82f4ccb2e12a20fdb84fcf08f3cce97eb1c8fcceface05496e4bd7f940c9e1c",
                 source: Via("runner@1"),
             ),
             edges: ["hirsel.ai/aws_sigv4@1", "hirsel.ai/xml@2", "std@1"],
@@ -170,40 +170,40 @@ pkg_v1.Lock(
             ),
             edges: ["hirsel.ai/rtp@1", "replay@1", "std@1"],
         )),
-        ("hirsel.ai/stun_ice@1", LockRow(
+        ("hirsel.ai/stun_ice@2", LockRow(
             kind: Member(
-                version: "1.1.0",
+                version: "2.0.0",
                 dir: "stun_ice",
             ),
             edges: ["std@1"],
         )),
-        ("hirsel.ai/turn@1", LockRow(
+        ("hirsel.ai/turn@2", LockRow(
             kind: Member(
-                version: "1.1.0",
+                version: "2.0.0",
                 dir: "turn",
             ),
-            edges: ["hirsel.ai/stun_ice@1", "std@1"],
+            edges: ["hirsel.ai/stun_ice@2", "std@1"],
         )),
         ("hirsel.ai/turn_interop@1", LockRow(
             kind: Member(
                 version: "1.0.0",
                 dir: "turn/interop",
             ),
-            edges: ["hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "std@1"],
+            edges: ["hirsel.ai/stun_ice@2", "hirsel.ai/turn@2", "std@1"],
         )),
-        ("hirsel.ai/webrtc_sfu@2", LockRow(
+        ("hirsel.ai/webrtc_sfu@3", LockRow(
             kind: Member(
-                version: "2.0.6",
+                version: "3.0.0",
                 dir: "webrtc_sfu",
             ),
-            edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@2", "hirsel.ai/quic@3", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@1", "hirsel.ai/turn@1", "hirsel.ai/webtransport@2", "lease_directory@1", "runner@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/dtls@1", "hirsel.ai/media_bits@1", "hirsel.ai/moq@2", "hirsel.ai/quic@3", "hirsel.ai/rtp@1", "hirsel.ai/rtp_jitter@1", "hirsel.ai/srtp@1", "hirsel.ai/stun_ice@2", "hirsel.ai/turn@2", "hirsel.ai/webtransport@2", "lease_directory@1", "runner@1", "std@1", "store@1"],
         )),
         ("hirsel.ai/webrtc_sfu_service@1", LockRow(
             kind: Member(
                 version: "1.0.11",
                 dir: "webrtc_sfu/service",
             ),
-            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@1", "hirsel.ai/webrtc_sfu@2", "runner@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/assets@1", "hirsel.ai/turn@2", "hirsel.ai/webrtc_sfu@3", "runner@1", "std@1", "store@1"],
         )),
         ("hirsel.ai/webtransport@2", LockRow(
             kind: Member(
@@ -221,8 +221,8 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/xml@2", LockRow(
             kind: Published(
-                version: "2.0.1",
-                root: "sha256:266f655caaca0df82dda81dbf7665305bc6d8ccbc84d6de1c05ea214fc9758ad",
+                version: "2.1.1",
+                root: "sha256:b85d254ac90d0006f582199ffe0653985f57506b32fa297323debbb162e37c79",
                 source: Via("hirsel.ai/s3@2"),
             ),
             edges: [],

@@ -125,8 +125,6 @@ fn unauthenticated_changes_nothing() -> Result[(), peer.PeerError] {
     dropped(mut a, now, stranger(), next, OFF_PATH, "valid packet off the 5-tuple table")
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
-    let mut scratch: Bytes = list.with_capacity(576)
-    list.fill(mut scratch, 576, 0)
     let check = stun_ice.Check(
         role: stun_ice.IceRole(role: Controlling, tie: 7),
         priority: 0x6e0001ff,
@@ -141,7 +139,6 @@ fn unauthenticated_changes_nothing() -> Result[(), peer.PeerError] {
         true,
         b"not-the-server-password-00",
         mut pkt,
-        mut scratch,
     ))
     dropped(
         mut a,
@@ -220,7 +217,6 @@ fn unauthenticated_changes_nothing() -> Result[(), peer.PeerError] {
         true,
         server_pwd(),
         mut pkt,
-        mut scratch,
     ))
     let mut nominated = copy_of(list.slice(pkt, 0, k2))
     if let Ok(Replied) = peer.receive(mut a.p, now, stranger(), mut nominated, mut a.out) {} else {

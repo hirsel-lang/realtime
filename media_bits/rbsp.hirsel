@@ -1,0 +1,148 @@
+//! The bit reader under H.264 and HEVC parameter sets.
+
+// H.264 §7.3.1 and H.265 §7.3.1.1 put an emulation-prevention 3 after two zero
+// bytes. The reader drops it while it loads whole bytes into `word`.
+pkg type Fault = Truncated | Invalid
+
+pkg type Reader {
+    // The next byte of the unit to load.
+    at: u64,
+    // Unread bits from the top down. Bits below `left` are zero, or are the
+    // bits that byte `at` puts there.
+    word: u64,
+    left: u64,
+    // Zero bytes just before `at`, not counting across a dropped 3.
+    zeros: u64
+}
+
+pkg fn reader(at: u64) -> Reader {
+    Reader(at: at, word: 0, left: 0, zeros: 0)
+}
+
+// Loads bytes until no whole byte fits, and stops early before a byte that
+// `fault` reports. Bits before that byte stay readable. Needs left <= 56.
+fn refill(unit: Bytes, mut r: Reader) {
+    let end = list.len(unit)
+    if r.zeros < 2 && end >= r.at + 8 {
+        let next: u64 = list.word_be(unit, r.at)
+        // No zero byte in the next eight, so none of them is an escape.
+        if int.wrapping_sub(next, 0x0101010101010101) & ~next & 0x8080808080808080 == 0 {
+            let count = (64 - r.left) / 8
+            r.word |= next >> r.left
+            r.at += count
+            r.left += count * 8
+            r.zeros = 0
+            return
+        }
+    }
+    while r.left <= 56 && r.at < end {
+        let mut byte = unit[r.at]
+        if r.zeros == 2 {
+            if byte < 3 {
+                return
+            }
+            if byte == 3 {
+                if r.at + 1 == end || unit[r.at + 1] > 3 {
+                    return
+                }
+                r.at += 1
+                byte = unit[r.at]
+            }
+            r.zeros = 0
+        }
+        r.at += 1
+        r.zeros = if byte == 0 {
+            r.zeros + 1
+        } else {
+            0
+        }
+        let wide: u64 = int.widen(byte)
+        r.word |= wide << (56 - r.left)
+        r.left += 8
+    }
+}
+
+// Why the byte at `at` cannot be loaded.
+fn fault(unit: Bytes, r: Reader) -> Fault {
+    let end = list.len(unit)
+    if r.at >= end || (unit[r.at] == 3 && r.at + 1 == end) {
+        Truncated
+    } else {
+        Invalid
+    }
+}
+
+/// Reads 1 to 48 bits.
+pkg fn bits(unit: Bytes, mut r: Reader, width: u32) -> Result[u64, Fault] {
+    let wide: u64 = int.widen(width)
+    if r.left < wide {
+        refill(unit, mut r)
+        if r.left < wide {
+            return Error(fault(unit, r))
+        }
+    }
+    // Shift counts are modulo 64, so the negated width takes the top bits.
+    let value = int.wrapping_shr(r.word, int.wrapping_neg(width))
+    r.word = int.wrapping_shl(r.word, width)
+    r.left -= wide
+    Ok(value)
+}
+
+/// Reads one Exp-Golomb code, and refuses it once its zeros put it above `max`.
+pkg fn ue(unit: Bytes, mut r: Reader, max: u64) -> Result[u64, Fault] {
+    let zeros = int.leading_zeros(r.word)
+    let width: u64 = 2 * int.widen(zeros) + 1
+    if width > r.left {
+        return long_ue(unit, mut r, max)
+    }
+    // The code is `zeros` zeros and `zeros + 1` bits of value + 1.
+    let code = int.wrapping_shl(r.word, zeros)
+    let value = int.wrapping_sub(int.wrapping_shr(code, 63 ^ zeros), 1)
+    if value > max {
+        return Error(Invalid)
+    }
+    r.word = int.wrapping_shl(code, zeros + 1)
+    r.left -= width
+    Ok(value)
+}
+
+fn long_ue(unit: Bytes, mut r: Reader, max: u64) -> Result[u64, Fault] {
+    if r.left <= 56 {
+        refill(unit, mut r)
+    }
+    let run: u64 = int.widen(int.leading_zeros(r.word))
+    let zeros = if run < r.left {
+        run
+    } else {
+        r.left
+    }
+    if zeros > 32 || (1u64 << zeros) - 1 > max {
+        return Error(Invalid)
+    }
+    if zeros == r.left {
+        return Error(fault(unit, r))
+    }
+    r.word <<= zeros
+    r.left -= zeros
+    let value = bits(unit, mut r, int.narrow(zeros + 1))? - 1
+    if value > max {
+        return Error(Invalid)
+    }
+    Ok(value)
+}
+
+/// Whether anything but rbsp_trailing_bits is left. The unit must not end in a zero byte.
+pkg fn more(unit: Bytes, mut r: Reader) -> bool {
+    if r.left <= 56 {
+        refill(unit, mut r)
+    }
+    r.at != list.len(unit) || (r.left != 0 && r.word != 1u64 << 63)
+}
+
+/// Reads rbsp_trailing_bits, which must end the unit.
+pkg fn finish(unit: Bytes, mut r: Reader) -> Result[(), Fault] {
+    if bits(unit, mut r, 1)? != 1 || r.word != 0 || r.left >= 8 || r.at != list.len(unit) {
+        return Error(Invalid)
+    }
+    Ok(())
+}

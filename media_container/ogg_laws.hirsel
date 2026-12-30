@@ -182,3 +182,69 @@ fn continuation() {
         fail("the last page must match the independent Ogg header")
     }
 }
+
+// RFC 3533's checksum, one bit at a time.
+fn bitwise_crc(page: Bytes) -> u32 {
+    let mut crc = 0u32
+    for byte in page {
+        crc ^= int.widen(byte) << 24
+        for _ in 0u64 .. 8 {
+            crc = if crc >> 31 != 0 {
+                (crc << 1) ^ 0x04c11db7
+            } else {
+                crc << 1
+            }
+        }
+    }
+    crc
+}
+
+/// bug: a checksum that is wrong only for some page or header length, or that misses a changed byte.
+/// oracle: RFC 3533's polynomial applied one bit at a time.
+@test
+fn every_page_length_has_the_rfc_checksum() {
+    let mut state = 0x9e3779b97f4a7c15u64
+    for size in 0u64 .. 420 {
+        let mut body: Bytes = list.new()
+        for _ in 0u64 .. size {
+            state = int.wrapping_add(
+                int.wrapping_mul(state, 6364136223846793005),
+                1442695040888963407,
+            )
+            list.push(mut body, int.narrow(state >> 56))
+        }
+        // Empty packets make the header anything from 28 to 282 bytes long.
+        let mut laces: Bytes = list.new()
+        list.fill(mut laces, size * 83 % 254, 0)
+        for _ in 0u64 .. size / 255 {
+            list.push(mut laces, 255)
+        }
+        list.push(mut laces, int.narrow(size % 255))
+        let mut page: Bytes = list.new()
+        list.append(mut page, b"OggS\x00\x02")
+        list.put_word_le(mut page, state)
+        list.put_word_le(mut page, int.wrapping_mul(state, 3))
+        list.put_word_le(mut page, 0u32)
+        list.push(mut page, int.narrow(list.len(laces)))
+        list.append(mut page, laces)
+        list.append(mut page, body)
+        let crc = bitwise_crc(page)
+        list.set_word_le(mut page, 22, crc)
+        let read = match ogg.read(page, 0) {
+            Ok(p) => p,
+            Error(_) => fail("a page with \(size) body bytes was refused"),
+        }
+        let mut encoded: Bytes = list.with_capacity(282)
+        let header = result.unwrap(ogg.write_page(mut encoded, ogg.header(read), laces, body))
+        if encoded != list.slice(page, 0, header) {
+            fail("the header written for \(size) body bytes differs")
+        }
+        let at = 27 + list.len(laces) + size / 2
+        if at < list.len(page) {
+            page[at] ^= 0x10
+            if let Error(BadChecksum) = ogg.read(page, 0) {} else {
+                fail("a changed byte among \(size) was accepted")
+            }
+        }
+    }
+}

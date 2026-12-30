@@ -113,13 +113,20 @@ fn begins_unit(kind: u8, unit: Bytes) -> bool {
 fn h264_starts(payload: Bytes) -> bool {
     match media_bits.h264.parse_rtp(payload) {
         Ok(Single(nal)) => begins_unit(nal.kind, payload),
-        Ok(StapA(_)) => {
-            let mut at: u64 = 1
-            match media_bits.h264.stap_next(payload, mut at) {
-                Ok(
-                    Some(unit),
-                ) => begins_unit(unit.nal.kind, list.slice(payload, unit.start, unit.end)),
-                Ok(None | Some(..)) | Error(..) => false
+        Ok(StapA(walk)) => {
+            let mut units = walk
+            let mut begins: Option[bool] = None
+            loop {
+                match media_bits.h264.stap_next(payload, mut units) {
+                    Ok(Some(unit)) => {
+                        if begins == None {
+                            let first = list.slice(payload, unit.start, unit.end)
+                            begins = Some(begins_unit(unit.nal.kind, first))
+                        }
+                    },
+                    Ok(None) => return begins == Some(true),
+                    Error(_) => return false
+                }
             }
         },
         Ok(
@@ -153,12 +160,12 @@ fn h264(parts: List[Bytes]) -> Result[Assembled, ()] {
                 list.put_word_be(mut data, (int.narrow(list.len(p)) : u32))
                 list.append(mut data, p)
             },
-            StapA(_) => {
+            StapA(walk) => {
                 if open != None {
                     return Error(())
                 }
-                let mut at: u64 = 1
-                while let Some(unit) = media_bits.h264.stap_next(p, mut at) ?=> |_| () {
+                let mut units = walk
+                while let Some(unit) = media_bits.h264.stap_next(p, mut units) ?=> |_| () {
                     key = key || unit.nal.idr
                     list.put_word_be(mut data, (int.narrow(unit.end - unit.start) : u32))
                     list.append(mut data, list.slice(p, unit.start, unit.end))

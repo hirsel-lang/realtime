@@ -1067,9 +1067,7 @@ fn stun_in(
     }
     let mut reply: Bytes = list.with_capacity(STUN_BUFFER)
     list.fill(mut reply, STUN_BUFFER, 0)
-    let mut scratch: Bytes = list.with_capacity(STUN_BUFFER)
-    list.fill(mut scratch, STUN_BUFFER, 0)
-    let n = match stun_ice.lite_receive(mut p.ice, p.base, from, slot, mut reply, mut scratch) {
+    let n = match stun_ice.lite_receive(mut p.ice, p.base, from, slot, mut reply) {
         Ok(n) => n,
         Error(_) => {
             p.drops.stun += 1

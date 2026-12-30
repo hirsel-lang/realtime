@@ -27,7 +27,7 @@ fn address_rule(dir: NetDirection, addr: Addr, hi: u16) -> Rule {
         V4(..) => 32,
         V6(..) => 128,
     }
-    Rule(dir, prefix: addr.ip, bits, ports: (addr.port, hi), reach: Any)
+    Rule(dir, prefix: addr.ip, bits, ports: (addr.port, hi), except: [])
 }
 
 fn invalid_rule(dir: NetDirection, ip: Ip, bits: u8, lo: u16, hi: u16) -> String {
@@ -74,9 +74,9 @@ pub fn narrow(e: Endpoints, n: Net) -> Result[Net, String] {
         Error(Invalid()) => {
             // The provider validates each rule independently and reports only Invalid.
             for rule in rules {
-                if let Rule(dir, prefix, bits, ports: (lo, hi), reach) = rule {
+                if let Rule(dir, prefix, bits, ports: (lo, hi), ..) = rule {
                     let mut one: List[Rule] = list.new()
-                    list.push(mut one, Rule(dir, prefix, bits, ports: (lo, hi), reach))
+                    list.push(mut one, clone(rule))
                     if let Error(Invalid()) = net.narrow(n, one) {
                         return Error(invalid_rule(dir, prefix, bits, lo, hi))
                     }

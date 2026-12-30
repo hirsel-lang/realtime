@@ -259,22 +259,25 @@ fn learn(mut sets: ParameterSets, unit: Bytes) -> Result[(), Error] {
     Ok(())
 }
 
-fn stap(payload: Bytes, mut at: u64) -> Result[Option[h264.StapUnit], Error] {
-    match h264.stap_next(payload, mut at) {
+fn stap(payload: Bytes, mut units: h264.StapUnits) -> Result[Option[h264.StapUnit], Error] {
+    match h264.stap_next(payload, mut units) {
         Ok(value) => Ok(value),
         Error(e) => Error(H264(e))
     }
 }
 
 // Record the parameter sets a packet carries, once the caller has sent it on the leg.
+// A refused packet records none.
 pub fn h264_sent(mut sets: ParameterSets, payload: Bytes) -> Result[(), Error] {
     match h264.parse_rtp(payload) {
         Ok(Single(_)) => learn(mut sets, payload),
-        Ok(StapA(_)) => {
-            let mut at: u64 = 1
-            while let Some(unit) = stap(payload, mut at)? {
-                learn(mut sets, list.slice(payload, unit.start, unit.end))?
+        Ok(StapA(walk)) => {
+            let mut units = walk
+            let mut learnt = sets
+            while let Some(unit) = stap(payload, mut units)? {
+                learn(mut learnt, list.slice(payload, unit.start, unit.end))?
             }
+            sets = learnt
             Ok(())
         },
         Ok(FuA(_)) => Ok(()),
@@ -333,10 +336,10 @@ pub fn h264(
             }
             learn(mut carried, payload)?
         },
-        StapA(_) => {
-            let mut at: u64 = 1
+        StapA(walk) => {
+            let mut units = walk
             let mut first = true
-            while let Some(unit) = stap(payload, mut at)? {
+            while let Some(unit) = stap(payload, mut units)? {
                 let nal_bytes = list.slice(payload, unit.start, unit.end)
                 if first {
                     start = begins_unit(unit.nal.kind, nal_bytes)?

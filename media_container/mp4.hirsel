@@ -55,6 +55,12 @@ pub fn read_box(input: Bytes, at: u64, limit: u64, eof: bool) -> Result[BoxHeade
     Ok(BoxHeader(kind: kind, body: at + prefix, next: at + size))
 }
 
+// A size of zero marks the last box of the file (ISO/IEC 14496-12, 4.2). A sample entry is
+// never last, because the sample tables follow it.
+fn read_entry(input: Bytes, at: u64, limit: u64) -> Result[BoxHeader, Error] {
+    read_box(input, at, limit, false)
+}
+
 pub type Media = Audio | Video(u16, u16)
 
 pub type Track {
@@ -169,7 +175,7 @@ pub fn write_init(mut out: Bytes, track: Track, sample_entry: Bytes) -> Result[(
         || track.timescale == 0 {
         return Error(InvalidTrack)
     }
-    let entry = read_box(sample_entry, 0, n, true)?
+    let entry = read_entry(sample_entry, 0, n)?
     let reference: u16 = list.word_be(sample_entry, 14)
     if entry.body != 8 || entry.next != n || reference != 1 {
         return Error(InvalidTrack)

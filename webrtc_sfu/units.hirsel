@@ -741,6 +741,7 @@ fn order(mut u: Unit, i: u64, to: u16) {
         Error(Closed(_)) => {
             u.calls[i].unposted = u.calls[i].unposted & ~bit
         },
+        Error(..) => fail("webrtc_sfu: an order is larger than its connection"),
     }
 }
 
@@ -1005,6 +1006,7 @@ fn retry_acks(mut u: Unit) {
                 return
             },
             Error(Closed(_)) => (),
+            Error(..) => fail("webrtc_sfu: an answer is larger than its connection"),
         }
     }
 }

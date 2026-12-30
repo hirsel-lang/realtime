@@ -1,112 +1,471 @@
-// RFC 2104 over the STUN prefix with its length field ending at the tag.
-fn sha1_prefix(key: Bytes, packet: Bytes, at: u64, mut scratch: Bytes) -> Inline[u8, 20] {
-    let length = at + 4
-    let mut mac = std.hmac.start_sha1(key)
-    std.hmac.add_sha1(mut mac, packet, 0, 2)
-    std.hmac.add_sha1_byte(mut mac, int.truncate(length >> 8))
-    std.hmac.add_sha1_byte(mut mac, int.truncate(length))
-    std.hmac.add_sha1(mut mac, packet, 4, at)
-    list.fill_slice(mut scratch, 0, 64 + at, 0)
-    std.hmac.finish_sha1(mac)
-}
+const SHA1_INIT: Inline[u32, 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
 
-fn sha256_prefix(key: Bytes, packet: Bytes, at: u64) -> Inline[u8, 32] {
-    let length = at + 16
-    let mut mac = std.hmac.start(key)
-    std.hmac.add(mut mac, packet, 0, 2)
-    std.hmac.add_byte(mut mac, int.truncate(length >> 8))
-    std.hmac.add_byte(mut mac, int.truncate(length))
-    std.hmac.add(mut mac, packet, 4, at)
-    std.hmac.finish(mac)
+const SHA256_INIT: Inline[
+    u32,
+    8,
+] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+
+const INNER_PAD: u64 = 0x3636363636363636
+
+const PAD_FLIP: u64 = 0x6a6a6a6a6a6a6a6a
+
+type PreparedSha1 {
+    inner: Inline[u32, 5],
+    outer: Inline[u32, 5]
 }
 
 scoped type KeyView = ShortView(View[Bytes]) | LongView(View[Secret[Bytes]])
 
-// For the Secret sinks only. The STUN length covers the tag, while the input
-// ends before its attribute header.
-fn copy_prefix(packet: Bytes, at: u64, tag_len: u64, mut scratch: Bytes) {
-    list.copy_from_slice(mut scratch, 0, list.slice(packet, 0, at))
-    let length: u16 = int.narrow(at + 4 + tag_len - HEADER)
-    list.set_word_be(mut scratch, 2, length)
+fn fill_pad(mut pad: Inline[u64, 8], key: Bytes, sha256_key: bool) {
+    let n = list.len(key)
+    if n > 64 {
+        if sha256_key {
+            let digest = std.sha256.hash(key)
+            pad[0] ^= inline.word_le(digest, 0)
+            pad[1] ^= inline.word_le(digest, 8)
+            pad[2] ^= inline.word_le(digest, 16)
+            pad[3] ^= inline.word_le(digest, 24)
+        } else {
+            let digest = std.sha1.hash(key)
+            pad[0] ^= inline.word_le(digest, 0)
+            pad[1] ^= inline.word_le(digest, 8)
+            let last: u32 = inline.word_le(digest, 16)
+            pad[2] ^= int.widen(last)
+        }
+    } else if n >= 8 {
+        let full = n >> 3
+        for i in 0u64 .. full {
+            pad[i] ^= list.word_le(key, i << 3)
+        }
+        let rem = n & 7
+        if rem != 0 {
+            pad[full] ^= list.word_le(key, n - 8) >> ((8 - rem) * 8)
+        }
+    } else {
+        for i in 0u64 .. n {
+            pad[0] ^= int.widen(key[i]) << (i * 8)
+        }
+    }
 }
 
-fn sign_sha1(
-    key: KeyView,
-    packet: Bytes,
-    at: u64,
-    mut scratch: Bytes,
-) -> Result[Inline[u8, 20], Error] {
+fn flip_pad(mut pad: Inline[u64, 8]) {
+    pad[0] ^= PAD_FLIP
+    pad[1] ^= PAD_FLIP
+    pad[2] ^= PAD_FLIP
+    pad[3] ^= PAD_FLIP
+    pad[4] ^= PAD_FLIP
+    pad[5] ^= PAD_FLIP
+    pad[6] ^= PAD_FLIP
+    pad[7] ^= PAD_FLIP
+}
+
+fn prepare_sha1_state(key: Bytes) -> PreparedSha1 {
+    let mut pad: Inline[u64, 8] = [INNER_PAD; 8]
+    fill_pad(mut pad, key, false)
+    let mut inner = SHA1_INIT
+    sha1.block(mut inner, pad)
+    flip_pad(mut pad)
+    let mut outer = SHA1_INIT
+    sha1.block(mut outer, pad)
+    PreparedSha1(inner: inner, outer: outer)
+}
+
+// Feed packet[0..at) with STUN length patched to at + 4 into SHA-1 inner state.
+// Caller invariants: at >= HEADER (20), (at & 3) == 0, at <= list.len(packet).
+fn sha1_stun_inner(mut h: Inline[u32, 5], packet: Bytes, at: u64) {
+    let len16: u16 = int.narrow(at + 4)
+    let len_le: u64 = int.widen(int.swap_bytes(len16))
+    let w0 = (list.word_le(packet, 0) & 0xffffffff0000ffff) | (len_le << 16)
+    if at == 32 {
+        let blk: Inline[
+            u64,
+            8,
+        ] = [
+            w0,
+            list.word_le(packet, 8),
+            list.word_le(packet, 16),
+            list.word_le(packet, 24),
+            0x80,
+            0,
+            0,
+            0x0003000000000000,
+        ]
+        sha1.block(mut h, blk)
+    } else if at < 64 {
+        let total_bits_be: u64 = int.swap_bytes((64 + at) << 3)
+        let mut blk: Inline[u64, 8] = [0; 8]
+        blk[0] = w0
+        let full = at >> 3
+        for i in 1u64 .. full {
+            blk[i] = list.word_le(packet, i << 3)
+        }
+        if (at & 4) != 0 {
+            let last4: u32 = list.word_le(packet, full << 3)
+            blk[full] = int.widen(last4) | 0x0000008000000000
+        } else {
+            blk[full] = 0x80
+        }
+        if at >= 56 {
+            sha1.block(mut h, blk)
+            blk = [0; 8]
+        }
+        blk[7] = total_bits_be
+        sha1.block(mut h, blk)
+    } else {
+        let total_bits_be: u64 = int.swap_bytes((64 + at) << 3)
+        let b0: Inline[
+            u64,
+            8,
+        ] = [
+            w0,
+            list.word_le(packet, 8),
+            list.word_le(packet, 16),
+            list.word_le(packet, 24),
+            list.word_le(packet, 32),
+            list.word_le(packet, 40),
+            list.word_le(packet, 48),
+            list.word_le(packet, 56),
+        ]
+        sha1.block(mut h, b0)
+        let whole = (at - 64) >> 6
+        if whole != 0 {
+            sha1.compress(mut h, packet, 64, whole)
+        }
+        let rem = at & 63
+        let base = at & 0xffffffffffffffc0
+        let mut tail: Inline[u64, 8] = [0; 8]
+        let full = rem >> 3
+        for i in 0u64 .. full {
+            tail[i] = list.word_le(packet, base + (i << 3))
+        }
+        if (rem & 4) != 0 {
+            let last4: u32 = list.word_le(packet, base + (full << 3))
+            tail[full] = int.widen(last4) | 0x0000008000000000
+        } else {
+            tail[full] = 0x80
+        }
+        if rem >= 56 {
+            sha1.block(mut h, tail)
+            tail = [0; 8]
+        }
+        tail[7] = total_bits_be
+        sha1.block(mut h, tail)
+    }
+}
+
+fn hmac_sha1_prepared(prep: PreparedSha1, packet: Bytes, at: u64) -> Inline[u32, 5] {
+    let mut h = prep.inner
+    sha1_stun_inner(mut h, packet, at)
+    let outer_tail: Inline[
+        u64,
+        8,
+    ] = [
+        int.widen(int.swap_bytes(h[0])) | (int.widen(int.swap_bytes(h[1])) << 32),
+        int.widen(int.swap_bytes(h[2])) | (int.widen(int.swap_bytes(h[3])) << 32),
+        int.widen(int.swap_bytes(h[4])) | 0x0000008000000000,
+        0,
+        0,
+        0,
+        0,
+        0xa002000000000000,
+    ]
+    let mut out_h = prep.outer
+    sha1.block(mut out_h, outer_tail)
+    out_h
+}
+
+fn hmac_sha1_raw(key: Bytes, packet: Bytes, at: u64) -> Inline[u32, 5] {
+    let mut pad: Inline[u64, 8] = [INNER_PAD; 8]
+    fill_pad(mut pad, key, false)
+    let mut h = SHA1_INIT
+    sha1.block(mut h, pad)
+    sha1_stun_inner(mut h, packet, at)
+    flip_pad(mut pad)
+    let outer_tail: Inline[
+        u64,
+        8,
+    ] = [
+        int.widen(int.swap_bytes(h[0])) | (int.widen(int.swap_bytes(h[1])) << 32),
+        int.widen(int.swap_bytes(h[2])) | (int.widen(int.swap_bytes(h[3])) << 32),
+        int.widen(int.swap_bytes(h[4])) | 0x0000008000000000,
+        0,
+        0,
+        0,
+        0,
+        0xa002000000000000,
+    ]
+    let mut out_h = SHA1_INIT
+    sha1.block(mut out_h, pad)
+    sha1.block(mut out_h, outer_tail)
+    out_h
+}
+
+// RFC 2104 HMAC-SHA256 over packet[0..at) with STUN length patched to at + 16.
+// Caller invariants: at >= HEADER (20), (at & 3) == 0, at <= list.len(packet).
+fn hmac_sha256_stun(key: Bytes, packet: Bytes, at: u64) -> Inline[u32, 8] {
+    let mut pad: Inline[u64, 8] = [INNER_PAD; 8]
+    fill_pad(mut pad, key, true)
+    let mut h = SHA256_INIT
+    sha256.block(mut h, pad)
+    flip_pad(mut pad)
+    let len16: u16 = int.narrow(at + 16)
+    let len_le: u64 = int.widen(int.swap_bytes(len16))
+    let w0 = (list.word_le(packet, 0) & 0xffffffff0000ffff) | (len_le << 16)
+    let total_bits_be: u64 = int.swap_bytes((64 + at) << 3)
+    if at < 64 {
+        let mut blk: Inline[u64, 8] = [0; 8]
+        blk[0] = w0
+        let full = at >> 3
+        for i in 1u64 .. full {
+            blk[i] = list.word_le(packet, i << 3)
+        }
+        if (at & 4) != 0 {
+            let last4: u32 = list.word_le(packet, full << 3)
+            blk[full] = int.widen(last4) | 0x0000008000000000
+        } else {
+            blk[full] = 0x80
+        }
+        if at >= 56 {
+            sha256.block(mut h, blk)
+            blk = [0; 8]
+        }
+        blk[7] = total_bits_be
+        sha256.block(mut h, blk)
+    } else {
+        let b0: Inline[
+            u64,
+            8,
+        ] = [
+            w0,
+            list.word_le(packet, 8),
+            list.word_le(packet, 16),
+            list.word_le(packet, 24),
+            list.word_le(packet, 32),
+            list.word_le(packet, 40),
+            list.word_le(packet, 48),
+            list.word_le(packet, 56),
+        ]
+        sha256.block(mut h, b0)
+        let whole = (at - 64) >> 6
+        if whole != 0 {
+            sha256.blocks(mut h, packet, 64, whole)
+        }
+        let rem = at & 63
+        let base = at & 0xffffffffffffffc0
+        let mut tail: Inline[u64, 8] = [0; 8]
+        let full = rem >> 3
+        for i in 0u64 .. full {
+            tail[i] = list.word_le(packet, base + (i << 3))
+        }
+        if (rem & 4) != 0 {
+            let last4: u32 = list.word_le(packet, base + (full << 3))
+            tail[full] = int.widen(last4) | 0x0000008000000000
+        } else {
+            tail[full] = 0x80
+        }
+        if rem >= 56 {
+            sha256.block(mut h, tail)
+            tail = [0; 8]
+        }
+        tail[7] = total_bits_be
+        sha256.block(mut h, tail)
+    }
+    let outer_tail: Inline[
+        u64,
+        8,
+    ] = [
+        int.widen(int.swap_bytes(h[0])) | (int.widen(int.swap_bytes(h[1])) << 32),
+        int.widen(int.swap_bytes(h[2])) | (int.widen(int.swap_bytes(h[3])) << 32),
+        int.widen(int.swap_bytes(h[4])) | (int.widen(int.swap_bytes(h[5])) << 32),
+        int.widen(int.swap_bytes(h[6])) | (int.widen(int.swap_bytes(h[7])) << 32),
+        0x80,
+        0,
+        0,
+        0x0003000000000000,
+    ]
+    let mut out_h = SHA256_INIT
+    sha256.block(mut out_h, pad)
+    sha256.block(mut out_h, outer_tail)
+    out_h
+}
+
+// Constant-time tag comparison in 5 network-order words (branchless XOR-OR).
+fn eq_sha1_tag(tag: Inline[u32, 5], packet: Bytes, at: u64) -> bool {
+    let diff: u32 = (tag[0] ^ list.word_be(packet, at))
+        | (tag[1] ^ list.word_be(packet, at + 4))
+        | (tag[2] ^ list.word_be(packet, at + 8))
+        | (tag[3] ^ list.word_be(packet, at + 12))
+        | (tag[4] ^ list.word_be(packet, at + 16))
+    diff == 0
+}
+
+// Constant-time tag comparison in 8 network-order words (branchless XOR-OR).
+fn eq_sha256_tag(tag: Inline[u32, 8], packet: Bytes, at: u64) -> bool {
+    let diff: u32 = (tag[0] ^ list.word_be(packet, at))
+        | (tag[1] ^ list.word_be(packet, at + 4))
+        | (tag[2] ^ list.word_be(packet, at + 8))
+        | (tag[3] ^ list.word_be(packet, at + 12))
+        | (tag[4] ^ list.word_be(packet, at + 16))
+        | (tag[5] ^ list.word_be(packet, at + 20))
+        | (tag[6] ^ list.word_be(packet, at + 24))
+        | (tag[7] ^ list.word_be(packet, at + 28))
+    diff == 0
+}
+
+fn write_sha1_tag(mut out: Bytes, at: u64, tag: Inline[u32, 5]) {
+    list.set_word_be(mut out, at, tag[0])
+    list.set_word_be(mut out, at + 4, tag[1])
+    list.set_word_be(mut out, at + 8, tag[2])
+    list.set_word_be(mut out, at + 12, tag[3])
+    list.set_word_be(mut out, at + 16, tag[4])
+}
+
+fn write_sha256_tag(mut out: Bytes, at: u64, tag: Inline[u32, 8]) {
+    list.set_word_be(mut out, at, tag[0])
+    list.set_word_be(mut out, at + 4, tag[1])
+    list.set_word_be(mut out, at + 8, tag[2])
+    list.set_word_be(mut out, at + 12, tag[3])
+    list.set_word_be(mut out, at + 16, tag[4])
+    list.set_word_be(mut out, at + 20, tag[5])
+    list.set_word_be(mut out, at + 24, tag[6])
+    list.set_word_be(mut out, at + 28, tag[7])
+}
+
+fn write_signed_sha1(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Error] {
     match key {
-        ShortView(raw_key) => Ok(sha1_prefix(raw_key, packet, at, mut scratch)),
+        ShortView(raw_key) => {
+            let tag = hmac_sha1_raw(raw_key, out, at)
+            list.set_word_be(mut out, at, 0x00080014u32)
+            write_sha1_tag(mut out, at + 4, tag)
+            Ok(())
+        },
         LongView(secret_key) => {
-            copy_prefix(packet, at, 20, mut scratch)
-            Ok(secret.hmac_sha1(secret_key, list.slice(scratch, 0, at)) ?=> Mac)
+            let saved: u16 = list.word_be(out, 2)
+            let length: u16 = int.narrow(at + 4)
+            list.set_word_be(mut out, 2, length)
+            let res = secret.hmac_sha1(secret_key, list.slice(out, 0, at))
+            list.set_word_be(mut out, 2, saved)
+            let tag = res ?=> Mac
+            list.set_word_be(mut out, at, 0x00080014u32)
+            for i in 0u64 .. 20 {
+                out[at + 4 + i] = tag[i]
+            }
+            Ok(())
         },
     }
 }
 
-fn sign_sha256(
-    key: KeyView,
-    packet: Bytes,
-    at: u64,
-    mut scratch: Bytes,
-) -> Result[Inline[u8, 32], Error] {
+fn write_signed_sha256(key: KeyView, at: u64, mut out: Bytes) -> Result[(), Error] {
     match key {
-        ShortView(raw_key) => Ok(sha256_prefix(raw_key, packet, at)),
+        ShortView(raw_key) => {
+            let tag = hmac_sha256_stun(raw_key, out, at)
+            list.set_word_be(mut out, at, 0x001c0020u32)
+            write_sha256_tag(mut out, at + 4, tag)
+            Ok(())
+        },
         LongView(secret_key) => {
-            copy_prefix(packet, at, 32, mut scratch)
-            Ok(secret.hmac_sha256(secret_key, list.slice(scratch, 0, at)) ?=> Mac)
+            let saved: u16 = list.word_be(out, 2)
+            let length: u16 = int.narrow(at + 16)
+            list.set_word_be(mut out, 2, length)
+            let res = secret.hmac_sha256(secret_key, list.slice(out, 0, at))
+            list.set_word_be(mut out, 2, saved)
+            let tag = res ?=> Mac
+            list.set_word_be(mut out, at, 0x001c0020u32)
+            for i in 0u64 .. 32 {
+                out[at + 4 + i] = tag[i]
+            }
+            Ok(())
         },
     }
 }
 
-fn verify_tag(packet: Bytes, scan: Scan, key: KeyView, mut scratch: Bytes) -> Result[(), Error] {
-    if scan.integrity == NoIntegrity {
+fn verify_tag_raw(
+    packet: Bytes,
+    integrity: Integrity,
+    at: u64,
+    raw_key: Bytes,
+) -> Result[(), Error] {
+    if integrity == NoIntegrity {
         return Error(MissingIntegrity)
     }
-    let at = scan.tag_at
-    let sha1 = scan.integrity == Sha1
-    let tag_len = if sha1 {
-        20u64
+    let verdict = if integrity == Sha1 {
+        eq_sha1_tag(hmac_sha1_raw(raw_key, packet, at), packet, at + 4)
     } else {
-        32u64
+        eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
     }
-    let verdict = match key {
-        ShortView(raw_key) => {
-            let mut diff = 0u8
-            if sha1 {
-                let need = 64 + at
-                if list.len(scratch) < need {
-                    return Error(BufferTooSmall(need))
-                }
-                let tag = sha1_prefix(raw_key, packet, at, mut scratch)
-                for i in 0u64 .. 20 {
-                    diff |= tag[i] ^ packet[at + 4 + i]
-                }
-            } else {
-                let tag = sha256_prefix(raw_key, packet, at)
-                for i in 0u64 .. 32 {
-                    diff |= tag[i] ^ packet[at + 4 + i]
-                }
-            }
-            diff == 0
-        },
-        LongView(secret_key) => {
-            if list.len(scratch) < at {
-                return Error(BufferTooSmall(at))
-            }
-            copy_prefix(packet, at, tag_len, mut scratch)
-            let prefix = list.slice(scratch, 0, at)
-            let tag = list.slice(packet, at + 4, at + 4 + tag_len)
-            if sha1 {
-                secret.verify_hmac_sha1(secret_key, prefix, tag) ?=> Mac
-            } else {
-                secret.verify_hmac_sha256(secret_key, prefix, tag) ?=> Mac
-            }
-        },
+    if verdict {
+        Ok(())
+    } else {
+        Error(BadIntegrity)
     }
-    if !verdict {
-        return Error(BadIntegrity)
+}
+
+fn verify_tag_prepared(
+    packet: Bytes,
+    integrity: Integrity,
+    at: u64,
+    raw_key: Bytes,
+    prep: PreparedSha1,
+) -> Result[(), Error] {
+    if integrity == NoIntegrity {
+        return Error(MissingIntegrity)
     }
+    let verdict = if integrity == Sha1 {
+        eq_sha1_tag(hmac_sha1_prepared(prep, packet, at), packet, at + 4)
+    } else {
+        eq_sha256_tag(hmac_sha256_stun(raw_key, packet, at), packet, at + 4)
+    }
+    if verdict {
+        Ok(())
+    } else {
+        Error(BadIntegrity)
+    }
+}
+
+fn copy_prefix(packet: Bytes, at: u64, length: u16, mut scratch: Bytes) -> Result[(), Error] {
+    if list.len(scratch) < at {
+        return Error(BufferTooSmall(at))
+    }
+    list.copy_from_slice(mut scratch, 0, list.slice(packet, 0, at))
+    list.set_word_be(mut scratch, 2, length)
     Ok(())
+}
+
+fn verify_tag(
+    packet: Bytes,
+    integrity: Integrity,
+    at: u64,
+    key: KeyView,
+    mut scratch: Bytes,
+) -> Result[(), Error] {
+    if integrity == NoIntegrity {
+        return Error(MissingIntegrity)
+    }
+    match key {
+        LongView(secret_key) => {
+            let verdict = if integrity == Sha1 {
+                copy_prefix(packet, at, int.narrow(at + 4), mut scratch)?
+                secret.verify_hmac_sha1(
+                    secret_key,
+                    list.slice(scratch, 0, at),
+                    list.slice(packet, at + 4, at + 24),
+                )
+                    ?=> Mac
+            } else {
+                copy_prefix(packet, at, int.narrow(at + 16), mut scratch)?
+                secret.verify_hmac_sha256(
+                    secret_key,
+                    list.slice(scratch, 0, at),
+                    list.slice(packet, at + 4, at + 36),
+                )
+                    ?=> Mac
+            }
+            if verdict {
+                Ok(())
+            } else {
+                Error(BadIntegrity)
+            }
+        },
+        ShortView(raw_key) => verify_tag_raw(packet, integrity, at, raw_key),
+    }
 }

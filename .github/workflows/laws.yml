@@ -20,8 +20,8 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-5683294f
-      seed-sha256: d948ca994e851081428606a76802daf3e5e62cc25d5bd78cb34c2663e32287f9
+      seed: bootstrap-ba8f7854
+      seed-sha256: aa1277b933d418d4d3a3e29e94cbe07bc89ad52e72c4f48778049714205d484b
       paths: |-
         media_bits
         media_container
@@ -85,11 +85,13 @@ jobs:
         hirsel.ai/media_bits@1/h264_laws/h264_rtp_parameter_sets
         hirsel.ai/media_bits@1/hevc_aac_laws/hevc_aac_headers
         hirsel.ai/media_bits@1/opus_laws/opus_packet_framing
+        hirsel.ai/media_bits@1/rbsp_laws/rbsp_reads_as_specified
         hirsel.ai/media_bits@1/totality_laws/media_bits_frame_size_vectors
         hirsel.ai/media_bits@1/vp8_laws/unit_adapter
         hirsel.ai/media_bits@1/vp8_laws/vp8_descriptor_and_av1_targets
         hirsel.ai/media_bits@1/vp9_laws/vp9_descriptor_wire
         hirsel.ai/media_container@1/tests/clip_vod_uses_preceding_idr
+        hirsel.ai/media_container@1/tests/every_page_length_has_the_rfc_checksum
         hirsel.ai/media_container@1/tests/media_container_hostile_inputs
         hirsel.ai/media_container@1/tests/media_container_probe_limits
         hirsel.ai/media_container@1/tests/mp4_reference
@@ -100,13 +102,13 @@ jobs:
         hirsel.ai/media_container@1/tests/vod_presentation_duration_uses_track_clock
         hirsel.ai/media_container@1/tests/webm_reference
         hirsel.ai/media_container@1/tests/write_vod_sample_tables
-        hirsel.ai/media_record@2/laws/audio_and_video_line_up_by_sender_reports
-        hirsel.ai/media_record@2/laws/late_recorder_discards_frames_from_the_previous_target
-        hirsel.ai/media_record@2/laws/loss_asks_a_key_frame_and_skips_to_it
-        hirsel.ai/media_record@2/laws/malformed_frames_refuse_and_audio_error_never_asks_key
-        hirsel.ai/media_record@2/laws/recording_keeps_every_frame_on_the_sender_clock
-        hirsel.ai/media_record@2/laws/revoke_fences_buffered_media
-        hirsel.ai/media_record@2/laws/suspend_drops_buffered_media
+        hirsel.ai/media_record@3/laws/audio_and_video_line_up_by_sender_reports
+        hirsel.ai/media_record@3/laws/late_recorder_discards_frames_from_the_previous_target
+        hirsel.ai/media_record@3/laws/loss_asks_a_key_frame_and_skips_to_it
+        hirsel.ai/media_record@3/laws/malformed_frames_refuse_and_audio_error_never_asks_key
+        hirsel.ai/media_record@3/laws/recording_keeps_every_frame_on_the_sender_clock
+        hirsel.ai/media_record@3/laws/revoke_fences_buffered_media
+        hirsel.ai/media_record@3/laws/suspend_drops_buffered_media
         hirsel.ai/moq@2/laws/cache_bounded_and_fetch_served
         hirsel.ai/moq@2/laws/cache_fetch_max_group
         hirsel.ai/moq@2/laws/cache_fetch_totality_property
@@ -202,6 +204,7 @@ jobs:
         hirsel.ai/rtp@1/net/inherent_loss_does_not_collapse
         hirsel.ai/rtp@1/net/nack_recovery_under_loss
         hirsel.ai/rtp@1/net/policer_converges_to_policed_rate
+        hirsel.ai/rtp_jitter@1/laws/a_damaged_aggregate_delivers_none_of_its_units
         hirsel.ai/rtp_jitter@1/laws/chromium_reassembly_matches_str0m
         hirsel.ai/rtp_jitter@1/laws/holes_release_on_time
         hirsel.ai/rtp_jitter@1/laws/reorder_and_loss_deliver_exactly_the_whole_frames
@@ -238,169 +241,170 @@ jobs:
         hirsel.ai/srtp@1/laws/srtcp_trailer_order
         hirsel.ai/srtp@1/laws/srtp_wire_fuzz_and_roc_wrap_property
         hirsel.ai/srtp@1/laws/streams_after_auth
-        hirsel.ai/stun_ice@1/laws/binding_vectors
-        hirsel.ai/stun_ice@1/laws/full_connectivity
-        hirsel.ai/stun_ice@1/laws/ice_wire_fuzz_property
-        hirsel.ai/stun_ice@1/laws/lite_nat_rebinding
-        hirsel.ai/stun_ice@1/laws/lite_peer_signaling
-        hirsel.ai/stun_ice@1/laws/long_term_key_vectors
-        hirsel.ai/stun_ice@1/laws/minted_credentials
-        hirsel.ai/stun_ice@1/laws/stun_wire_fuzz_and_oracle_property
-        hirsel.ai/turn@1/laws/allocate_check_order
-        hirsel.ai/turn@1/laws/allocation_password_algorithm
-        hirsel.ai/turn@1/laws/bid_down_refused
-        hirsel.ai/turn@1/laws/capacity_sweep_client
-        hirsel.ai/turn@1/laws/capacity_sweep_relay
-        hirsel.ai/turn@1/laws/challenge_exchange
-        hirsel.ai/turn@1/laws/channel_rules
-        hirsel.ai/turn@1/laws/client_algorithm_choice
-        hirsel.ai/turn@1/laws/client_settings_before_transaction
-        hirsel.ai/turn@1/laws/expired_costs_no_derivation
-        hirsel.ai/turn@1/laws/lifetimes_exact
-        hirsel.ai/turn@1/laws/many_streams_and_channels_scale_without_linear_scans
-        hirsel.ai/turn@1/laws/nonce_bound_to_tuple
-        hirsel.ai/turn@1/laws/peer_policy
-        hirsel.ai/turn@1/laws/permissions_by_ip
-        hirsel.ai/turn@1/laws/quarantined_channels_count_against_cap
-        hirsel.ai/turn@1/laws/quota_and_capacity
-        hirsel.ai/turn@1/laws/relay_algorithm_offer
-        hirsel.ai/turn@1/laws/relay_settings_before_admission
-        hirsel.ai/turn@1/laws/retransmit_schedule
-        hirsel.ai/turn@1/laws/revoke_drops_paths
-        hirsel.ai/turn@1/laws/sim_relay_loss
-        hirsel.ai/turn@1/laws/stream_framing
-        hirsel.ai/turn@1/laws/supplied_challenge_tag
-        hirsel.ai/turn@1/laws/terminal_peer_refusals
-        hirsel.ai/turn@1/laws/transport_derivation_budgets
-        hirsel.ai/turn@1/laws/unauthenticated_trailers
-        hirsel.ai/turn@1/laws/unsupported_answers
-        hirsel.ai/turn@1/laws/userhash_vector
-        hirsel.ai/turn@1/laws/vopr_allocations_keep_their_tuple
-        hirsel.ai/webrtc_sfu@2/cascade/room_demand_matches_each_key
-        hirsel.ai/webrtc_sfu@2/laws/active_speaker_scores
-        hirsel.ai/webrtc_sfu@2/laws/allocation_drops_a_stream
-        hirsel.ai/webrtc_sfu@2/laws/attach_cost_is_exact
-        hirsel.ai/webrtc_sfu@2/laws/audio_claims_a_full_video_slab
-        hirsel.ai/webrtc_sfu@2/laws/audio_forward_gate
-        hirsel.ai/webrtc_sfu@2/laws/audio_forward_without_level
-        hirsel.ai/webrtc_sfu@2/laws/av1_across_units
-        hirsel.ai/webrtc_sfu@2/laws/below_window_arrival_requests_no_keyframe
-        hirsel.ai/webrtc_sfu@2/laws/bridge_ends_on_revoke
-        hirsel.ai/webrtc_sfu@2/laws/browser_feedback_reaches_bwe
-        hirsel.ai/webrtc_sfu@2/laws/cascade_directory_refuses_expired_fence
-        hirsel.ai/webrtc_sfu@2/laws/cascade_path_floor
-        hirsel.ai/webrtc_sfu@2/laws/cascade_wire_totality_property
-        hirsel.ai/webrtc_sfu@2/laws/congested_link_costs_its_rooms
-        hirsel.ai/webrtc_sfu@2/laws/demux_prefix
-        hirsel.ai/webrtc_sfu@2/laws/departures_free_subscriber_sections
-        hirsel.ai/webrtc_sfu@2/laws/doorbell_retries_after_refusal
-        hirsel.ai/webrtc_sfu@2/laws/duplicate_twcc_feedback_does_not_drive_bwe
-        hirsel.ai/webrtc_sfu@2/laws/dynacast_mask
-        hirsel.ai/webrtc_sfu@2/laws/e2ee_routes_on_clear_bytes
-        hirsel.ai/webrtc_sfu@2/laws/fanout_across_units
-        hirsel.ai/webrtc_sfu@2/laws/fanout_work_is_linear
-        hirsel.ai/webrtc_sfu@2/laws/fence_reaches_every_node
-        hirsel.ai/webrtc_sfu@2/laws/fence_table_acknowledgement_is_monotone
-        hirsel.ai/webrtc_sfu@2/laws/flexfec_churn_keeps_legs_sending
-        hirsel.ai/webrtc_sfu@2/laws/flexfec_recovers_drops_without_nack
-        hirsel.ai/webrtc_sfu@2/laws/forward_allocates_nothing
-        hirsel.ai/webrtc_sfu@2/laws/full_turn_stream_drops_before_first_byte
-        hirsel.ai/webrtc_sfu@2/laws/funded_link_hub
-        hirsel.ai/webrtc_sfu@2/laws/funded_pool_admits_declared_topology
-        hirsel.ai/webrtc_sfu@2/laws/glare_settles_in_one_round
-        hirsel.ai/webrtc_sfu@2/laws/idle_relay_waits_until_shutdown
-        hirsel.ai/webrtc_sfu@2/laws/impostor_hello_keeps_fence_waiting
-        hirsel.ai/webrtc_sfu@2/laws/initial_offer_replays_answer
-        hirsel.ai/webrtc_sfu@2/laws/initial_probes_retry_each_second
-        hirsel.ai/webrtc_sfu@2/laws/keyframe_interval_profile
-        hirsel.ai/webrtc_sfu@2/laws/keyframe_request_coalesces_across_subscribers
-        hirsel.ai/webrtc_sfu@2/laws/late_answer_goes_out_as_rtx
-        hirsel.ai/webrtc_sfu@2/laws/late_joiner_learns_publications
-        hirsel.ai/webrtc_sfu@2/laws/late_wakes_keep_the_probe_rate
-        hirsel.ai/webrtc_sfu@2/laws/link_loss_recovers
-        hirsel.ai/webrtc_sfu@2/laws/listed_node_hello_bound_to_pin
-        hirsel.ai/webrtc_sfu@2/laws/live_offer_adds_receive_section
-        hirsel.ai/webrtc_sfu@2/laws/media_queue_holds_the_unit_burst
-        hirsel.ai/webrtc_sfu@2/laws/one_copy_per_layer_per_node
-        hirsel.ai/webrtc_sfu@2/laws/pacer_holds_back_a_burst
-        hirsel.ai/webrtc_sfu@2/laws/partition_fence_fails_closed
-        hirsel.ai/webrtc_sfu@2/laws/peer_repair_profile
-        hirsel.ai/webrtc_sfu@2/laws/peer_session_profile
-        hirsel.ai/webrtc_sfu@2/laws/pool_empty_room_reclaimed
-        hirsel.ai/webrtc_sfu@2/laws/pool_ledger_reserves_what_fits
-        hirsel.ai/webrtc_sfu@2/laws/pool_over_rate_publisher_costs_its_room
-        hirsel.ai/webrtc_sfu@2/laws/pool_reopened_room_takes_no_stale_message
-        hirsel.ai/webrtc_sfu@2/laws/pool_revoke_waits_for_no_other_room
-        hirsel.ai/webrtc_sfu@2/laws/pool_room_cost_is_exact
-        hirsel.ai/webrtc_sfu@2/laws/pool_room_fault_closes_only_that_room
-        hirsel.ai/webrtc_sfu@2/laws/pool_signaling_loss_is_per_room
-        hirsel.ai/webrtc_sfu@2/laws/pool_timing_refusals
-        hirsel.ai/webrtc_sfu@2/laws/pool_unsubscribe_frees_down_tracks
-        hirsel.ai/webrtc_sfu@2/laws/pool_viewer_publish_refused
-        hirsel.ai/webrtc_sfu@2/laws/probe_padding_stays_in_budget
-        hirsel.ai/webrtc_sfu@2/laws/probe_pads_media_without_rtx
-        hirsel.ai/webrtc_sfu@2/laws/probe_ramps_to_top_layer
-        hirsel.ai/webrtc_sfu@2/laws/probe_resumes_paused_leg
-        hirsel.ai/webrtc_sfu@2/laws/quiet_speakers_fill_free_slots
-        hirsel.ai/webrtc_sfu@2/laws/reattach_to_higher_term_suspends_old_lease
-        hirsel.ai/webrtc_sfu@2/laws/red_recovers_bursty_loss_10
-        hirsel.ai/webrtc_sfu@2/laws/red_recovers_bursty_loss_20
-        hirsel.ai/webrtc_sfu@2/laws/red_steps_down_on_a_clean_leg
-        hirsel.ai/webrtc_sfu@2/laws/refused_room_streams_return_their_credit
-        hirsel.ai/webrtc_sfu@2/laws/relay_only_session
-        hirsel.ai/webrtc_sfu@2/laws/relay_plan_binds_the_seventeenth_allocation
-        hirsel.ai/webrtc_sfu@2/laws/repair_is_edge_local
-        hirsel.ai/webrtc_sfu@2/laws/repair_keeps_the_first_packet_at_high_rate
-        hirsel.ai/webrtc_sfu@2/laws/retained_sdp_is_priced
-        hirsel.ai/webrtc_sfu@2/laws/revoke_fence_schedules
-        hirsel.ai/webrtc_sfu@2/laws/revoke_stops_everything
-        hirsel.ai/webrtc_sfu@2/laws/room_stream_drain_linear
-        hirsel.ai/webrtc_sfu@2/laws/rooms_come_and_go_both_ways
-        hirsel.ai/webrtc_sfu@2/laws/rotation_survives_a_layer_switch
-        hirsel.ai/webrtc_sfu@2/laws/router_fills_units
-        hirsel.ai/webrtc_sfu@2/laws/router_maps_av1_targets
-        hirsel.ai/webrtc_sfu@2/laws/router_maps_vp9_layers
-        hirsel.ai/webrtc_sfu@2/laws/rsize_nack_is_answered_with_rtx
-        hirsel.ai/webrtc_sfu@2/laws/sdp_browser_offers
-        hirsel.ai/webrtc_sfu@2/laws/sdp_data_only
-        hirsel.ai/webrtc_sfu@2/laws/sdp_descriptor_on_av1_only
-        hirsel.ai/webrtc_sfu@2/laws/sdp_fingerprint_preference
-        hirsel.ai/webrtc_sfu@2/laws/sdp_fuzz_smuggling_and_roundtrip_property
-        hirsel.ai/webrtc_sfu@2/laws/sdp_negotiate_no_ice_credentials
-        hirsel.ai/webrtc_sfu@2/laws/sdp_opus_fmtp_per_section
-        hirsel.ai/webrtc_sfu@2/laws/sdp_opus_reused_section_announces_ssrc
-        hirsel.ai/webrtc_sfu@2/laws/sdp_parse_no_ice_pwd
-        hirsel.ai/webrtc_sfu@2/laws/sdp_parse_no_ice_ufrag
-        hirsel.ai/webrtc_sfu@2/laws/sdp_policy_interop
-        hirsel.ai/webrtc_sfu@2/laws/sdp_refusals
-        hirsel.ai/webrtc_sfu@2/laws/sdp_rfc_examples
-        hirsel.ai/webrtc_sfu@2/laws/sdp_write_no_ice_credentials
-        hirsel.ai/webrtc_sfu@2/laws/service_answers_over_the_room
-        hirsel.ai/webrtc_sfu@2/laws/sfu_dtls_fragments_to_the_session_mtu
-        hirsel.ai/webrtc_sfu@2/laws/sfu_srtp_startup_refusal_is_terminal
-        hirsel.ai/webrtc_sfu@2/laws/signaling_loss_fails_closed
-        hirsel.ai/webrtc_sfu@2/laws/silent_stream_moves_its_viewers
-        hirsel.ai/webrtc_sfu@2/laws/speaker_profile_scores
-        hirsel.ai/webrtc_sfu@2/laws/spoke_offers_reach_the_service_alone
-        hirsel.ai/webrtc_sfu@2/laws/ssrc_survives_switches
-        hirsel.ai/webrtc_sfu@2/laws/stale_term_ignored
-        hirsel.ai/webrtc_sfu@2/laws/stalled_turn_stream_releases_healthy_media
-        hirsel.ai/webrtc_sfu@2/laws/start_estimate_is_the_sessions
-        hirsel.ai/webrtc_sfu@2/laws/step_cost_is_never_negative
-        hirsel.ai/webrtc_sfu@2/laws/stopped_stream_is_not_priced
-        hirsel.ai/webrtc_sfu@2/laws/subscribe_announces_rtx_pair
-        hirsel.ai/webrtc_sfu@2/laws/subscribed_reports_reused_section
-        hirsel.ai/webrtc_sfu@2/laws/svc_budget_forwards_decodable_targets
-        hirsel.ai/webrtc_sfu@2/laws/svc_measures_the_forwarded_vp9_layers
-        hirsel.ai/webrtc_sfu@2/laws/two_peers_preserve_authenticated_ingress
-        hirsel.ai/webrtc_sfu@2/laws/unauthenticated_changes_nothing
-        hirsel.ai/webrtc_sfu@2/laws/unit_certificates_differ_in_serial
-        hirsel.ai/webrtc_sfu@2/laws/units_on_loopback
-        hirsel.ai/webrtc_sfu@2/laws/unpinned_node_refused
-        hirsel.ai/webrtc_sfu@2/laws/unsubscribe_bounds_forwarding
-        hirsel.ai/webrtc_sfu@2/laws/unwritable_turn_stream_keeps_healthy_media_moving
-        hirsel.ai/webrtc_sfu@2/signal/funded_room_client
-        hirsel.ai/webrtc_sfu@2/signal/funded_signal_pool
+        hirsel.ai/stun_ice@2/laws/binding_vectors
+        hirsel.ai/stun_ice@2/laws/full_connectivity
+        hirsel.ai/stun_ice@2/laws/ice_wire_fuzz_property
+        hirsel.ai/stun_ice@2/laws/lite_nat_rebinding
+        hirsel.ai/stun_ice@2/laws/lite_peer_signaling
+        hirsel.ai/stun_ice@2/laws/long_term_key_vectors
+        hirsel.ai/stun_ice@2/laws/minted_credentials
+        hirsel.ai/stun_ice@2/laws/optimized_codec_matches_reference_property
+        hirsel.ai/stun_ice@2/laws/stun_wire_fuzz_and_oracle_property
+        hirsel.ai/turn@2/laws/allocate_check_order
+        hirsel.ai/turn@2/laws/allocation_password_algorithm
+        hirsel.ai/turn@2/laws/bid_down_refused
+        hirsel.ai/turn@2/laws/capacity_sweep_client
+        hirsel.ai/turn@2/laws/capacity_sweep_relay
+        hirsel.ai/turn@2/laws/challenge_exchange
+        hirsel.ai/turn@2/laws/channel_rules
+        hirsel.ai/turn@2/laws/client_algorithm_choice
+        hirsel.ai/turn@2/laws/client_settings_before_transaction
+        hirsel.ai/turn@2/laws/expired_costs_no_derivation
+        hirsel.ai/turn@2/laws/lifetimes_exact
+        hirsel.ai/turn@2/laws/many_streams_and_channels_scale_without_linear_scans
+        hirsel.ai/turn@2/laws/nonce_bound_to_tuple
+        hirsel.ai/turn@2/laws/peer_policy
+        hirsel.ai/turn@2/laws/permissions_by_ip
+        hirsel.ai/turn@2/laws/quarantined_channels_count_against_cap
+        hirsel.ai/turn@2/laws/quota_and_capacity
+        hirsel.ai/turn@2/laws/relay_algorithm_offer
+        hirsel.ai/turn@2/laws/relay_settings_before_admission
+        hirsel.ai/turn@2/laws/retransmit_schedule
+        hirsel.ai/turn@2/laws/revoke_drops_paths
+        hirsel.ai/turn@2/laws/sim_relay_loss
+        hirsel.ai/turn@2/laws/stream_framing
+        hirsel.ai/turn@2/laws/supplied_challenge_tag
+        hirsel.ai/turn@2/laws/terminal_peer_refusals
+        hirsel.ai/turn@2/laws/transport_derivation_budgets
+        hirsel.ai/turn@2/laws/unauthenticated_trailers
+        hirsel.ai/turn@2/laws/unsupported_answers
+        hirsel.ai/turn@2/laws/userhash_vector
+        hirsel.ai/turn@2/laws/vopr_allocations_keep_their_tuple
+        hirsel.ai/webrtc_sfu@3/cascade/room_demand_matches_each_key
+        hirsel.ai/webrtc_sfu@3/laws/active_speaker_scores
+        hirsel.ai/webrtc_sfu@3/laws/allocation_drops_a_stream
+        hirsel.ai/webrtc_sfu@3/laws/attach_cost_is_exact
+        hirsel.ai/webrtc_sfu@3/laws/audio_claims_a_full_video_slab
+        hirsel.ai/webrtc_sfu@3/laws/audio_forward_gate
+        hirsel.ai/webrtc_sfu@3/laws/audio_forward_without_level
+        hirsel.ai/webrtc_sfu@3/laws/av1_across_units
+        hirsel.ai/webrtc_sfu@3/laws/below_window_arrival_requests_no_keyframe
+        hirsel.ai/webrtc_sfu@3/laws/bridge_ends_on_revoke
+        hirsel.ai/webrtc_sfu@3/laws/browser_feedback_reaches_bwe
+        hirsel.ai/webrtc_sfu@3/laws/cascade_directory_refuses_expired_fence
+        hirsel.ai/webrtc_sfu@3/laws/cascade_path_floor
+        hirsel.ai/webrtc_sfu@3/laws/cascade_wire_totality_property
+        hirsel.ai/webrtc_sfu@3/laws/congested_link_costs_its_rooms
+        hirsel.ai/webrtc_sfu@3/laws/demux_prefix
+        hirsel.ai/webrtc_sfu@3/laws/departures_free_subscriber_sections
+        hirsel.ai/webrtc_sfu@3/laws/doorbell_retries_after_refusal
+        hirsel.ai/webrtc_sfu@3/laws/duplicate_twcc_feedback_does_not_drive_bwe
+        hirsel.ai/webrtc_sfu@3/laws/dynacast_mask
+        hirsel.ai/webrtc_sfu@3/laws/e2ee_routes_on_clear_bytes
+        hirsel.ai/webrtc_sfu@3/laws/fanout_across_units
+        hirsel.ai/webrtc_sfu@3/laws/fanout_work_is_linear
+        hirsel.ai/webrtc_sfu@3/laws/fence_reaches_every_node
+        hirsel.ai/webrtc_sfu@3/laws/fence_table_acknowledgement_is_monotone
+        hirsel.ai/webrtc_sfu@3/laws/flexfec_churn_keeps_legs_sending
+        hirsel.ai/webrtc_sfu@3/laws/flexfec_recovers_drops_without_nack
+        hirsel.ai/webrtc_sfu@3/laws/forward_allocates_nothing
+        hirsel.ai/webrtc_sfu@3/laws/full_turn_stream_drops_before_first_byte
+        hirsel.ai/webrtc_sfu@3/laws/funded_link_hub
+        hirsel.ai/webrtc_sfu@3/laws/funded_pool_admits_declared_topology
+        hirsel.ai/webrtc_sfu@3/laws/glare_settles_in_one_round
+        hirsel.ai/webrtc_sfu@3/laws/idle_relay_waits_until_shutdown
+        hirsel.ai/webrtc_sfu@3/laws/impostor_hello_keeps_fence_waiting
+        hirsel.ai/webrtc_sfu@3/laws/initial_offer_replays_answer
+        hirsel.ai/webrtc_sfu@3/laws/initial_probes_retry_each_second
+        hirsel.ai/webrtc_sfu@3/laws/keyframe_interval_profile
+        hirsel.ai/webrtc_sfu@3/laws/keyframe_request_coalesces_across_subscribers
+        hirsel.ai/webrtc_sfu@3/laws/late_answer_goes_out_as_rtx
+        hirsel.ai/webrtc_sfu@3/laws/late_joiner_learns_publications
+        hirsel.ai/webrtc_sfu@3/laws/late_wakes_keep_the_probe_rate
+        hirsel.ai/webrtc_sfu@3/laws/link_loss_recovers
+        hirsel.ai/webrtc_sfu@3/laws/listed_node_hello_bound_to_pin
+        hirsel.ai/webrtc_sfu@3/laws/live_offer_adds_receive_section
+        hirsel.ai/webrtc_sfu@3/laws/media_queue_holds_the_unit_burst
+        hirsel.ai/webrtc_sfu@3/laws/one_copy_per_layer_per_node
+        hirsel.ai/webrtc_sfu@3/laws/pacer_holds_back_a_burst
+        hirsel.ai/webrtc_sfu@3/laws/partition_fence_fails_closed
+        hirsel.ai/webrtc_sfu@3/laws/peer_repair_profile
+        hirsel.ai/webrtc_sfu@3/laws/peer_session_profile
+        hirsel.ai/webrtc_sfu@3/laws/pool_empty_room_reclaimed
+        hirsel.ai/webrtc_sfu@3/laws/pool_ledger_reserves_what_fits
+        hirsel.ai/webrtc_sfu@3/laws/pool_over_rate_publisher_costs_its_room
+        hirsel.ai/webrtc_sfu@3/laws/pool_reopened_room_takes_no_stale_message
+        hirsel.ai/webrtc_sfu@3/laws/pool_revoke_waits_for_no_other_room
+        hirsel.ai/webrtc_sfu@3/laws/pool_room_cost_is_exact
+        hirsel.ai/webrtc_sfu@3/laws/pool_room_fault_closes_only_that_room
+        hirsel.ai/webrtc_sfu@3/laws/pool_signaling_loss_is_per_room
+        hirsel.ai/webrtc_sfu@3/laws/pool_timing_refusals
+        hirsel.ai/webrtc_sfu@3/laws/pool_unsubscribe_frees_down_tracks
+        hirsel.ai/webrtc_sfu@3/laws/pool_viewer_publish_refused
+        hirsel.ai/webrtc_sfu@3/laws/probe_padding_stays_in_budget
+        hirsel.ai/webrtc_sfu@3/laws/probe_pads_media_without_rtx
+        hirsel.ai/webrtc_sfu@3/laws/probe_ramps_to_top_layer
+        hirsel.ai/webrtc_sfu@3/laws/probe_resumes_paused_leg
+        hirsel.ai/webrtc_sfu@3/laws/quiet_speakers_fill_free_slots
+        hirsel.ai/webrtc_sfu@3/laws/reattach_to_higher_term_suspends_old_lease
+        hirsel.ai/webrtc_sfu@3/laws/red_recovers_bursty_loss_10
+        hirsel.ai/webrtc_sfu@3/laws/red_recovers_bursty_loss_20
+        hirsel.ai/webrtc_sfu@3/laws/red_steps_down_on_a_clean_leg
+        hirsel.ai/webrtc_sfu@3/laws/refused_room_streams_return_their_credit
+        hirsel.ai/webrtc_sfu@3/laws/relay_only_session
+        hirsel.ai/webrtc_sfu@3/laws/relay_plan_binds_the_seventeenth_allocation
+        hirsel.ai/webrtc_sfu@3/laws/repair_is_edge_local
+        hirsel.ai/webrtc_sfu@3/laws/repair_keeps_the_first_packet_at_high_rate
+        hirsel.ai/webrtc_sfu@3/laws/retained_sdp_is_priced
+        hirsel.ai/webrtc_sfu@3/laws/revoke_fence_schedules
+        hirsel.ai/webrtc_sfu@3/laws/revoke_stops_everything
+        hirsel.ai/webrtc_sfu@3/laws/room_stream_drain_linear
+        hirsel.ai/webrtc_sfu@3/laws/rooms_come_and_go_both_ways
+        hirsel.ai/webrtc_sfu@3/laws/rotation_survives_a_layer_switch
+        hirsel.ai/webrtc_sfu@3/laws/router_fills_units
+        hirsel.ai/webrtc_sfu@3/laws/router_maps_av1_targets
+        hirsel.ai/webrtc_sfu@3/laws/router_maps_vp9_layers
+        hirsel.ai/webrtc_sfu@3/laws/rsize_nack_is_answered_with_rtx
+        hirsel.ai/webrtc_sfu@3/laws/sdp_browser_offers
+        hirsel.ai/webrtc_sfu@3/laws/sdp_data_only
+        hirsel.ai/webrtc_sfu@3/laws/sdp_descriptor_on_av1_only
+        hirsel.ai/webrtc_sfu@3/laws/sdp_fingerprint_preference
+        hirsel.ai/webrtc_sfu@3/laws/sdp_fuzz_smuggling_and_roundtrip_property
+        hirsel.ai/webrtc_sfu@3/laws/sdp_negotiate_no_ice_credentials
+        hirsel.ai/webrtc_sfu@3/laws/sdp_opus_fmtp_per_section
+        hirsel.ai/webrtc_sfu@3/laws/sdp_opus_reused_section_announces_ssrc
+        hirsel.ai/webrtc_sfu@3/laws/sdp_parse_no_ice_pwd
+        hirsel.ai/webrtc_sfu@3/laws/sdp_parse_no_ice_ufrag
+        hirsel.ai/webrtc_sfu@3/laws/sdp_policy_interop
+        hirsel.ai/webrtc_sfu@3/laws/sdp_refusals
+        hirsel.ai/webrtc_sfu@3/laws/sdp_rfc_examples
+        hirsel.ai/webrtc_sfu@3/laws/sdp_write_no_ice_credentials
+        hirsel.ai/webrtc_sfu@3/laws/service_answers_over_the_room
+        hirsel.ai/webrtc_sfu@3/laws/sfu_dtls_fragments_to_the_session_mtu
+        hirsel.ai/webrtc_sfu@3/laws/sfu_srtp_startup_refusal_is_terminal
+        hirsel.ai/webrtc_sfu@3/laws/signaling_loss_fails_closed
+        hirsel.ai/webrtc_sfu@3/laws/silent_stream_moves_its_viewers
+        hirsel.ai/webrtc_sfu@3/laws/speaker_profile_scores
+        hirsel.ai/webrtc_sfu@3/laws/spoke_offers_reach_the_service_alone
+        hirsel.ai/webrtc_sfu@3/laws/ssrc_survives_switches
+        hirsel.ai/webrtc_sfu@3/laws/stale_term_ignored
+        hirsel.ai/webrtc_sfu@3/laws/stalled_turn_stream_releases_healthy_media
+        hirsel.ai/webrtc_sfu@3/laws/start_estimate_is_the_sessions
+        hirsel.ai/webrtc_sfu@3/laws/step_cost_is_never_negative
+        hirsel.ai/webrtc_sfu@3/laws/stopped_stream_is_not_priced
+        hirsel.ai/webrtc_sfu@3/laws/subscribe_announces_rtx_pair
+        hirsel.ai/webrtc_sfu@3/laws/subscribed_reports_reused_section
+        hirsel.ai/webrtc_sfu@3/laws/svc_budget_forwards_decodable_targets
+        hirsel.ai/webrtc_sfu@3/laws/svc_measures_the_forwarded_vp9_layers
+        hirsel.ai/webrtc_sfu@3/laws/two_peers_preserve_authenticated_ingress
+        hirsel.ai/webrtc_sfu@3/laws/unauthenticated_changes_nothing
+        hirsel.ai/webrtc_sfu@3/laws/unit_certificates_differ_in_serial
+        hirsel.ai/webrtc_sfu@3/laws/units_on_loopback
+        hirsel.ai/webrtc_sfu@3/laws/unpinned_node_refused
+        hirsel.ai/webrtc_sfu@3/laws/unsubscribe_bounds_forwarding
+        hirsel.ai/webrtc_sfu@3/laws/unwritable_turn_stream_keeps_healthy_media_moving
+        hirsel.ai/webrtc_sfu@3/signal/funded_room_client
+        hirsel.ai/webrtc_sfu@3/signal/funded_signal_pool
         hirsel.ai/webrtc_sfu_service@1/config/service_uses_only_configured_endpoints
         hirsel.ai/webrtc_sfu_service@1/main/room_place_serves_its_page_and_binds_only_its_own_clients
         hirsel.ai/webtransport@2/laws/abandoned_streams_return_their_credit
@@ -462,8 +466,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-5683294f
-          sha256: d948ca994e851081428606a76802daf3e5e62cc25d5bd78cb34c2663e32287f9
+          seed: bootstrap-ba8f7854
+          sha256: aa1277b933d418d4d3a3e29e94cbe07bc89ad52e72c4f48778049714205d484b
       - name: Select the installed Hirsel executable
         env:
           HIRSEL_ROOT: ${{ steps.hirsel.outputs.root }}

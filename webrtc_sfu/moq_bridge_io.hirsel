@@ -355,6 +355,7 @@ fn run(take s: Start) waits {
                     break
                 },
                 Error(Closed(_)) => return,
+                Error(..) => fail("webrtc_sfu: an answer is larger than its connection"),
             }
         }
         for _ in 0u32 .. plane.media_take {
