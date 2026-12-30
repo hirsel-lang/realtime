@@ -72,6 +72,7 @@ pub fn post_bridge(
         },
         Error(Full(_)) => Ok(false),
         Error(Closed(_)) => Error(NoParticipant),
+        Error(..) => fail("webrtc_sfu: a bridge order is larger than its connection"),
     }
 }
 
