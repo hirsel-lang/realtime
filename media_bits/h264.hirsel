@@ -17,7 +17,15 @@ pub type Fragment {
     last: bool
 }
 
-pub type RtpPayload = Single(Nal) | StapA(bool) | FuA(Fragment)
+pub type RtpPayload = Single(Nal) | StapA(StapUnits) | FuA(Fragment)
+
+// A walk over a STAP-A packet: where the next unit starts, the NRI that the
+// packet's header declares, and the highest NRI of the units so far.
+pub type StapUnits {
+    at: u64,
+    declared: u8,
+    highest: u8
+}
 
 pub type StapUnit {
     nal: Nal,
@@ -40,24 +48,19 @@ pub fn nal(unit: Bytes) -> Result[Nal, Error] {
     nal_octet(unit[0])
 }
 
-// Initialize at to 1 for a STAP-A packet. Call again with the updated offset.
-pub fn stap_next(packet: Bytes, mut at: u64) -> Result[Option[StapUnit], Error] {
+// The next unit of the packet for which `parse_rtp` returned `units`. Each call
+// checks one unit, and only None says that the whole packet is well formed:
+// keep back what the units gave until then, and drop it on an error.
+pub fn stap_next(packet: Bytes, mut units: StapUnits) -> Result[Option[StapUnit], Error] {
     let end = list.len(packet)
-    if end == 0 {
-        return Error(Truncated)
-    }
-    if (packet[0] & 159) != 24 || at == 0 || at > end {
-        return Error(InvalidNal)
-    }
-    if at == end {
+    let at = units.at
+    if at >= end {
+        // RFC 6184 section 5.7.1: the header carries the highest NRI of the units.
+        if units.highest != units.declared {
+            return Error(InvalidNal)
+        }
         return Ok(None)
     }
-    Ok(Some(stap_unit(packet, mut at)?))
-}
-
-// Needs 0 < at < list.len(packet).
-fn stap_unit(packet: Bytes, mut at: u64) -> Result[StapUnit, Error] {
-    let end = list.len(packet)
     if end - at < 2 {
         return Error(Truncated)
     }
@@ -71,10 +74,12 @@ fn stap_unit(packet: Bytes, mut at: u64) -> Result[StapUnit, Error] {
         return Error(Truncated)
     }
     let header = nal_octet(packet[start])?
-    at = start + size
-    Ok(StapUnit(nal: header, start: start, end: at))
+    units.at = start + size
+    units.highest = std.order.max(units.highest, header.reference)
+    Ok(Some(StapUnit(nal: header, start: start, end: start + size)))
 }
 
+// A STAP-A packet's units are unchecked until `stap_next` has returned them all.
 pub fn parse_rtp(packet: Bytes) -> Result[RtpPayload, Error] {
     let end = list.len(packet)
     if end == 0 {
@@ -106,20 +111,7 @@ pub fn parse_rtp(packet: Bytes) -> Result[RtpPayload, Error] {
         if end == 1 {
             return Error(Truncated)
         }
-        let mut at: u64 = 1
-        let mut idr = false
-        let mut reference: u8 = 0
-        while at < end {
-            let unit = stap_unit(packet, mut at)?
-            idr = idr || unit.nal.idr
-            if unit.nal.reference > reference {
-                reference = unit.nal.reference
-            }
-        }
-        if reference != header >> 5 {
-            return Error(InvalidNal)
-        }
-        return Ok(StapA(idr))
+        return Ok(StapA(StapUnits(at: 1, declared: header >> 5, highest: 0)))
     }
     if kind > 24 {
         return Error(UnsupportedPacket)

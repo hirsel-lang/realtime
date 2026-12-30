@@ -193,3 +193,21 @@ fn sync_maps_sender_report_to_wall_clock() -> Result[(), ()] {
     }
     Ok(())
 }
+
+/// bug: Hand the first units of a STAP-A packet to the decoder, or start a frame at them, when a later unit is damaged.
+/// oracle: RFC 6184 section 5.7.1 by hand: SPS at 3 to 5, PPS at 7 to 9, IDR slice at 11 to 14, so only 5, 9 and 14 bytes are whole packets.
+@test
+fn a_damaged_aggregate_delivers_none_of_its_units() -> Result[(), ()] {
+    let packet = b"\x78\x00\x02\x67\x42\x00\x02\x68\xce\x00\x03\x65\x88\x80"
+    for n in 1u64 .. list.len(packet) + 1 {
+        let whole = n == 5 || n == 9 || n == 14
+        let mut part: Bytes = list.new()
+        list.append(mut part, list.slice(packet, 0, n))
+        let starts = depack.starts(H264, part)
+        let assembled = depack.assemble(H264, [take part])
+        if starts != whole || result.is_ok(assembled) != whole {
+            fail("STAP-A cut to \(n) bytes")
+        }
+    }
+    Ok(())
+}

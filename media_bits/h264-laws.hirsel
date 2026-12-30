@@ -1,7 +1,19 @@
 fn invalid_rtp(payload: Bytes) {
-    if let Ok(_) = h264.parse_rtp(payload) {
-        fail("malformed H.264 RTP packet accepted")
+    match h264.parse_rtp(payload) {
+        Error(_) => return,
+        Ok(StapA(walk)) => {
+            let mut units = walk
+            loop {
+                match h264.stap_next(payload, mut units) {
+                    Error(_) => return,
+                    Ok(None) => break,
+                    Ok(Some(_)) => ()
+                }
+            }
+        },
+        Ok(Single(_) | FuA(_)) => ()
     }
+    fail("malformed H.264 RTP packet accepted")
 }
 
 /// bug: Mis-reconstruct a fragmented NAL header, miss an aggregation boundary, misread cropped SPS dimensions and PPS IDs, or refuse a parameter set followed by trailing zero bytes.
@@ -12,19 +24,19 @@ fn h264_rtp_parameter_sets() -> Result[(), ()] {
     // Constrained Baseline level 3, SPS 0 and PPS 0 with CAVLC.
     let packet =
         b"\x78\x00\x10\x67\x42\xc0\x1e\x8c\x8d\x40\xf8\x63\xd4\x44\x03\xc2\x21\x1a\x80\x00\x04\x68\xce\x3c\x80"
-    if let StapA(false) = result.unwrap(h264.parse_rtp(packet)) {} else {
+    let StapA(walk) = result.unwrap(h264.parse_rtp(packet)) else {
         fail("captured SPS/PPS aggregation header")
     }
-    let mut at: u64 = 1
-    let seq_unit = option.unwrap(result.unwrap(h264.stap_next(packet, mut at)))
-    let pic_unit = option.unwrap(result.unwrap(h264.stap_next(packet, mut at)))
+    let mut units = walk
+    let seq_unit = option.unwrap(result.unwrap(h264.stap_next(packet, mut units)))
+    let pic_unit = option.unwrap(result.unwrap(h264.stap_next(packet, mut units)))
     if seq_unit.nal.kind != 7
         || seq_unit.start != 3
         || seq_unit.end != 19
         || pic_unit.nal.kind != 8
         || pic_unit.start != 21
         || pic_unit.end != 25
-        || at != 25 {
+        || option.is_some(result.unwrap(h264.stap_next(packet, mut units))) {
         fail("captured STAP-A element lengths")
     }
     let seq = result.unwrap(h264.parse_sps(list.slice(packet, seq_unit.start, seq_unit.end)))
@@ -109,5 +121,7 @@ fn h264_rtp_parameter_sets() -> Result[(), ()] {
     invalid_rtp(b"\x7c\xc5")
     invalid_rtp(b"\x78\x00\x02\x65")
     invalid_rtp(b"\x78\x00\x01\x7c")
+    // The header's NRI is the highest of the units': 2 over units of 3.
+    invalid_rtp(b"\x58\x00\x01\x68\x00\x01\x65")
     Ok(())
 }

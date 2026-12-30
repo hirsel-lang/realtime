@@ -362,6 +362,23 @@ fn check_h264_units() {
         0,
         "H.264 IDR without parameter sets",
     )
+    // The same parameter sets before a unit that is cut short: none of them count.
+    let mut cut = clone(sets)
+    list.append(mut cut, b"\x00\x05\x65\x88")
+    let mut untouched = unit.parameter_sets()
+    if !result.is_err(unit.h264(cut, false, true, untouched))
+        || !result.is_err(unit.h264_sent(mut untouched, cut)) {
+        fail("H.264 aggregate with a cut unit accepted")
+    }
+    expect_unit(
+        result.unwrap(unit.h264(idr, false, true, untouched)),
+        true,
+        false,
+        false,
+        0xffffffff,
+        0,
+        "H.264 IDR after a refused aggregate",
+    )
     // The second NAL of that IDR access unit: first_mb_in_slice 10
     // '0001011', slice_type 7, PPS 0. Only a NAL starts, not an access unit.
     expect_unit(

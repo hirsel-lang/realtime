@@ -204,6 +204,7 @@ jobs:
         hirsel.ai/rtp@1/net/inherent_loss_does_not_collapse
         hirsel.ai/rtp@1/net/nack_recovery_under_loss
         hirsel.ai/rtp@1/net/policer_converges_to_policed_rate
+        hirsel.ai/rtp_jitter@1/laws/a_damaged_aggregate_delivers_none_of_its_units
         hirsel.ai/rtp_jitter@1/laws/chromium_reassembly_matches_str0m
         hirsel.ai/rtp_jitter@1/laws/holes_release_on_time
         hirsel.ai/rtp_jitter@1/laws/reorder_and_loss_deliver_exactly_the_whole_frames
