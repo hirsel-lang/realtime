@@ -1,7 +1,7 @@
 // A free loopback port the OS picks, lowered so `base + 5` stays a port: the law's
 // TURN, media and relay ports are `base` through `base + 5`.
 // The probe is a wildcard TCP listener because the TURN TCP listener takes `base` on 0.0.0.0.
-fn free_base(parent: Net) -> Result[u16, String] waits {
+fn free_base(parent: Net) -> Result[u16, String] {
     let probe = Addr(ip: V4(0, 0, 0, 0), port: 0)
     let (
         take _probe,
@@ -14,7 +14,7 @@ fn free_base(parent: Net) -> Result[u16, String] waits {
 }
 
 // The room listener's port, picked by the OS.
-fn free_listen(parent: Net) -> Result[u16, String] waits {
+fn free_listen(parent: Net) -> Result[u16, String] {
     let probe = Addr(ip: V4(127, 0, 0, 1), port: 0)
     let (
         take _probe,
@@ -24,7 +24,7 @@ fn free_listen(parent: Net) -> Result[u16, String] waits {
 }
 
 @test
-fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(), String] waits {
+fn service_uses_only_configured_endpoints(parent: Net, clock: Clock) -> Result[(), String] {
     let base = free_base(parent)?
     let listen = free_listen(parent)?
     let mut s = defaults()

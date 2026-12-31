@@ -25,7 +25,7 @@ const SENT_SSRC: u32 = 0x11223344
 
 const SENT_SEQ: u16 = 7
 
-fn say(out: Stdout, tag: String, b: Bytes) waits {
+fn say(out: Stdout, tag: String, b: Bytes) {
     let mut line = string.from(tag)
     if list.len(b) != 0 {
         string.push(mut line, " ")
@@ -35,7 +35,7 @@ fn say(out: Stdout, tag: String, b: Bytes) waits {
     result.unwrap(stdout.write(out, line))
 }
 
-fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -44,7 +44,7 @@ fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
 }
 
 /// The next datagram before `until`, or None at the deadline.
-fn arrive(mut socket: UdpSocket, until: Until, mut data: Bytes) -> Option[Addr] waits {
+fn arrive(mut socket: UdpSocket, until: Until, mut data: Bytes) -> Option[Addr] {
     list.clear(mut data)
     let mut packets: List[UdpPacket] = list.with_capacity(1)
     match host.udp_recv(mut socket, mut data, mut packets, until) {
@@ -147,7 +147,7 @@ fn first_hello(
     cookie: Option[dtls.CookiePolicy],
     mut data: Bytes,
     deadline: u64,
-) -> Addr waits {
+) -> Addr {
     loop {
         let Some(from) = arrive(mut socket, At(clock, deadline), mut data) else {
             fail("no ClientHello")
@@ -164,7 +164,7 @@ fn first_hello(
     }
 }
 
-pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(), Exit] {
     let client = argument(a, 0) == "client"
     let port: u16 = result.unwrap(int.parse(argument(a, 1)))
     let mut c = dtls.defaults()

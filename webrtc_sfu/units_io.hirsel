@@ -73,7 +73,7 @@ pub fn set_keyframe_min(mut u: Unit, interval_ns: u64) {
 
 // A partial send commits only its accepted prefix. Keep every other wake pending
 // so a refused write can retry on the next turn, even without another post.
-fn doorbells(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
+fn doorbells(mut u: Unit, clock: Clock, mut sock: UdpSocket) {
     if u.rung == 0 {
         return
     }
@@ -107,7 +107,7 @@ pub fn turn(
     clock: Clock,
     mut sock: UdpSocket,
     until: u64,
-) -> Result[Option[u64], router.RouterError] waits {
+) -> Result[Option[u64], router.RouterError] {
     let start = host.mono_ns(clock)
     take_control(mut u, start)
     take_media(mut u, start)
@@ -144,7 +144,7 @@ fn copy_out(rx: Bytes, at: u64, len: u64) -> Bytes {
 }
 
 /// Send doorbells before media. Each send gets its own deadline.
-pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
+pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) {
     doorbells(mut u, clock, mut sock)
     let n = ready(mut u)
     if n != 0 {
@@ -178,7 +178,7 @@ pub fn send(mut u: Unit, clock: Clock, mut sock: UdpSocket) waits {
     }
 }
 
-fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64) waits {
+fn singly(mut u: Unit, clock: Clock, mut sock: UdpSocket, deadline: u64, n: u64) {
     for _ in 0u64 .. n {
         if ready(mut u) == 0 {
             return
@@ -221,7 +221,7 @@ pub fn run(
     clock: Clock,
     mut sock: UdpSocket,
     turns: u64,
-) -> Result[(), router.RouterError] waits {
+) -> Result[(), router.RouterError] {
     let mut wake: Option[u64] = None
     for _ in 0u64 .. turns {
         let now = host.mono_ns(clock)
@@ -242,7 +242,7 @@ pub fn call(
     clock: Clock,
     mut sock: UdpSocket,
     take c: router.Change,
-) -> Result[router.Answer, router.RouterError] waits {
+) -> Result[router.Answer, router.RouterError] {
     let now = host.mono_ns(clock)
     let room = router.change_room(c)
     begin(mut u, now, take c)?

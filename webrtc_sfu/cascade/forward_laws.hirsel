@@ -476,7 +476,7 @@ type K3EdgeBStats: send {
     paused_after_delay: bool
 }
 
-fn k3_home_task(take cfg: K3HomeCfg) -> K3HomeStats waits {
+fn k3_home_task(take cfg: K3HomeCfg) -> K3HomeStats {
     let K3HomeCfg(
         clock: clock,
         socket: take given,
@@ -592,7 +592,7 @@ fn k3_home_task(take cfg: K3HomeCfg) -> K3HomeStats waits {
     stats
 }
 
-fn k3_edge_a_task(take cfg: K3EdgeACfg) -> K3EdgeAStats waits {
+fn k3_edge_a_task(take cfg: K3EdgeACfg) -> K3EdgeAStats {
     let K3EdgeACfg(
         clock: clock,
         socket: take given,
@@ -765,7 +765,7 @@ fn k3_edge_a_task(take cfg: K3EdgeACfg) -> K3EdgeAStats waits {
     stats
 }
 
-fn k3_edge_b_task(take cfg: K3EdgeBCfg) -> K3EdgeBStats waits {
+fn k3_edge_b_task(take cfg: K3EdgeBCfg) -> K3EdgeBStats {
     let K3EdgeBCfg(
         clock: clock,
         socket: take given,
@@ -997,7 +997,7 @@ fn k3_edge_b_task(take cfg: K3EdgeBCfg) -> K3EdgeBStats waits {
 /// + `cascade.CascadeAdapter`. A score for the second audio publication crosses both
 /// links and changes only that publication on the receiving edge.
 @test
-fn one_copy_per_layer_per_node(tasks: Tasks) -> Result[(), ()] waits {
+fn one_copy_per_layer_per_node(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(303), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1141,7 +1141,7 @@ type ShaperCfg: send {
     end_ns: u64
 }
 
-fn shaper_task(take cfg: ShaperCfg) -> u64 waits {
+fn shaper_task(take cfg: ShaperCfg) -> u64 {
     let ShaperCfg(
         clock: clock,
         sock_home: take sh,
@@ -1236,7 +1236,7 @@ type K7EdgeStats: send {
     enc2: u64
 }
 
-fn k7_home_task(take cfg: K3HomeCfg) -> K7HomeStats waits {
+fn k7_home_task(take cfg: K3HomeCfg) -> K7HomeStats {
     let K3HomeCfg(
         clock: clock,
         socket: take given,
@@ -1435,7 +1435,7 @@ type K7EdgeCfg: send {
     seed: u64
 }
 
-fn k7_edge_task(take cfg: K7EdgeCfg) -> K7EdgeStats waits {
+fn k7_edge_task(take cfg: K7EdgeCfg) -> K7EdgeStats {
     let K7EdgeCfg(
         clock: clock,
         socket: take given,
@@ -1537,7 +1537,7 @@ fn k7_edge_task(take cfg: K7EdgeCfg) -> K7EdgeStats waits {
 /// ceiling 1 allows both encoding 0 and encoding 1 and sheds 2, and link B keeps
 /// `max_encoding == 3`, `shed == 0`, and delivers every layer (0, 1, 2).
 @test
-fn congested_link_costs_its_rooms(tasks: Tasks) -> Result[(), ()] waits {
+fn congested_link_costs_its_rooms(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(707), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 10 * MS

@@ -845,7 +845,7 @@ pub fn send_staged(
     mut sock: UdpSocket,
     deadline: u64,
     limit: u64,
-) -> u64 waits {
+) -> u64 {
     let n = order.min(list.len(hub.send.tx), limit)
     if n == 0 {
         return 0
@@ -902,7 +902,7 @@ pub fn drive_links(
     mut sock: UdpSocket,
     until: u64,
     mut out: List[LinkEvent],
-) -> Result[(), NetError] waits {
+) -> Result[(), NetError] {
     if list.len(hub.send.tx) != 0 {
         let _ = send_staged(mut hub, clock, mut sock, until, 0xffffffffffffffff)
     }

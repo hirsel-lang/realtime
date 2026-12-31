@@ -1,4 +1,4 @@
-fn verify_relocation(payload: u64, expected_growth: u64) waits {
+fn verify_relocation(payload: u64, expected_growth: u64) {
     let base = payload - 10
     let mut tracks: List[mp4.MuxTrack] = list.with_capacity(1)
     list.push(mut tracks, mux_test_track(base))
@@ -129,7 +129,7 @@ fn verify_sidx() {
 /// bug: Leave absolute chunk offsets unchanged when moving moov, overflow stco, or misplace indexed segment ranges.
 /// oracle: ISO/IEC 14496-12 offset arithmetic and FFmpeg global_sidx on Mozilla's avc-2bytes-nalu.mp4.
 @test
-fn relocate_vod_and_segment_index() -> Result[(), ()] waits {
+fn relocate_vod_and_segment_index() -> Result[(), ()] {
     verify_relocation(10, 0)
     verify_relocation(4294967259, 8)
     verify_sidx()

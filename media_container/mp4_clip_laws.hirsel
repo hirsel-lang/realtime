@@ -1,7 +1,7 @@
 /// bug: Cut at a sync-marked non-IDR access unit or copy the wrong byte ranges.
 /// oracle: AVC NAL unit types and ISO BMFF timing, using Mozilla's two-byte avcC configuration.
 @test
-fn clip_vod_uses_preceding_idr() -> Result[(), ()] waits {
+fn clip_vod_uses_preceding_idr() -> Result[(), ()] {
     let mut track = mux_test_track(0)
     list.clear(mut track.samples)
     track.timescale = 1000

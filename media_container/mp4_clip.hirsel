@@ -340,8 +340,8 @@ fn idr_sample(
     codec: u32,
     width: u64,
     mut budget: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[bool, ClipError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[bool, ClipError] {
     if width == 0 {
         return Ok(true)
     }
@@ -397,8 +397,8 @@ fn clip_key(
     map: Timeline,
     request: u64,
     nal_limit: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[(u64, u64, u64), ClipError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[(u64, u64, u64), ClipError] {
     let movie = vod.movie
     let track = vod.tracks[index].info
     if request < map.delay {
@@ -545,8 +545,8 @@ pub fn clip_vod(
     start_ms: u64,
     end_ms: u64,
     limits: ClipLimits,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[RemuxPlan, ClipError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[RemuxPlan, ClipError] {
     if start_ms >= end_ms {
         return Error(InvalidWindow)
     }

@@ -271,7 +271,7 @@ fn vod_fixture() -> Bytes {
 /// bug: Reads mdat during probe, applies the first chunk offset to the wrong track, or loses composition time and AAC priming.
 /// oracle: FFmpeg HEVC/AAC VOD mux and ffprobe stream, packet and edit metadata.
 @test
-fn sparse_vod_sample_tables() -> Result[(), ()] waits {
+fn sparse_vod_sample_tables() -> Result[(), ()] {
     let movie = vod_fixture()
     let moov_at = 2147483648u64
     let size = moov_at + list.len(movie)
@@ -447,7 +447,7 @@ fn sparse_webm_fixture() -> Bytes {
     take prefix
 }
 
-fn sparse_webm_tracks() waits {
+fn sparse_webm_tracks() {
     let bytes_before_cluster = sparse_webm_fixture()
     let limits = probe.Limits(metadata_bytes: 4096, top_elements: 6, tracks: 2)
     let parsed = result
@@ -490,7 +490,7 @@ fn sparse_webm_tracks() waits {
 
 /// A file put together from RFC 9559. Its first CuePoint gives the time after the two positions
 /// that it belongs to, and its last block is the last five bytes of the file.
-fn sparse_webm_cues() waits {
+fn sparse_webm_cues() {
     let mut file: Bytes = list.with_capacity(171)
     // The EBML header, and a Segment of 123 bytes whose body starts at 48.
     list.append(
@@ -512,7 +512,7 @@ fn sparse_webm_cues() waits {
         mut file,
         b"\x1f\x43\xb6\x75\x8b\xe7\x81\x05\xa3\x86\x81\x00\x00\x80\xfc\xfe\x1f\x43\xb6\x75\x8b\xe7\x82\x01\x09\xa3\x85\x81\x00\x00\x80\xfd",
     )
-    let read = scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] waits {
+    let read = scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
         if at > list.len(file) || n > list.len(file) - at {
             fail("WebM probe read past the end of the file")
         }

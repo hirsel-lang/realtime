@@ -80,7 +80,7 @@ fn n3_offer(publisher: bool) -> Bytes {
     take offer
 }
 
-fn n3_units(net: Net, clock: Clock, mut homes: List[Addr]) -> List[N3Unit] waits {
+fn n3_units(net: Net, clock: Clock, mut homes: List[Addr]) -> List[N3Unit] {
     let plane = units.Plane(
         inflight: signal.DEFAULT_FUNDING.inflight,
         rooms: int.narrow(N3_ROOMS),
@@ -141,7 +141,7 @@ fn n3_setup_call(mut pool: List[N3Unit], take change: router.Change) -> router.A
     fail("N3 setup call did not finish")
 }
 
-fn n3_room(mut pool: List[N3Unit], net: Net, home: Addr, k: u64, r: u64) -> N3Room waits {
+fn n3_room(mut pool: List[N3Unit], net: Net, home: Addr, k: u64, r: u64) -> N3Room {
     let room = option.unwrap(units.next_room(mut pool[0].unit))
     let _ = n3_setup_call(mut pool, Open(room: room, limits: N3_ROOM))
     let mut clients: List[N3Peer] = list.with_capacity(4)
@@ -223,7 +223,7 @@ fn n3_packet(
     mid: Bytes,
     prefix: Option[u8],
     payload: Bytes,
-) waits {
+) {
     let mut ext = rtp.ext.writer()
     let mut map = rtp.ext.map(OneOnly)
     result.unwrap(rtp.ext.bind(mut map, 1, Mid))
@@ -244,7 +244,7 @@ fn n3_packet(
     }
 }
 
-fn n3_send(mut room: N3Room, clock: Clock, slot: u64, index: u64) waits {
+fn n3_send(mut room: N3Room, clock: Clock, slot: u64, index: u64) {
     let step = slot + index % N3_TICKS
     let to = room.home
     if (slot + index / N3_UNITS) % 2 == 0 {
@@ -302,7 +302,7 @@ fn n3_send(mut room: N3Room, clock: Clock, slot: u64, index: u64) waits {
     }
 }
 
-fn n3_receive(mut client: N3Peer, clock: Clock, mut data: Bytes, mut batch: List[UdpPacket]) waits {
+fn n3_receive(mut client: N3Peer, clock: Clock, mut data: Bytes, mut batch: List[UdpPacket]) {
     list.clear(mut data)
     list.clear(mut batch)
     let count = match host.udp_recv(
@@ -353,11 +353,11 @@ fn n3_receive(mut client: N3Peer, clock: Clock, mut data: Bytes, mut batch: List
     }
 }
 
-fn n3_turn(mut worker: N3Unit, clock: Clock, until: u64) waits {
+fn n3_turn(mut worker: N3Unit, clock: Clock, until: u64) {
     let _ = result.unwrap(units.turn(mut worker.unit, clock, mut worker.sock, until))
 }
 
-fn n3_turns(mut pool: List[N3Unit], clock: Clock, wall: Clock, mut slowest: u64) waits {
+fn n3_turns(mut pool: List[N3Unit], clock: Clock, wall: Clock, mut slowest: u64) {
     for i in 1u64 .. N3_UNITS + 1 {
         let k = i % N3_UNITS
         let until = host.mono_ns(clock) + 1
@@ -371,7 +371,7 @@ fn n3_metric(mut line: String, key: String, value: u64) {
     string.push(mut line, "\(key)\(value)\n")
 }
 
-pub fn main(tasks: Tasks, wall: Clock, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(tasks: Tasks, wall: Clock, out: Stdout) -> Result[(), Exit] {
     let (net, clock, take sim) = sim_net(tasks, 3039)
     let mut homes: List[Addr] = list.with_capacity(N3_UNITS)
     let mut pool = n3_units(net, clock, mut homes)

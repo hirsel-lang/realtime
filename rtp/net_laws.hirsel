@@ -43,7 +43,7 @@ fn stamp(index: u64) -> u32 {
     int.truncate(index * 1800)
 }
 
-fn send_one(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn send_one(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -59,7 +59,7 @@ type Sender: send {
 }
 
 // The sender: history, RTX and pacer. It answers how many repairs it sent.
-fn sender(take end: Sender) -> u64 waits {
+fn sender(take end: Sender) -> u64 {
     let Sender(socket: take owned, clock) = take end
     let mut socket = take owned
     let mut sent: history.History[Bytes] = result.unwrap(history.history(128, 2000 * MS))
@@ -229,7 +229,7 @@ fn scripted_loss(repair: bool, index: u64, attempt: u64) -> bool {
 }
 
 // The receiver: Losses, and a NACK writer.
-fn receiver(take end: Receiver) -> Log waits {
+fn receiver(take end: Receiver) -> Log {
     let Receiver(socket: take owned, clock, scripted) = take end
     let mut socket = take owned
     let config = loss.NackConfig(window: 128, retry_ns: 100 * MS, tries: 3, max_age_ns: 2000 * MS)
@@ -348,7 +348,7 @@ fn receiver(take end: Receiver) -> Log waits {
     Log(delivered, asked, times)
 }
 
-fn run(tasks: Tasks, config: std.sim.udp.Config, seed: u64, scripted: bool) -> (u64, Log) waits {
+fn run(tasks: Tasks, config: std.sim.udp.Config, seed: u64, scripted: bool) -> (u64, Log) {
     let (network, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(seed, 0, 0)
     let server = std.sim.udp.Server(
@@ -408,7 +408,7 @@ fn asked_as_scheduled(log: Log, k: u64) -> bool {
 /// bug: Leave a gap unrepaired (no NACK, a repair never sent, a lost repair never retried), ask again before retry_ns or past tries, ask for an index already held, repair with a different OSN, timestamp or payload, or miss a last packet a later one reveals.
 /// oracle: The fixed schedule, by hand. Packet k leaves at 20k ms and arrives 40 ms later; a NACK and its repair take 40 ms each way. 10 is revealed by 11 at 260 and asked once (repair at 340). 20 is revealed by 21 at 460 and asked at 460, 560 and 660 (retry_ns 100 ms); its third repair arrives at 740. 30 is revealed by 31 at 660, asked at 660, 760 and 860, and dropped after tries 3. 49 is revealed by sentinel 50 at 1040 and asked once. Eight repairs are sent, every index but 30 arrives exactly once, and nothing else is asked for.
 @test
-fn nack_recovery_under_loss(tasks: Tasks) -> Result[(), ()] waits {
+fn nack_recovery_under_loss(tasks: Tasks) -> Result[(), ()] {
     let (repairs, log) = run(tasks, link(0), 2477, true)
     let mut k = 0u64
     while k < PACKETS {
@@ -497,7 +497,7 @@ pub type Targets: send {
 
 // The sender: a source that offers one packet every offer_ns and admits what the target allows,
 // the TWCC send log, the estimator, and the pacer with its probes.
-fn cc_sender(take end: CcSender) -> Targets waits {
+fn cc_sender(take end: CcSender) -> Targets {
     let CcSender(socket: take owned, clock, to, offer_ns, want_bps, run_ns) = take end
     let mut socket = take owned
     let m = transport_map()
@@ -648,7 +648,7 @@ type Bottleneck: send {
 // The bottleneck: 1 Mbit/s (8 us per byte), first in first out, at most 100
 // packets held. Every 1 ms of the last 5 s it samples the queueing delay, the
 // time until what the queue holds has left.
-fn bottleneck(take end: Bottleneck) -> List[u64] waits {
+fn bottleneck(take end: Bottleneck) -> List[u64] {
     let Bottleneck(socket: take owned, clock) = take end
     let mut socket = take owned
     let mut queue: List[Bytes] = list.with_capacity(100)
@@ -738,7 +738,7 @@ type CcReceiver: send {
 
 // The receiver: the TWCC receive log, feedback every 100 ms, and the media
 // bytes that arrive in the last 5 s.
-fn cc_receiver(take end: CcReceiver) -> u64 waits {
+fn cc_receiver(take end: CcReceiver) -> u64 {
     let CcReceiver(socket: take owned, clock, run_ns) = take end
     let mut socket = take owned
     let m = transport_map()
@@ -814,7 +814,7 @@ fn p95(mut xs: List[u64]) -> u64 {
 /// bug: Never back off on a full bottleneck (a detector that misses the growing queue, a decrease that never lands, a loss rule that never lowers), fail to ramp up to the link (no probe, or a probe result that never raises the target), or a pacer that bursts or is disconnected from the target.
 /// oracle: The scenario's capacity, 1 Mbit/s, gives the target band 0.7 to 1.1 Mbit/s and the goodput floor; 10 s and 200 ms are acceptance thresholds.
 @test
-fn congestion_backoff(tasks: Tasks) -> Result[(), ()] waits {
+fn congestion_backoff(tasks: Tasks) -> Result[(), ()] {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 20 * MS
     let (network, take port) = provide.net(bytes 1048576)
@@ -902,7 +902,7 @@ type Policer: send {
 // A policer at rate_bps with no queue: a token bucket four 1,220-byte packets
 // deep forwards a packet at once if it holds the packet's bits and drops it
 // otherwise.
-fn policer(take end: Policer) waits {
+fn policer(take end: Policer) {
     let Policer(socket: take owned, clock, rate_bps, run_ns) = take end
     let mut socket = take owned
     // Bits times 10^9, so a nanosecond adds rate_bps.
@@ -955,7 +955,7 @@ const POLICED_RUN_NS: u64 = 30000000000
 /// bug: A loss estimate that never limits the target (loss ignored, so the target follows the delay estimate, which a policer with no queue never stops), a probe sent while the loss estimate is decreasing (its result resets the estimate to A), or an estimate that sinks below the acknowledged rate under the loss the policer causes.
 /// oracle: The configured policer rate R = 1.5 Mbit/s and RTP-9's constants: 0.85 R is the delay estimate's decrease factor applied to R, 1.3 R is the loss estimate's MaxIncreaseFactor over R; 10 s is the settle threshold.
 @test
-fn policer_converges_to_policed_rate(tasks: Tasks) -> Result[(), ()] waits {
+fn policer_converges_to_policed_rate(tasks: Tasks) -> Result[(), ()] {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 20 * MS
     let (network, take port) = provide.net(bytes 1048576)
@@ -1031,7 +1031,7 @@ const LOSSY_OFFER_NS: u64 = 2400000
 /// bug: A loss estimate that treats steady random loss as congestion, so the target sinks below what the source offers on a link with room: an instant upper bound that applies below the 5% loss offset, or a rule that lowers the target whenever a share of packets is lost (the classic rule RTP-9 replaced, which settles near 0.8 Mbit/s here).
 /// oracle: The configured source rate, 4 Mbit/s, on a link with no bottleneck and 3% independent loss each way; 0.9 of the source rate and the 10 s settle time are acceptance thresholds.
 @test
-fn inherent_loss_does_not_collapse(tasks: Tasks) -> Result[(), ()] waits {
+fn inherent_loss_does_not_collapse(tasks: Tasks) -> Result[(), ()] {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 20 * MS
     config.loss = std.sim.udp.Loss(good_to_bad: 0, bad_to_good: 0, good_loss: 30000, bad_loss: 0)

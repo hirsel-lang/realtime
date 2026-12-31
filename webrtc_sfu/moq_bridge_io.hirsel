@@ -109,7 +109,7 @@ pub fn start(
     total: u16,
     grant: u64,
     until: u64,
-) -> Result[Running, StartError] waits {
+) -> Result[Running, StartError] {
     moq.check_limits(listener.moq) ?=> |take key| Setting(take key)
     let price = listener_bytes(listener, plane, queues, total)
     if price > grant {
@@ -166,7 +166,7 @@ fn bind(
     q: units.MediaQueues,
     plane: units.Plane,
     total: u16,
-) -> Result[Bound, StartError] waits {
+) -> Result[Bound, StartError] {
     let BridgeLink(
         bind: at,
         config: cfg,
@@ -280,7 +280,7 @@ fn bind(
     ))
 }
 
-fn run(take s: Start) waits {
+fn run(take s: Start) {
     let Start(
         listener: take l,
         hello: take report,
@@ -398,7 +398,7 @@ fn ring(
     timeout: u64,
     doors: List[units.Doors],
     mut rung: u64,
-) waits {
+) {
     if rung == 0 {
         return
     }
@@ -575,7 +575,7 @@ pub fn send(
     mut socket: UdpSocket,
     deadline: u64,
     limit: u64,
-) -> u64 waits {
+) -> u64 {
     let n = order.min(list.len(b.send.tx), limit)
     if n == 0 {
         return 0

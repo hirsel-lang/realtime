@@ -30,7 +30,7 @@ fn refused_why(
     None
 }
 
-fn ledger_run(net: Net, clock: Clock) waits {
+fn ledger_run(net: Net, clock: Clock) {
     let session = peer.PeerLimits(
         sections: 8,
         down_tracks: 4,
@@ -296,7 +296,7 @@ fn virtual_ledger() {
 /// it; a leave returns `per_session`; closing a returns its share on each unit, and d
 /// then opens.
 @test
-fn pool_ledger_reserves_what_fits(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn pool_ledger_reserves_what_fits(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 34500)
     ledger_run(net, clock)
     virtual_ledger()

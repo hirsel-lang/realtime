@@ -39,7 +39,7 @@ fn browser_offer() -> Bytes {
 
 // Incarnation 1 at revision 5: the service and the subscriber, peer 1, admitted on
 // unit 0 and publishing.
-fn subscriber_room(net: Net, clock: Clock) -> Sig waits {
+fn subscriber_room(net: Net, clock: Clock) -> Sig {
     let mut r = adapter_room(net, clock, 16000, Continued)
     enter_room(mut r, Part(inc_of(1), 5, Complete(None), true))
     enter_room(mut r, Joined(YOU, anon_caller()))
@@ -61,7 +61,7 @@ fn join_at(mut r: Sig, p: u32, revision: u64) {
 }
 
 // Peer `p` offers; its session is built on its home unit and admitted.
-fn offer_from(mut r: Sig, p: u32) waits {
+fn offer_from(mut r: Sig, p: u32) {
     say_as(mut r, p, Offer(1, browser_offer()))
     serve_builds(mut r)
     until_idle(mut r)
@@ -73,7 +73,7 @@ fn live_of(r: Sig, m: Member) -> u64 {
 
 // The publisher's packet on the SSRC of its own down-track from the subscriber makes
 // one re-offer; a wrong answer leaves the admission live until the peer explicitly leaves.
-fn refuse_reoffer(mut r: Sig, p: u32) waits {
+fn refuse_reoffer(mut r: Sig, p: u32) {
     let m = seat_of_peer(r, p)
     let (ssrc, _) = down_track(r, p, SUBSCRIBER)
     let clash = tagged(mut r.h.peers[m.index].c.cs, ssrc, 7, mark_for(p))
@@ -103,7 +103,7 @@ fn refuse_reoffer(mut r: Sig, p: u32) waits {
     }
 }
 
-fn churn_run(net: Net, clock: Clock) waits {
+fn churn_run(net: Net, clock: Clock) {
     let mut r = subscriber_room(net, clock)
     let sub = seat_of_peer(r, SUBSCRIBER)
     let PublicationId(own) = pub_for(r, SUBSCRIBER)
@@ -185,7 +185,7 @@ fn churn_run(net: Net, clock: Clock) waits {
     close_hall(take h)
 }
 
-fn late_join_run(net: Net, clock: Clock) waits {
+fn late_join_run(net: Net, clock: Clock) {
     let mut r = subscriber_room(net, clock)
     let PublicationId(id) = pub_for(r, SUBSCRIBER)
     join_at(mut r, 2, 6)
@@ -228,7 +228,7 @@ fn late_join_run(net: Net, clock: Clock) waits {
 /// after the departure, `Unpublished(id)` goes to the room exactly once, and peer 1's
 /// later `Unsubscribe(id)` receives only the matching refusal.
 @test
-fn departures_free_subscriber_sections(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn departures_free_subscriber_sections(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     churn_run(net, clock)
     result.unwrap(task.join(take served))
@@ -241,7 +241,7 @@ fn departures_free_subscriber_sections(tasks: Tasks) -> Result[(), router.Router
 /// 2 alone exactly one `Published(1, id, ..)` for that publication, and peer 2's
 /// subscription to `id` is granted and carries peer 1's mark on its down-track SSRC.
 @test
-fn late_joiner_learns_publications(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn late_joiner_learns_publications(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     late_join_run(net, clock)
     result.unwrap(task.join(take served))
@@ -254,7 +254,7 @@ fn late_joiner_learns_publications(tasks: Tasks) -> Result[(), router.RouterErro
 /// Both the SDP bytes and the version distinguish conflicting offers. RTC-8 refuses
 /// a 32,001-byte offer with code 11 and the incoming version, preserving the admission.
 @test
-fn initial_offer_replays_answer(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn initial_offer_replays_answer(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     let mut r = adapter_room(net, clock, 16000, Continued)
     join_at(mut r, 2, 5)
@@ -304,7 +304,7 @@ fn initial_offer_replays_answer(tasks: Tasks) -> Result[(), router.RouterError] 
 /// oracle: the SDP offers video receive sections 1 (MID c) and 2 (MID d). After the
 /// first owner leaves, the next publication takes section 1 while its neighbor stays on 2.
 @test
-fn subscribed_reports_reused_section(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn subscribed_reports_reused_section(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     let mut r = subscriber_room(net, clock)
     let Gen(id: _, epoch: epoch) = seat_of_peer(r, SUBSCRIBER).gen
@@ -429,7 +429,7 @@ fn outcome_count(r: Sig, p: u32, s: signal.Signal) -> u64 {
 /// The other receiver gets the third keyframe. MID c's second FID pair comes
 /// from section 1 of the next SDP (local origin versions 2 then 3).
 @test
-fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     let mut r = subscriber_room(net, clock)
     for p in 2u32 .. 4u32 {
@@ -568,7 +568,7 @@ fn unsubscribe_bounds_forwarding(tasks: Tasks) -> Result[(), router.RouterError]
 /// oracle: at local o= version 2 the same home answers with the original mids a,c
 /// and one new sendonly video section at index 2, MID d.
 @test
-fn live_offer_adds_receive_section(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn live_offer_adds_receive_section(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 16000)
     let mut r = adapter_room(net, clock, 16000, Continued)
     join_at(mut r, 1, 5)

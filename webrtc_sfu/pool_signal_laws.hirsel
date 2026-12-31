@@ -88,7 +88,7 @@ fn pool_outs(mut t: PoolSig, room: peer.RoomId) {
 }
 
 // Each build the rooms asked for, on its home unit, as `serve_builds` makes it.
-fn pool_builds(mut t: PoolSig) waits {
+fn pool_builds(mut t: PoolSig) {
     for take b in signal.take_room_builds(mut t.p) {
         let Party(id: take unit_id, certificate: _) = party(16100)
         let built = signal.build(
@@ -159,7 +159,7 @@ fn pool_builds(mut t: PoolSig) waits {
 
 /// Every unit turns once, the rooms step on unit 0, builds are served and each room's
 /// messages are taken, then 5 ms pass.
-fn pool_tick(mut t: PoolSig) waits {
+fn pool_tick(mut t: PoolSig) {
     step_unit(mut t.h, 1)
     step_unit(mut t.h, 2)
     step_unit(mut t.h, 0)
@@ -177,7 +177,7 @@ fn pool_say(mut t: PoolSig, room: peer.RoomId, p: u32, take s: signal.Signal) {
     signal.enter(mut t.p, room, take e)
 }
 
-fn pool_idle(mut t: PoolSig) waits {
+fn pool_idle(mut t: PoolSig) {
     for _ in 0u64 .. 64 {
         let mut idle = true
         for room in signal.open_rooms(t.p) {
@@ -223,7 +223,7 @@ fn pool_roster(mut t: PoolSig, room: peer.RoomId, revision: u64, first: u32, sec
 }
 
 // Each browser answers each re-offer from the `from`th on until a round raises none.
-fn pool_settle(mut t: PoolSig, from: u64) waits {
+fn pool_settle(mut t: PoolSig, from: u64) {
     let mut next = from
     for _ in 0u64 .. 8 {
         for _ in 0u64 .. 8 {
@@ -277,7 +277,7 @@ fn hall_index(h: Hall, p: u32) -> u64 {
     fail("a peer has no browser")
 }
 
-fn per_room_loss_run(net: Net, clock: Clock) waits {
+fn per_room_loss_run(net: Net, clock: Clock) {
     let fixture = hall(net, clock, 39000)
     let mut t = PoolSig(
         h: take fixture,
@@ -382,7 +382,7 @@ fn per_room_loss_run(net: Net, clock: Clock) waits {
 /// sent 20 ms apart over a loss-free sim.udp; a's Part at revision 6 naming peer 1
 /// lifts a's suspension and keeps peer 1 admitted.
 @test
-fn pool_signaling_loss_is_per_room(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn pool_signaling_loss_is_per_room(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 39000)
     per_room_loss_run(net, clock)
     result.unwrap(task.join(take served))

@@ -1,4 +1,4 @@
-fn check_presentation(edit: bool, track_ticks: u64, microseconds: u64) waits {
+fn check_presentation(edit: bool, track_ticks: u64, microseconds: u64) {
     let mut track = mux_test_track(0)
     track.movie_duration = 126
     if edit {
@@ -45,7 +45,7 @@ fn check_presentation(edit: bool, track_ticks: u64, microseconds: u64) waits {
 /// bug: Report the rounded mvhd clock as playback duration or ignore a shorter edit.
 /// oracle: ISO BMFF movie and track timescales, and ffprobe on Mozilla av1.mp4 and bipbop_audio_aac_48k.mp4.
 @test
-fn vod_presentation_duration_uses_track_clock() -> Result[(), ()] waits {
+fn vod_presentation_duration_uses_track_clock() -> Result[(), ()] {
     check_presentation(false, 1536, 125000)
     check_presentation(true, 1524, 124023)
     Ok(())

@@ -69,7 +69,7 @@ fn old_only(both: List[quic.handshake.Pin]) -> List[quic.handshake.Pin] {
 /// existing connections' state, or serve a certificate browsers reject for lifetime.
 /// oracle: W3C WebTransport §6.4 and QUIC-3's any-pin rule, on four distinct connections.
 @test
-fn certificate_rotation_accepts_either() -> Result[(), ()] waits {
+fn certificate_rotation_accepts_either() -> Result[(), ()] {
     let l = limits(1024, 4, false)
     for age in [0u32, 14u32 * 86400u32] {
         if let Error(

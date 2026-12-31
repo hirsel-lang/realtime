@@ -208,7 +208,7 @@ fn wait_until(wake: Option[u64], now: u64, tick_ns: u64, until: u64) -> u64 {
 
 // Unit `s.index` (not 0): bind, report, take the roster, then turn and build until
 // `s.until`.
-fn unit_task(take s: Start) -> Result[(), ServeError] waits {
+fn unit_task(take s: Start) -> Result[(), ServeError] {
     let Start(
         index: index,
         units: n,
@@ -348,21 +348,21 @@ type RoomClient[S: send, M: send] {
     wake: Sender[u64],
     quitting: bool,
     returned: Option[Sender[Option[runner.RoomHandle]]],
-    task: Task[runner.RoomHandle]
+    task: Task[Option[runner.RoomHandle]]
 }
 
 type RetiringRoom {
     returned: Option[Sender[Option[runner.RoomHandle]]],
-    task: Option[Task[runner.RoomHandle]]
+    task: Option[Task[Option[runner.RoomHandle]]]
 }
 
 fn return_room(
     take to: Option[Sender[Option[runner.RoomHandle]]],
-    take ended: Result[runner.RoomHandle, JoinError],
+    take ended: Result[Option[runner.RoomHandle], JoinError],
 ) {
     if let Some(take reply) = take to {
         let handle = match take ended {
-            Ok(take h) => Some(take h),
+            Ok(take h) => take h,
             Error(_) => None,
         }
         let _ = channel.try_send(reply, take handle)
@@ -426,7 +426,7 @@ fn room_client_task[S: codec + send, M: codec + send](
 // hand-off, and the deadline is the next rejoin or `until`.
 fn run_room_client[S: codec + send, M: codec + send](
     take s: ClientStart[S, M],
-) -> runner.RoomHandle waits {
+) -> Option[runner.RoomHandle] {
     let ClientStart(
         room: room,
         seat: take seat,
@@ -535,7 +535,7 @@ fn run_room_client[S: codec + send, M: codec + send](
 /// a pool with one `Open` queued.
 pub fn serve_pool[S: codec + send, M: codec + send](
     take p: Pool[S, M],
-) -> Result[(), ServeError] waits {
+) -> Result[(), ServeError] {
     let Pool(
         tasks: tasks,
         net: net,

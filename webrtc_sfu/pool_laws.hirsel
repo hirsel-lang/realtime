@@ -548,21 +548,21 @@ type M12Rig {
     post_revoke: bool
 }
 
-fn m12_send_udp(mut sock: UdpSocket, clock: Clock, to: Addr, data: Bytes) waits {
+fn m12_send_udp(mut sock: UdpSocket, clock: Clock, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to: to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     let now = host.mono_ns(clock)
     let _ = host.udp_send(mut sock, data, tx, At(clock, now + 50 * MS))
 }
 
-fn m12_step_units(mut r: M12Rig) waits {
+fn m12_step_units(mut r: M12Rig) {
     let now = host.mono_ns(r.clock) + 1
     let _ = result.unwrap(units.turn(mut r.u1, r.clock, mut r.s1, now))
     let _ = result.unwrap(units.turn(mut r.u2, r.clock, mut r.s2, now))
     let _ = result.unwrap(units.turn(mut r.u0, r.clock, mut r.s0, now))
 }
 
-fn m12_step_bridge(mut r: M12Rig, hold_staged: bool) waits {
+fn m12_step_bridge(mut r: M12Rig, hold_staged: bool) {
     let now = host.mono_ns(r.clock)
     // 1. Drain control inbox and post Acks back to unit 0 (MOQ-8 fence runs before Ack).
     while let Ok(take cm) = conn.try_receive(r.b_ctrl) {
@@ -609,7 +609,7 @@ fn m12_step_bridge(mut r: M12Rig, hold_staged: bool) waits {
     }
 }
 
-fn m12_step_sub(mut r: M12Rig) waits {
+fn m12_step_sub(mut r: M12Rig) {
     let now = host.mono_ns(r.clock)
     let mut rx: Bytes = list.with_capacity(65536)
     let mut batch: List[UdpPacket] = list.with_capacity(64)
@@ -675,7 +675,7 @@ fn m12_sub_events(mut r: M12Rig, now: u64, qev: List[quic.Event]) {
     moq.receive(mut r.sub_sess, mut r.sub_io, now, tevs, mut r.sub_events)
 }
 
-fn m12_tick(mut r: M12Rig, hold_staged: bool) waits {
+fn m12_tick(mut r: M12Rig, hold_staged: bool) {
     m12_step_units(mut r)
     m12_step_bridge(mut r, hold_staged)
     m12_step_sub(mut r)
@@ -683,7 +683,7 @@ fn m12_tick(mut r: M12Rig, hold_staged: bool) waits {
     host.sleep_until(r.clock, now + 5 * MS)
 }
 
-fn m12_call(mut r: M12Rig, take c: router.Change, hold_staged: bool) -> router.Answer waits {
+fn m12_call(mut r: M12Rig, take c: router.Change, hold_staged: bool) -> router.Answer {
     let now = host.mono_ns(r.clock)
     let room = router.change_room(c)
     result.unwrap(units.begin(mut r.u0, now, take c))
@@ -696,7 +696,7 @@ fn m12_call(mut r: M12Rig, take c: router.Change, hold_staged: bool) -> router.A
     fail("M12: SFU control call did not settle across 4 units (including bridge)")
 }
 
-fn m12_speak_x(mut r: M12Rig, key: bool, body_len: u64) waits {
+fn m12_speak_x(mut r: M12Rig, key: bool, body_len: u64) {
     let seq = r.px.seq
     r.px.seq = int.wrapping_add(seq, 1u16)
     let body = m12_vp8_frame(r.px.mark, seq, key, body_len)
@@ -705,7 +705,7 @@ fn m12_speak_x(mut r: M12Rig, key: bool, body_len: u64) waits {
     m12_send_udp(mut r.px.sock, r.clock, r.px.home, pkt)
 }
 
-fn m12_speak_y(mut r: M12Rig, key: bool, body_len: u64) waits {
+fn m12_speak_y(mut r: M12Rig, key: bool, body_len: u64) {
     let seq = r.py.seq
     r.py.seq = int.wrapping_add(seq, 1u16)
     let body = m12_vp8_frame(MARK_Y, seq, key, body_len)
@@ -817,12 +817,12 @@ fn m12_fetch(mut r: M12Rig, track: moq.codec.TrackName) -> moq.RequestId {
 /// first send, nor retransmission, nor queued datagram), X's reassembly buffers are freed, and Y
 /// continues streaming cleanly to the MoQ subscriber.
 @test
-fn bridge_ends_on_revoke(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn bridge_ends_on_revoke(tasks: Tasks) -> Result[(), router.RouterError] {
     m12_transport(tasks, false)?
     m12_transport(tasks, true)
 }
 
-fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] waits {
+fn m12_transport(tasks: Tasks, web: bool) -> Result[(), router.RouterError] {
     // 0. Verify MOQ-8 budgeted reassembly pricing & ledger reservation in RoomCost.bridge.
     let lim_room = revoke_limits()
     let sess_lim = peer.PeerLimits(

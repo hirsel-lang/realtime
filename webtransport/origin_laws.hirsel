@@ -5,7 +5,7 @@ type OriginSocket: send {
     config: std.wsock.Config,
 }
 
-fn origin_socket(take job: OriginSocket) -> u16 waits {
+fn origin_socket(take job: OriginSocket) -> u16 {
     let OriginSocket(socket: take socket, peer, clock, config: take config) = take job
     let pool = result.unwrap(std.wsock.pending(config))
     let slot = option.unwrap(result.unwrap(std.wsock.acquire(pool)))
@@ -23,7 +23,7 @@ fn origin_socket(take job: OriginSocket) -> u16 waits {
     }
 }
 
-fn origin_session(take handover: std.upgrade.Taken) waits {
+fn origin_session(take handover: std.upgrade.Taken) {
     let mut session: std.upgrade.Started[()] = result.unwrap(std.upgrade.start(take handover))
     if !std.upgrade.established(mut session.socket) {
         fail("origin law could not establish its session")
@@ -66,7 +66,7 @@ type OriginListener: send {
     policy: std.http_origin.OriginPolicy,
 }
 
-fn origin_listener(take job: OriginListener) waits {
+fn origin_listener(take job: OriginListener) {
     let OriginListener(listener: take listener, clock, tasks, policy: take policy) = take job
     let mut listeners: List[Listener] = list.with_capacity(1)
     list.push(mut listeners, take listener)
@@ -122,7 +122,7 @@ fn origin_request(origin: Option[String], repeated: bool) -> Bytes {
     take request
 }
 
-fn origin_response(take socket: Socket, request: Bytes, deadline: Until) -> Bytes waits {
+fn origin_response(take socket: Socket, request: Bytes, deadline: Until) -> Bytes {
     let (take r, take w) = net.split(take socket)
     let mut input = take r
     let mut output = take w
@@ -158,7 +158,7 @@ fn wsock_origin(
     take policy: std.http_origin.OriginPolicy,
     request: Bytes,
     allowed: bool,
-) waits {
+) {
     let loopback = std.net.localhost(0u16)
     let deadline = At(c, std.clock.deadline_after_ms(host.mono_ns(c), 5000))
     let (take listener, address) = result.unwrap(host.listen(n, loopback, 1u16))
@@ -193,7 +193,7 @@ fn managed_origin(
     take policy: std.http_origin.OriginPolicy,
     request: Bytes,
     allowed: bool,
-) waits {
+) {
     let loopback = std.net.localhost(0u16)
     let deadline = At(c, std.clock.deadline_after_ms(host.mono_ns(c), 5000))
     let (take listener, address) = result.unwrap(host.listen(n, loopback, 1u16))
@@ -226,7 +226,7 @@ fn origin_values() -> List[String] {
 /// RFC 6454 §6.2 and RFC 6455 §10.2. Each row crosses both WebSocket
 /// handshakes and the WebTransport CONNECT, through their normal server entry points.
 @test
-fn upgrade_origin_parity(n: Net, c: Clock, tasks: Tasks) -> Result[(), ()] waits {
+fn upgrade_origin_parity(n: Net, c: Clock, tasks: Tasks) -> Result[(), ()] {
     for bad in [
         "null",
         "https://a*.example",

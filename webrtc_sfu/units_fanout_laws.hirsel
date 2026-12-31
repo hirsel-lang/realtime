@@ -92,7 +92,7 @@ fn ntp_of(at: u64) -> u64 {
     ((at / 1000000000) << 32) | (((at % 1000000000) << 32) / 1000000000)
 }
 
-fn fanout_run(net: Net, clock: Clock) waits {
+fn fanout_run(net: Net, clock: Clock) {
     let mut h = hall(net, clock, 7600)
     let room = room_id()
     let _ = ok_or_say(call(mut h, Open(room: room, limits: room_limits())), "open")
@@ -326,7 +326,7 @@ fn fanout_run(net: Net, clock: Clock) waits {
 /// costs one `RepairAsk` and one `RepairReply` and yields one RFC 4588 repair on
 /// transport number 20.
 @test
-fn fanout_across_units(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn fanout_across_units(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 7600)
     fanout_run(net, clock)
     result.unwrap(task.join(take served))
@@ -390,7 +390,7 @@ fn av1_taken(h: Hall, i: u64, ssrc: u32, start: u64, packets: List[Bytes]) -> Ta
     t
 }
 
-fn av1_units_run(net: Net, clock: Clock) waits {
+fn av1_units_run(net: Net, clock: Clock) {
     let mut h = hall(net, clock, 7800)
     let room = room_id()
     let _ = ok_or_say(call(mut h, Open(room: room, limits: room_limits())), "open")
@@ -507,7 +507,7 @@ fn av1_units_run(net: Net, clock: Clock) waits {
 /// (videolayerselector, run over the capture outside the repository, 2635), and each
 /// descriptor the source's with its frame number translated to start at 1.
 @test
-fn av1_across_units(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn av1_across_units(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 7800)
     av1_units_run(net, clock)
     result.unwrap(task.join(take served))
@@ -518,7 +518,7 @@ fn av1_across_units(tasks: Tasks) -> Result[(), router.RouterError] waits {
 const LOOPBACK: Addr = Addr(ip: std.net.LOCALHOST_V4, port: 0)
 
 // Everything waiting at browser `i`'s socket: each datagram's source and bytes.
-fn socket_drain(mut h: Hall, i: u64) -> List[(Addr, Bytes)] waits {
+fn socket_drain(mut h: Hall, i: u64) -> List[(Addr, Bytes)] {
     let mut got: List[(Addr, Bytes)] = list.new()
     let mut rx: Bytes = list.with_capacity(65536)
     let mut batch: List[UdpPacket] = list.with_capacity(64)
@@ -546,7 +546,7 @@ fn socket_drain(mut h: Hall, i: u64) -> List[(Addr, Bytes)] waits {
     got
 }
 
-fn loopback_run(net: Net, clock: Clock) waits {
+fn loopback_run(net: Net, clock: Clock) {
     let mut h = hall_at(net, clock, 7700, LOOPBACK, LOOPBACK, LOOPBACK)
     // The subscriber's SRTP end opens what its socket receives, so the tap does not.
     units.seam(mut h.w.u1, 0, false)
@@ -652,7 +652,7 @@ fn loopback_run(net: Net, clock: Clock) waits {
 /// RTP packets, sent in bursts of three, open under its SRTP end to the
 /// publisher's numbers 1000 to 1011 in order, and its one check gets one STUN answer.
 @test
-fn units_on_loopback(net: Net, clock: Clock) -> Result[(), router.RouterError] waits {
+fn units_on_loopback(net: Net, clock: Clock) -> Result[(), router.RouterError] {
     loopback_run(net, clock)
     Ok(())
 }
@@ -663,7 +663,7 @@ fn units_on_loopback(net: Net, clock: Clock) -> Result[(), router.RouterError] w
 fn doorbell_retries_after_refusal(
     network: Net,
     clock: Clock,
-) -> Result[(), router.RouterError] waits {
+) -> Result[(), router.RouterError] {
     let options = UdpOptions(
         slots: 8,
         slot_bytes: 1536,
@@ -712,7 +712,7 @@ fn doorbell_retries_after_refusal(
 fn media_queue_holds_the_unit_burst(
     network: Net,
     clock: Clock,
-) -> Result[(), router.RouterError] waits {
+) -> Result[(), router.RouterError] {
     let queues = units.media_queues(17)
     let opts = option.unwrap(units.udp_options(queues.socket_slots, queues.datagram_bytes))
     let (take rx, destination) = result.unwrap(host.udp_bind(network, LOOPBACK, opts))

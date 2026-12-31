@@ -14,8 +14,8 @@ pub type Limits {
 pub fn video_probe(
     file_size: u64,
     limits: Limits,
-    read: scoped fn(u64, u64) -> Result[Bytes, Error] waits,
-) -> Result[Format, Error] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, Error],
+) -> Result[Format, Error] {
     if file_size < 4 {
         return Error(ShortRead)
     }
@@ -33,7 +33,7 @@ pub fn video_probe(
         let answer = webm.video_probe(
             file_size,
             webm_limits,
-            scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] waits {
+            scoped fn(at: u64, n: u64) -> Result[Bytes, webm.ProbeError] {
                 match read(at, n) {
                     Ok(take raw) => Ok(take raw),
                     Error(e) => {
@@ -60,7 +60,7 @@ pub fn video_probe(
     let answer = mp4.video_probe(
         file_size,
         mp4_limits,
-        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] waits {
+        scoped fn(at: u64, n: u64) -> Result[Bytes, mp4.VodError] {
             match read(at, n) {
                 Ok(take raw) => Ok(take raw),
                 Error(e) => {
@@ -79,7 +79,7 @@ pub fn video_probe(
     }
 }
 
-pub fn file_probe(mut source: HostFile, limits: Limits) -> Result[Format, Error] waits {
+pub fn file_probe(mut source: HostFile, limits: Limits) -> Result[Format, Error] {
     let stat = match std.file.stat(mut source) {
         Ok(s) => s,
         Error(e) => return Error(Io(e)),
@@ -87,14 +87,14 @@ pub fn file_probe(mut source: HostFile, limits: Limits) -> Result[Format, Error]
     video_probe(
         stat.size,
         limits,
-        scoped fn(at: u64, n: u64) -> Result[Bytes, Error] waits {
+        scoped fn(at: u64, n: u64) -> Result[Bytes, Error] {
             pread(mut source, at, n)
         },
     )
 }
 
 /// Reads one exact range from an already opened file.
-pub fn pread(mut source: HostFile, at: u64, n: u64) -> Result[Bytes, Error] waits {
+pub fn pread(mut source: HostFile, at: u64, n: u64) -> Result[Bytes, Error] {
     if n > 0xffffffffffffffff - at {
         return Error(ShortRead)
     }

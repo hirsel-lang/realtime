@@ -1210,7 +1210,7 @@ fn client_channel_budget(take c: turn.ClientConfig) -> bool {
 /// Check the typed bounds, then observe the override on both the initial request and the
 /// allocation renewal schedule. The channel table needs at least 16 bytes per binding.
 @test
-fn client_settings_before_transaction(tasks: Tasks) -> Result[(), turn.TurnError] waits {
+fn client_settings_before_transaction(tasks: Tasks) -> Result[(), turn.TurnError] {
     let doc_limits = std.data.Limits(
         input_bytes: 1024,
         depth: 16,

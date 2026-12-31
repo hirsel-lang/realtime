@@ -75,13 +75,13 @@ type Hall {
     after: bool
 }
 
-fn hall(net: Net, clock: Clock, seed: u64) -> Hall waits {
+fn hall(net: Net, clock: Clock, seed: u64) -> Hall {
     hall_at(net, clock, seed, U0, U1, U2)
 }
 
 // The hall over three sockets bound at `a0`, `a1` and `a2`; the units' doors name
 // the addresses the binds return, so a port 0 bind on loopback works too.
-fn hall_at(net: Net, clock: Clock, seed: u64, a0: Addr, a1: Addr, a2: Addr) -> Hall waits {
+fn hall_at(net: Net, clock: Clock, seed: u64, a0: Addr, a1: Addr, a2: Addr) -> Hall {
     let (take s0, b0) = result.unwrap(host.udp_bind(net, a0, sock_options()))
     let (take s1, b1) = result.unwrap(host.udp_bind(net, a1, sock_options()))
     let (take s2, b2) = result.unwrap(host.udp_bind(net, a2, sock_options()))
@@ -238,7 +238,7 @@ fn harvest(mut h: Hall, k: u16) {
 
 /// One turn of unit `k` over its socket, which takes only what has arrived, then its
 /// capture; on the control unit, the call in flight's answer once it has one.
-fn step_unit(mut h: Hall, k: u16) waits {
+fn step_unit(mut h: Hall, k: u16) {
     // A deadline already past answers at once, before the network has been asked;
     // one nanosecond on lets the socket take what has arrived.
     let now = host.mono_ns(h.clock) + 1
@@ -262,7 +262,7 @@ fn step_unit(mut h: Hall, k: u16) waits {
 }
 
 /// Every unit turns once, then 5 ms pass.
-fn tick(mut h: Hall) waits {
+fn tick(mut h: Hall) {
     step_unit(mut h, 1)
     step_unit(mut h, 2)
     step_unit(mut h, 0)
@@ -281,7 +281,7 @@ fn begin_call(mut h: Hall, take c: router.Change, fence: bool) {
     h.answer = None
 }
 
-fn wait_answer(mut h: Hall) -> Result[router.Answer, router.RouterError] waits {
+fn wait_answer(mut h: Hall) -> Result[router.Answer, router.RouterError] {
     for _ in 0u64 .. 16 {
         if let Some(take a) = replace(mut h.answer, None) {
             return take a
@@ -292,7 +292,7 @@ fn wait_answer(mut h: Hall) -> Result[router.Answer, router.RouterError] waits {
 }
 
 /// A control call, every unit turning until it has returned.
-fn call(mut h: Hall, take c: router.Change) -> Result[router.Answer, router.RouterError] waits {
+fn call(mut h: Hall, take c: router.Change) -> Result[router.Answer, router.RouterError] {
     begin_call(mut h, take c, false)
     wait_answer(mut h)
 }
@@ -309,7 +309,7 @@ fn join_unit(
     at: Addr,
     ufrag: Bytes,
     mark: u8,
-) -> (u64, Result[router.Answer, router.RouterError]) waits {
+) -> (u64, Result[router.Answer, router.RouterError]) {
     let who = peer.Participant(gen: g, room: room_id())
     let (take sock, local_at) = result.unwrap(host.udp_bind(h.net, at, sock_options()))
     let Rig(
@@ -345,7 +345,7 @@ fn join_unit(
 }
 
 /// Browser `i` sends `data` to its unit.
-fn send_from(mut h: Hall, i: u64, data: Bytes) waits {
+fn send_from(mut h: Hall, i: u64, data: Bytes) {
     let mut tx: List[UdpTx] = list.new()
     list.push(mut tx, UdpTx(to: h.peers[i].home, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     let now = host.mono_ns(h.clock)
@@ -356,7 +356,7 @@ fn send_from(mut h: Hall, i: u64, data: Bytes) waits {
 }
 
 /// Browser `i` sends its next media packet.
-fn speak(mut h: Hall, i: u64) waits {
+fn speak(mut h: Hall, i: u64) {
     let seq = h.peers[i].seq
     h.peers[i].seq = int.wrapping_add(seq, 1u16)
     let pkt = tagged(mut h.peers[i].c.cs, h.peers[i].ssrc, seq, h.peers[i].mark)
@@ -364,7 +364,7 @@ fn speak(mut h: Hall, i: u64) waits {
 }
 
 /// Browser `i` sends an ICE connectivity check of the server ufrag `ufrag`.
-fn check_from(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) waits {
+fn check_from(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) {
     let mut pkt: Bytes = list.with_capacity(576)
     list.fill(mut pkt, 576, 0)
     let check = stun_ice.Check(
@@ -412,7 +412,7 @@ fn stun_answers(h: Hall, to: Addr, from: u64, first: u64, end: u64) -> bool {
 /// transaction (`txn`, `txn + 1`, ...), sent again two ticks on while none has been
 /// answered, at most `CHECKS` times. It answers the transactions it used, `txn ..
 /// end`, and whether one was answered.
-fn check_until_answered(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) -> (u64, bool) waits {
+fn check_until_answered(mut h: Hall, i: u64, ufrag: Bytes, txn: u64) -> (u64, bool) {
     let at = list.len(h.seen)
     let to = h.peers[i].c.at
     for k in 0u64 .. CHECKS {

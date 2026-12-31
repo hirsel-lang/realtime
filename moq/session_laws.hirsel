@@ -2295,7 +2295,7 @@ fn cancellable_decode(take started: Sender[()]) {
     fail("isolate returned after cancellation")
 }
 
-fn cancel_ingress(tasks: Tasks) waits {
+fn cancel_ingress(tasks: Tasks) {
     let (tx, rx): (Sender[()], Receiver[()]) = channel.new(1)
     let h = task.spawn(tasks, bytes 4096, take tx, cancellable_decode)
     result.unwrap(channel.receive(rx))
@@ -2366,7 +2366,7 @@ fn ingress_snapshot(p: Peer) -> IngressSnapshot {
     )
 }
 
-fn peer_schedule(tasks: Tasks, row: moq.IngressRow) -> (IngressSnapshot, IngressSnapshot) waits {
+fn peer_schedule(tasks: Tasks, row: moq.IngressRow) -> (IngressSnapshot, IngressSnapshot) {
     let expected_site = moq.ingress_overflow_site()
     let mut client = native_client(3376)
     let mut server = native_server(3377, moq_limits())
@@ -2396,7 +2396,7 @@ fn peer_schedule(tasks: Tasks, row: moq.IngressRow) -> (IngressSnapshot, Ingress
 /// oracle: FAIL-16 admits before invocation and refunds on cleanup. Compare B's deliveries,
 /// committed subscriptions and payer after A settles and after B's next completed request.
 @test
-fn two_sessions_preserve_peer(tasks: Tasks) -> Result[(), ()] waits {
+fn two_sessions_preserve_peer(tasks: Tasks) -> Result[(), ()] {
     let control = result.unwrap(
         bound bytes 33554432 {
             peer_schedule(tasks, BOnly)

@@ -15,7 +15,7 @@ const K6_EDGE_A2_ADDR: Addr = Addr(ip: V4(10, 7, 0, 3), port: 4562)
 /// oracle: docs/spec/sfu_cascade.md K5 and CAS-1: every message carrying `term < room.term`
 /// is refused and counted stale, and an old home's `LeaseGrant` extends no lease.
 @test
-fn stale_term_ignored() -> Result[(), ()] waits {
+fn stale_term_ignored() -> Result[(), ()] {
     let lim = cascade.default_link_limits()
     let edge_id = cascade.node_id(b"edge-k5")
     let (_, clock) = std.sim.world.new(505, 0, 0)
@@ -209,7 +209,7 @@ fn check_reattach_order(trace: List[cascade.FenceTrace], rn: u32) -> bool {
     seen_ft && seen_ft_ack && seen_grant
 }
 
-fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut waits {
+fn k6_home_task(take cfg: K6HomePlan) -> K6HomeOut {
     let K6HomePlan(
         clock: clock,
         socket: take given,
@@ -470,7 +470,7 @@ type K6EdgePlan: send {
     reattach_ms: u64
 }
 
-fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
+fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut {
     let K6EdgePlan(
         clock: clock,
         sock1: take s1_in,
@@ -691,7 +691,7 @@ fn k6_edge_task(take cfg: K6EdgePlan) -> K6EdgeOut waits {
 /// or a malformed message on one room stream kills another room or delays its fence.
 /// oracle: docs/spec/sfu_cascade.md K6, CAS-2, and CAS-7.
 @test
-fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] waits {
+fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] {
     k6_reattach(tasks, K6_LONG_REATTACH_MS)
 }
 
@@ -699,11 +699,11 @@ fn link_loss_recovers(tasks: Tasks) -> Result[(), ()] waits {
 /// settles the revoke. Replaying that acknowledgement after a later FenceAck
 /// must preserve the newer result. Trace timestamps floor the local boot reading.
 @test
-fn fence_table_acknowledgement_is_monotone(tasks: Tasks) -> Result[(), ()] waits {
+fn fence_table_acknowledgement_is_monotone(tasks: Tasks) -> Result[(), ()] {
     k6_reattach(tasks, K6_SHORT_REATTACH_MS)
 }
 
-fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] waits {
+fn k6_reattach(tasks: Tasks, reattach_ms: u64) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(606), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -815,7 +815,7 @@ type KTHomePlan: send {
     edge_pin: quic.handshake.Pin
 }
 
-fn kt_home_task(take cfg: KTHomePlan) waits {
+fn kt_home_task(take cfg: KTHomePlan) {
     let KTHomePlan(
         clock: clock,
         socket: take given,
@@ -863,7 +863,7 @@ type KTEdgePlan: send {
     new_pin: quic.handshake.Pin
 }
 
-fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
+fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] {
     let KTEdgePlan(
         clock: clock,
         socket: take given,
@@ -1111,7 +1111,7 @@ fn kt_edge_task(take cfg: KTEdgePlan) -> Result[(), String] waits {
 /// leases, discards staged output and applies RTC-7 `Term` suspension; forwarding resumes only
 /// after the new term's fence table is applied and its first lease grant arrives.
 @test
-fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] waits {
+fn reattach_to_higher_term_suspends_old_lease(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(717), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1221,7 +1221,7 @@ type KDEdgePlan: send {
     burst: Bytes
 }
 
-fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut waits {
+fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut {
     let K6HomePlan(
         clock: clock,
         socket: take given,
@@ -1292,7 +1292,7 @@ fn kd_home_task(take cfg: K6HomePlan) -> KDHomeOut waits {
     out
 }
 
-fn kd_edge_task(take cfg: KDEdgePlan) -> bool waits {
+fn kd_edge_task(take cfg: KDEdgePlan) -> bool {
     let KDEdgePlan(
         clock: clock,
         socket: take given,
@@ -1353,7 +1353,7 @@ fn kd_edge_task(take cfg: KDEdgePlan) -> bool waits {
 /// after an equal count of bytes before it was consumed, so bytes moved never exceed
 /// the 5 * (KD_FRAMES + 1) bytes the stream carried.
 @test
-fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] waits {
+fn room_stream_drain_linear(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(611), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1477,7 +1477,7 @@ type KRNodeOut: send {
 
 /// Home of `own_room`, and an edge that attaches `peer_room` and detaches it again once
 /// acknowledged, `KR_CYCLES` times.
-fn kr_node_task(take cfg: KRNodePlan) -> KRNodeOut waits {
+fn kr_node_task(take cfg: KRNodePlan) -> KRNodeOut {
     let KRNodePlan(
         clock: clock,
         socket: take given,
@@ -1614,7 +1614,7 @@ fn kr_node_task(take cfg: KRNodePlan) -> KRNodeOut waits {
 /// bounds the rooms attached at once. One room each way never exceeds a limit of 2, so
 /// every attach succeeds and none is left after the last detach.
 @test
-fn rooms_come_and_go_both_ways(tasks: Tasks) -> Result[(), ()] waits {
+fn rooms_come_and_go_both_ways(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(631), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1696,7 +1696,7 @@ type KRRawOut: send {
 
 /// Open room 1, then `KR_EXTRA` more streams that either name room 1 again or are reset
 /// after part of a frame, then send one message on the first stream.
-fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut waits {
+fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut {
     let KDEdgePlan(
         clock: clock,
         socket: take given,
@@ -1801,7 +1801,7 @@ fn kr_raw_task(take cfg: KDEdgePlan) -> KRRawOut waits {
 /// only when both directions of a stream have ended. More streams than the link's 68
 /// allowed at once must all be ended by the home, and the room must still be served.
 @test
-fn refused_room_streams_return_their_credit(tasks: Tasks) -> Result[(), ()] waits {
+fn refused_room_streams_return_their_credit(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(651), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS

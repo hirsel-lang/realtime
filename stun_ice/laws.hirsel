@@ -227,7 +227,7 @@ type Datagram {
     payload: Bytes
 }
 
-fn bind(network: Net, at: Addr) -> UdpSocket waits {
+fn bind(network: Net, at: Addr) -> UdpSocket {
     let (take socket, actual) = result.unwrap(host.udp_bind(network, at, socket_options()))
     if actual != at {
         fail("sim.udp bound a different endpoint")
@@ -235,7 +235,7 @@ fn bind(network: Net, at: Addr) -> UdpSocket waits {
     take socket
 }
 
-fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -243,7 +243,7 @@ fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
     }
 }
 
-fn arrive(mut socket: UdpSocket, clock: Clock) -> Datagram waits {
+fn arrive(mut socket: UdpSocket, clock: Clock) -> Datagram {
     let mut data: Bytes = list.with_capacity(256)
     let mut packets: List[UdpPacket] = list.with_capacity(1)
     let deadline = host.mono_ns(clock) + 1000
@@ -261,7 +261,7 @@ fn answer(
     base: Addr,
     clock: Clock,
     mut output: Bytes,
-) -> Result[Addr, stun_ice.IceError] waits {
+) -> Result[Addr, stun_ice.IceError] {
     let check = arrive(mut socket, clock)
     let attempt = bound bytes 0 {
         stun_ice.lite_receive(mut agent, base, check.from, check.payload, mut output)
@@ -277,7 +277,7 @@ fn answer(
 /// bug: nominate the peer's original NAT port instead of the source of USE-CANDIDATE.
 /// oracle: RFC 8445 sections 7.3.1.2 and 7.3.2, with independent Binding bytes.
 @test
-fn lite_nat_rebinding(tasks: Tasks) -> Result[(), stun_ice.IceError] waits {
+fn lite_nat_rebinding(tasks: Tasks) -> Result[(), stun_ice.IceError] {
     let local = stun_ice.credentials(b"lite", b"LocalPassword1234567890")?
     let base = Addr(ip: V4(192, 0, 2, 1), port: 40000)
     let peer_ip = V4(198, 51, 100, 12)

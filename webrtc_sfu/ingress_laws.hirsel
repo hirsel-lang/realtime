@@ -395,7 +395,7 @@ fn sfu_cancellable_decode(take started: Sender[()]) {
     fail("isolate returned after cancellation")
 }
 
-fn cancel_sfu_ingress(tasks: Tasks) waits {
+fn cancel_sfu_ingress(tasks: Tasks) {
     let (tx, rx): (Sender[()], Receiver[()]) = channel.new(1)
     let h = task.spawn(tasks, bytes 4096, take tx, sfu_cancellable_decode)
     result.unwrap(channel.receive(rx))
@@ -838,7 +838,7 @@ fn run_peer_a_row(row: peer.IngressRow, expected_site: Site) -> u64 {
 fn sfu_peer_schedule(
     tasks: Tasks,
     row: peer.IngressRow,
-) -> (PeerSnapshot, PeerSnapshot, u64) waits {
+) -> (PeerSnapshot, PeerSnapshot, u64) {
     let expected_site = peer.ingress_overflow_site()
     let who_b = peer.Participant(gen: Gen(id: 2, epoch: 1), room: RoomId(7))
     let mut b = established_on(3382, session_offer(), who_b, peer_b_addr())
@@ -880,7 +880,7 @@ fn sfu_peer_schedule(
 /// counters and exact quiescent payer bytes through B's next valid packet, with nonzero post-auth
 /// parse counts on parse-refusal and fault rows and zero body entries on entry-capacity refusal.
 @test
-fn two_peers_preserve_authenticated_ingress(tasks: Tasks) -> Result[(), peer.PeerError] waits {
+fn two_peers_preserve_authenticated_ingress(tasks: Tasks) -> Result[(), peer.PeerError] {
     let (take ctrl_first, take ctrl_second, _) = result.unwrap(
         bound bytes 33554432 {
             sfu_peer_schedule(tasks, BOnly)

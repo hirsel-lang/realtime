@@ -85,7 +85,7 @@ pub fn bind_relay_pool(
     network: Net,
     endpoint: Endpoint,
     p: RelaySocketPlan,
-) -> Result[(List[UdpSocket], List[Addr]), NetError] waits {
+) -> Result[(List[UdpSocket], List[Addr]), NetError] {
     let Some(public) = advertised(endpoint, 0) else {
         return Error(Refused)
     }

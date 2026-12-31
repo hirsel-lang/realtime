@@ -156,7 +156,7 @@ fn say_as(mut r: Sig, p: u32, take s: signal.Signal) {
 // Build each session the adapter asked for on its home unit: `signal.build` answers
 // the offer as that unit and its outcome goes to the adapter, while the session parked
 // there is the fixture's, established with the browser end out of band.
-fn serve_builds(mut r: Sig) waits {
+fn serve_builds(mut r: Sig) {
     for take b in signal.home_builds(mut r.a, mut r.l, mut r.out) {
         let Party(id: take unit_id, certificate: _) = party(16100)
         let built = signal.build(
@@ -230,7 +230,7 @@ fn serve_builds(mut r: Sig) waits {
 
 /// Every unit turns once, the adapter steps the control order on unit 0 and the
 /// builds it asked for are served, then 5 ms pass.
-fn turn_all(mut r: Sig) waits {
+fn turn_all(mut r: Sig) {
     step_unit(mut r.h, 1)
     step_unit(mut r.h, 2)
     step_unit(mut r.h, 0)
@@ -255,7 +255,7 @@ fn turn_all(mut r: Sig) waits {
 }
 
 /// Every browser speaks every 20 ms (each fourth tick) for `ticks` ticks.
-fn chatter_all(mut r: Sig, ticks: u64) waits {
+fn chatter_all(mut r: Sig, ticks: u64) {
     for t in 0u64 .. ticks {
         if t % 4 == 0 {
             for i in 0u64 .. list.len(r.h.peers) {
@@ -266,7 +266,7 @@ fn chatter_all(mut r: Sig, ticks: u64) waits {
     }
 }
 
-fn until_idle(mut r: Sig) waits {
+fn until_idle(mut r: Sig) {
     for _ in 0u64 .. 64 {
         if signal.idle(r.a) {
             return
@@ -285,7 +285,7 @@ fn base_layer() -> router.Target {
 // order 3, 1, 2, and the ledger homes sessions on units 0 and 1 only, two each, so
 // peers 3 and 1 share the primary unit 0 and peer 2 is on unit 1; unit 2 hosts no
 // session but takes every control call and fence.
-fn opened_room(net: Net, clock: Clock, seed: u64, loss: Loss) -> Sig waits {
+fn opened_room(net: Net, clock: Clock, seed: u64, loss: Loss) -> Sig {
     let mut r = adapter_room(net, clock, seed, loss)
     enter_room(mut r, Part(inc_of(1), 5, Complete(None), true))
     enter_room(mut r, Joined(YOU, anon_caller()))
@@ -334,7 +334,7 @@ fn browser_answer(p: u32) -> Bytes {
 // Every browser answers each re-offer from the `from`th on, as page.ts does, until a
 // round raises none. A subscribe re-offers its leg's RTX pair (RTC-4). No answer may
 // be refused: nothing is fenced or refused while they settle.
-fn settle_offers(mut r: Sig, from: u64) waits {
+fn settle_offers(mut r: Sig, from: u64) {
     let fenced = list.len(r.fenced)
     let refused = list.len(r.refused)
     let mut next = from
@@ -373,7 +373,7 @@ fn next_version(r: Sig, p: u32) -> u64 {
 
 // The service (9) alone in an empty room: the adapter over units 0 and 1, before
 // any roster entry.
-fn adapter_room(net: Net, clock: Clock, seed: u64, loss: Loss) -> Sig waits {
+fn adapter_room(net: Net, clock: Clock, seed: u64, loss: Loss) -> Sig {
     let h = hall(net, clock, seed)
     // The application message is the signal itself, and every peer may publish.
     let embed = signal.Embed(
@@ -445,7 +445,7 @@ fn step_now(mut r: Sig) {
 }
 
 /// Every browser keeps speaking until the control order has drained, then 200 ms more.
-fn talk_through(mut r: Sig) waits {
+fn talk_through(mut r: Sig) {
     let mut t = 0u64
     while !signal.idle(r.a) {
         if t >= 256 {
@@ -533,7 +533,7 @@ fn fail_in(loss: Loss, take what: String) -> Never {
     fail(take m)
 }
 
-fn loss_run(net: Net, clock: Clock, loss: Loss) waits {
+fn loss_run(net: Net, clock: Clock, loss: Loss) {
     let mut r = opened_room(net, clock, 16000, loss)
     let room = room_id()
     let first_peer = seat_of_peer(r, 1)
@@ -769,7 +769,7 @@ fn loss_run(net: Net, clock: Clock, loss: Loss) waits {
 // RTC-4 through the adapter: peer 2, on unit 1, sends on the down-track SSRC it
 // receives peer 1 on. Unit 1 raises the re-offer, which reaches unit 0 as a carry and
 // peer 2 as one offer. Glare and invalid answers preserve that offer for a valid answer.
-fn reoffer_run(net: Net, clock: Clock) waits {
+fn reoffer_run(net: Net, clock: Clock) {
     let mut r = opened_room(net, clock, 16000, Continued)
     chatter_all(mut r, 20)
     let two = seat_of_peer(r, 2)
@@ -855,7 +855,7 @@ fn reoffer_run(net: Net, clock: Clock) waits {
 /// oracle: the home raises one offer at the next origin version. Glare names it, each
 /// bad answer gets its correlated refusal, and the valid answer keeps all media flowing.
 @test
-fn signaling_loss_fails_closed(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn signaling_loss_fails_closed(tasks: Tasks) -> Result[(), router.RouterError] {
     for loss in [Continued, Image, LeftInSnapshot, Stale, Incarnation, Headless, Unheralded] {
         let (net, clock, take served) = sim_net(tasks, 16000)
         loss_run(net, clock, loss)

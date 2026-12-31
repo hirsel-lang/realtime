@@ -521,7 +521,7 @@ fn relay_table_budget(take case: BudgetCase) -> bool {
 /// Range refusals precede relay setup. An admitted pool keeps its floor and uses a
 /// whole table reservation at startup, even before receiving a request.
 @test
-fn relay_settings_before_admission(tasks: Tasks) -> Result[(), turn.TurnError] waits {
+fn relay_settings_before_admission(tasks: Tasks) -> Result[(), turn.TurnError] {
     let limits = std.data.Limits(
         input_bytes: 1024,
         depth: 16,

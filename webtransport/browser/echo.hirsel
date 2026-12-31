@@ -10,7 +10,7 @@ type Echo {
     fin: bool
 }
 
-fn line(out: Stdout, text: String) waits {
+fn line(out: Stdout, text: String) {
     let mut text_line = string.from(text)
     string.push(mut text_line, "\n")
     result.unwrap(stdout.write(out, text_line))
@@ -111,7 +111,7 @@ fn echo(mut wt: webtransport.Endpoint, mut q: quic.Endpoint, mut stream: Echo) -
     }
 }
 
-fn ready(out: Stdout, port: u16, pins: List[quic.handshake.Pin]) waits {
+fn ready(out: Stdout, port: u16, pins: List[quic.handshake.Pin]) {
     let mut msg = string.from("ready ")
     string.push(mut msg, "\(port)")
     for pin in pins {
@@ -123,7 +123,7 @@ fn ready(out: Stdout, port: u16, pins: List[quic.handshake.Pin]) waits {
     line(out, msg)
 }
 
-fn report_quic(raw: List[quic.Event], out: Stdout) waits {
+fn report_quic(raw: List[quic.Event], out: Stdout) {
     for event in raw {
         match event {
             Connected(..) => line(out, "QUIC connected"),
@@ -151,7 +151,7 @@ fn report_quic(raw: List[quic.Event], out: Stdout) waits {
     }
 }
 
-fn report_code(out: Stdout, prefix: String, code: u64) waits {
+fn report_code(out: Stdout, prefix: String, code: u64) {
     let mut msg = string.from(prefix)
     string.push(mut msg, "\(code)")
     line(out, msg)
@@ -180,7 +180,7 @@ pub fn main(
     clock: Clock,
     random: Random,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let origin = option.unwrap(args.get(a, 0))
     let (
         sock,

@@ -141,7 +141,7 @@ pub fn browser_server(
     take config: quic.EndpointConfig,
     take current: BrowserIdentity,
     take next: BrowserIdentity,
-) -> Result[quic.Endpoint, CertificateError] waits {
+) -> Result[quic.Endpoint, CertificateError] {
     if let Some(_) = w.certificates {
         return Error(State)
     }
@@ -172,7 +172,7 @@ pub fn rotate(
     r: Random,
     now: std.time.Timestamp,
     take next: BrowserIdentity,
-) -> Result[(), CertificateError] waits {
+) -> Result[(), CertificateError] {
     if let Some(mut pair) = w.certificates {
         if next.digest == pair.next.digest || next.digest == pair.current {
             return Error(State)
@@ -216,7 +216,7 @@ fn admit_identity(
     r: Random,
     now: std.time.Timestamp,
     take next: BrowserIdentity,
-) -> Result[BrowserIdentity, CertificateError] waits {
+) -> Result[BrowserIdentity, CertificateError] {
     let expires_ns = unix_ns(next.not_after)
     let proof = scoped fn(candidate: BrowserIdentity) -> Result[(), std.rotate.ProofError] {
         signs_probe(r, candidate.identity)

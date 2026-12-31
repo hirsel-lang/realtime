@@ -88,14 +88,14 @@ type Relayed: send {
     payloads: List[Bytes]
 }
 
-fn send_all(mut writer: WriteHalf, data: Bytes, who: String) waits {
+fn send_all(mut writer: WriteHalf, data: Bytes, who: String) {
     let Ok(()) = std.net.send_all(mut writer, data, b"", Never) else {
         fail(clone(who))
     }
 }
 
 /// The relay end: one connection, framed, each ToPeer echoed back as from the peer.
-fn stream_relay(take end: StreamRelay) -> Relayed waits {
+fn stream_relay(take end: StreamRelay) -> Relayed {
     let StreamRelay(listener: take owned, local, seed) = take end
     let mut listener = take owned
     let (socket, source) = result.unwrap(host.accept(mut listener, Never))
@@ -176,14 +176,14 @@ type Burst: send {
     data: Bytes
 }
 
-fn write_burst(take b: Burst) waits {
+fn write_burst(take b: Burst) {
     let Burst(writer: take owned, data: take burst_data) = take b
     let mut writer = take owned
     send_all(mut writer, burst_data, "burst")
 }
 
 /// The next whole message on the stream, copied out.
-fn next_message(mut reader: ReadHalf, mut buf: Bytes, mut f: turn.Framer) -> Bytes waits {
+fn next_message(mut reader: ReadHalf, mut buf: Bytes, mut f: turn.Framer) -> Bytes {
     loop {
         match result.unwrap(turn.frame_next(mut f, buf)) {
             Message(range) => return copy_of(list.slice(buf, range.lo, range.hi)),
@@ -208,7 +208,7 @@ fn stream_rounds(
     mut writer: WriteHalf,
     mut buf: Bytes,
     mut f: turn.Framer,
-) waits {
+) {
     loop {
         let mut out = buffer(512)
         let Send(n) = result.unwrap(turn.poll(mut cl, ns(0), rnd, mut out)) else {
@@ -224,7 +224,7 @@ fn stream_rounds(
 
 /// One seed: allocate, permit PEER_1, bind PEER_2, then every payload in one burst to both
 /// peers (Send indications to PEER_1, ChannelData to PEER_2) while the echoes are read.
-fn stream_seed(tasks: Tasks, seed: u64) waits {
+fn stream_seed(tasks: Tasks, seed: u64) {
     let (initial, clock) = std.sim.world.new(seed, 0, 0)
     let mut world = take initial
     let plan = std.sim.world.detach(mut world)
@@ -322,14 +322,14 @@ type SimLink: send {
     network: Net
 }
 
-fn sim_clock(take input: std.sim.world.World) waits {
+fn sim_clock(take input: std.sim.world.World) {
     let mut world = take input
     std.sim.world.run(mut world)
 }
 
 /// Pipes of 64 bytes, at most 16 bytes per committed send or receive: every message is
 /// split, and a receive joins the end of one message to the start of the next.
-fn sim_link(take input: SimLink) waits {
+fn sim_link(take input: SimLink) {
     let SimLink(port: take port, clock: clock, plan: take initial, tasks, network) = take input
     let mut plan = take initial
     let link = std
@@ -347,7 +347,7 @@ fn sim_link(take input: SimLink) waits {
 /// (length a multiple of 4, cookie 0x2112A442), the PROXY v2 signature
 /// 0D 0A 0D 0A 00 0D 0A 51 55 49 54 0A, and TURN-7's stream_allocate_s, by hand.
 @test
-fn stream_framing(tasks: Tasks) -> Result[(), turn.TurnError] waits {
+fn stream_framing(tasks: Tasks) -> Result[(), turn.TurnError] {
     if framing_at(b"\x80") != 1 {
         fail("first byte 0x80 was not Framing at once")
     }
@@ -428,7 +428,7 @@ fn numbered(k: u64) -> Bytes {
     p
 }
 
-fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -453,7 +453,7 @@ type RelayLog: send {
 }
 
 /// The relay: the client-facing socket and the pool socket, each read in turn for 1 ms.
-fn loss_relay(take end: LossRelay) -> RelayLog waits {
+fn loss_relay(take end: LossRelay) -> RelayLog {
     let LossRelay(server: take s, pool: take p, clock, seed) = take end
     let mut server = take s
     let mut pool = take p
@@ -582,7 +582,7 @@ type EchoPeer: send {
     clock: Clock
 }
 
-fn echo_peer(take end: EchoPeer) waits {
+fn echo_peer(take end: EchoPeer) {
     let EchoPeer(socket: take s, clock) = take end
     let mut socket = take s
     let mut data: Bytes = list.with_capacity(16384)
@@ -625,7 +625,7 @@ type LossRun {
     capture: Bytes
 }
 
-fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
+fn loss_run(tasks: Tasks, seed: u64) -> LossRun {
     let mut cfg = std.sim.udp.defaults()
     // Gilbert-Elliott: stationary P(bad) = 0.1 / (0.1 + 0.4) = 20%, every bad-state datagram lost.
     cfg
@@ -805,7 +805,7 @@ fn loss_run(tasks: Tasks, seed: u64) -> LossRun waits {
 /// oracle: invariants: every seed's allocation completes; echoes are a byte-exact,
 /// increasing subsequence of the payloads sent; one seed twice gives equal captures.
 @test
-fn sim_relay_loss(tasks: Tasks) -> Result[(), turn.TurnError] waits {
+fn sim_relay_loss(tasks: Tasks) -> Result[(), turn.TurnError] {
     let mut lost = false
     let mut rebound = false
     let mut echoes = 0u64

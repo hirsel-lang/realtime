@@ -45,7 +45,7 @@ fn has_browser(h: Hall, p: u32) -> bool {
     false
 }
 
-fn room_fault_run(net: Net, clock: Clock) waits {
+fn room_fault_run(net: Net, clock: Clock) {
     let fixture = hall(net, clock, 36000)
     let mut t = PoolSig(
         h: take fixture,
@@ -214,7 +214,7 @@ fn room_fault_run(net: Net, clock: Clock) waits {
 /// loss-free sim.udp; after peer 6 joins b and leaves at once, every unit seats only
 /// b's peers 3 and 4.
 @test
-fn pool_room_fault_closes_only_that_room(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn pool_room_fault_closes_only_that_room(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 36000)
     room_fault_run(net, clock)
     result.unwrap(task.join(take served))

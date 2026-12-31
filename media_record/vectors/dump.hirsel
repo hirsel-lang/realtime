@@ -28,7 +28,7 @@ fn times(mut s: String, label: String, st: Stream) {
 /// oracle: ffprobe and ffmpeg 6.1.1 (validate.py), against the sent
 /// frames' true times written here from the plan.
 @test
-fn dump(d: Dir) -> Result[(), ()] waits {
+fn dump(d: Dir) -> Result[(), ()] {
     let codecs: Inline[webrtc_sfu.sdp.Codec, 4] = [Vp8, Vp9, Av1, H264]
     for codec in codecs {
         let fixtures = match codec {

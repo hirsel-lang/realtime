@@ -1,6 +1,6 @@
 // One HTTP/1.1 exchange on its own connection, read to the end of the response head and
 // then to `want` or the peer's close.
-fn exchange(net: Net, clock: Clock, at: Addr, request: Bytes, want: Bytes) -> Bytes waits {
+fn exchange(net: Net, clock: Clock, at: Addr, request: Bytes, want: Bytes) -> Bytes {
     let until = At(clock, std.clock.deadline_after_ms(host.mono_ns(clock), 5000u64))
     let (take input, take output) = std.net.split(result.unwrap(host.connect(net, at, until)))
     let mut reader = take input
@@ -20,7 +20,7 @@ fn exchange(net: Net, clock: Clock, at: Addr, request: Bytes, want: Bytes) -> By
     }
 }
 
-fn page(net: Net, clock: Clock, at: Addr, target: Bytes) -> Bytes waits {
+fn page(net: Net, clock: Clock, at: Addr, target: Bytes) -> Bytes {
     let mut request: Bytes = clone(b"GET ")
     list.append(mut request, target)
     list.append(mut request, b" HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n")
@@ -28,7 +28,7 @@ fn page(net: Net, clock: Clock, at: Addr, target: Bytes) -> Bytes waits {
     exchange(net, clock, at, request, b"\0end")
 }
 
-fn upgrade(net: Net, clock: Clock, at: Addr, origin: Bytes) -> Bytes waits {
+fn upgrade(net: Net, clock: Clock, at: Addr, origin: Bytes) -> Bytes {
     let mut request: Bytes = clone(
         b"GET /hirsel HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: hirsel.17\r\n",
     )
@@ -37,7 +37,7 @@ fn upgrade(net: Net, clock: Clock, at: Addr, origin: Bytes) -> Bytes waits {
     clone(list.slice(answer, 0u64, order.min(12u64, list.len(answer))))
 }
 
-fn put(dir: Dir, name: String, content: Bytes) waits {
+fn put(dir: Dir, name: String, content: Bytes) {
     let mut file = result.unwrap(host.open(dir, name, CreateNew))
     result.unwrap(host.write(mut file, content))
     result.unwrap(host.close(take file))
@@ -54,7 +54,7 @@ fn room_place_serves_its_page_and_binds_only_its_own_clients(
     tasks: Tasks,
     errors: Stderr,
     trace_sink: Telemetry,
-) -> Result[(), ()] waits {
+) -> Result[(), ()] {
     result.unwrap(host.mkdir(web, "dist"))
     put(web, "dist/index.html", b"<!doctype html><h1>call</h1>")
     put(web, "dist/client.js", b"export const call = 1;")

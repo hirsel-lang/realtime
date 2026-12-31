@@ -1,4 +1,4 @@
-fn hostile_probe_bytes(input: Bytes) waits {
+fn hostile_probe_bytes(input: Bytes) {
     let limits = probe.Limits(metadata_bytes: 8192, top_elements: 8, tracks: 4)
     let _ = probe.video_probe(
         list.len(input),
@@ -35,7 +35,7 @@ fn hostile_probe_bytes(input: Bytes) waits {
     let _ = ogg.read(input, 0)
 }
 
-fn hostile_input_sweep(input: Bytes) waits {
+fn hostile_input_sweep(input: Bytes) {
     for end in 0u64 ..= list.len(input) {
         hostile_probe_bytes(list.slice(input, 0, end))
     }
@@ -53,7 +53,7 @@ fn hostile_input_sweep(input: Bytes) waits {
 /// bug: fault, over-allocate, index outside input or ask the reader for bytes outside it on a truncated or one-byte-corrupted media container.
 /// oracle: MP4, WebM and Ogg framing are total: every hostile input ends in Ok or the parser's typed error.
 @test
-fn media_container_hostile_inputs() -> Result[(), ()] waits {
+fn media_container_hostile_inputs() -> Result[(), ()] {
     hostile_input_sweep(vod_fixture())
     hostile_input_sweep(avc_fixture())
     hostile_input_sweep(sparse_webm_fixture())
@@ -69,7 +69,7 @@ fn media_container_hostile_inputs() -> Result[(), ()] waits {
 /// oracle: ISO/IEC 14496-12 §4.2 (largesize >= 16, elst entry_count, box size) and RFC 8794
 /// §4.2/§5 (EBML ID 0x1a45dfa3, known size, non-zero vint first byte).
 @test
-fn media_container_probe_limits() -> Result[(), ()] waits {
+fn media_container_probe_limits() -> Result[(), ()] {
     let webm_input = sparse_webm_fixture()
     let tight = webm.ProbeLimits(metadata_bytes: 1, top_elements: 8, tracks: 2)
     if let Error(

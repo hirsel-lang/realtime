@@ -42,7 +42,7 @@ fn shaped(a: Result[router.Answer, router.RouterError]) -> router.PublicationId 
 }
 
 /// Everyone speaks every 20 ms (each fourth tick) for `ticks` ticks.
-fn talk(mut h: Hall, ticks: u64, x_too: bool) waits {
+fn talk(mut h: Hall, ticks: u64, x_too: bool) {
     for t in 0u64 .. ticks {
         if t % 4 == 0 {
             if x_too {
@@ -114,7 +114,7 @@ fn holds_both(h: Hall, x: peer.Gen) -> bool {
 }
 
 /// 5 ms pass with no unit turning: anything sent has arrived or been lost.
-fn pass(h: Hall) waits {
+fn pass(h: Hall) {
     let now = host.mono_ns(h.clock)
     host.sleep_until(h.clock, now + 5 * MS)
 }
@@ -130,7 +130,7 @@ fn dropped_as_unknown(
     i: u64,
     ufrag: Bytes,
     txn: u64,
-) -> u64 waits {
+) -> u64 {
     for k in 0u64 .. CHECKS {
         let before = unit_router(h, 1).unknown
         if list.len(ufrag) == 0 {
@@ -159,7 +159,7 @@ fn dropped_as_unknown(
     ))
 }
 
-fn revoke_run(net: Net, clock: Clock, held: Held, arm: Arm) waits {
+fn revoke_run(net: Net, clock: Clock, held: Held, arm: Arm) {
     let mut h = hall(net, clock, 7400)
     let room = room_id()
     let _ = ok_or_say(call(mut h, Open(room: room, limits: revoke_limits())), "open")
@@ -545,7 +545,7 @@ fn revoke_run(net: Net, clock: Clock, held: Held, arm: Arm) waits {
 /// `Limit(6)` and epoch 1 is still `Fenced`. Run with each held repair direction,
 /// each shown taken after the fence (`stale`).
 @test
-fn revoke_stops_everything(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn revoke_stops_everything(tasks: Tasks) -> Result[(), router.RouterError] {
     for arm in arms() {
         for held in [Publishing, Subscribing] {
             let (net, clock, take served) = sim_net_with(tasks, arm.seed, arm.loss, arm.delay_ns)

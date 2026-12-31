@@ -25,11 +25,11 @@ pkg_v1.Package(
             "quic",
             Published(
                 package: "hirsel.ai/quic",
-                major: 3,
-                root: "sha256:fc28bbad13fb70ec027058f0cc5d3fa773e9f9b4abe4a30f6a2008d1fd80cfd9",
+                major: 4,
+                root: "sha256:e3ab2db0b11ecdd3a178b359e7b4a7520f6307c67c6ea7bb39f17022eff194f6",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/quic",
-                    rev: "e6d37e8668e9e0b5617c3eb643ddbfdb1c4499b2",
+                    rev: "50667d260e93c72520708312d94dc0f484a26ee2",
                     reference: None,
                     dir: None,
                 ),
@@ -41,7 +41,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 6,
-                root: "sha256:4409e0cca9556ea44387c7677c243b8ba9534dacf678feb9a821b11dfc242018",
+                root: "sha256:8873d687ac39d61941925176ab23b7d0933f427a9c5a44daf158784b1810be86",
                 locator: Store,
                 authority: [Net, Clock, Random, Secret],
             ),
@@ -54,10 +54,10 @@ pkg_v1.Package(
                 Published(
                     package: "hirsel.ai/http_wire",
                     major: 1,
-                    root: "sha256:fc76d77f9afed28cbf88cf959aa3873ade6f301580f94eb49f4ef36ae4c6f3d5",
+                    root: "sha256:bb7506bcb117ad4461ebfc82d2c8a72e66bb051e628ec49d058ccdea97c37681",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/http_wire",
-                        rev: "295639a805a58e9aa93c3388214c38c1db159fca",
+                        rev: "b0bf291f084ab43df9cb9dbdf85d5b8134ee6d66",
                         reference: None,
                         dir: None,
                     ),

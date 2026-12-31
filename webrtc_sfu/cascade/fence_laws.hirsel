@@ -56,7 +56,7 @@ type K1EdgeBRes: send {
     staged_repair_discarded: bool
 }
 
-fn k1_home_task(take cfg: K1HomePlan) -> K1HomeRes waits {
+fn k1_home_task(take cfg: K1HomePlan) -> K1HomeRes {
     let K1HomePlan(
         home_clock: hclock,
         base_clock: bclock,
@@ -175,7 +175,7 @@ fn k1_home_task(take cfg: K1HomePlan) -> K1HomeRes waits {
     )
 }
 
-fn k1_edge_b_task(take cfg: K1EdgeBPlan) -> K1EdgeBRes waits {
+fn k1_edge_b_task(take cfg: K1EdgeBPlan) -> K1EdgeBRes {
     let K1EdgeBPlan(
         edge_clock: eclock,
         base_clock: bclock,
@@ -356,12 +356,12 @@ type K1DriveArg: send {
     tasks: Tasks
 }
 
-fn k1_drive_clocks(take arg: K1DriveArg) waits {
+fn k1_drive_clocks(take arg: K1DriveArg) {
     let K1DriveArg(clocks: take c, tasks: t) = take arg
     std.sim.world.drive(take c, t)
 }
 
-fn run_k1_drift_arm(tasks: Tasks, seed: u64, home_ppm: i64, edge_ppm: i64) waits {
+fn run_k1_drift_arm(tasks: Tasks, seed: u64, home_ppm: i64, edge_ppm: i64) {
     let script = std.sim.world.Script(tail: Some(seed), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -475,7 +475,7 @@ fn run_k1_drift_arm(tasks: Tasks, seed: u64, home_ppm: i64, edge_ppm: i64) waits
 /// older request extends a lease. A home change can also lose earlier committed epochs.
 /// oracle: docs/spec/sfu_cascade.md K1, CAS-1, CAS-5 with the default 1,000 ppm bound and clocks at ±200 ppm.
 @test
-fn partition_fence_fails_closed(tasks: Tasks) -> Result[(), ()] waits {
+fn partition_fence_fails_closed(tasks: Tasks) -> Result[(), ()] {
     // Part A1: Edge B fast (+200 ppm), Home slow (-200 ppm).
     run_k1_drift_arm(tasks, 1101, -200, 200)
     // Part A2: Edge B slow (-200 ppm), Home fast (+200 ppm) — worst case for soundness!
@@ -766,7 +766,7 @@ type K2EdgeOut: send {
     dropped_fenced: u64
 }
 
-fn k2_home_task(take cfg: K3HomeCfg) -> K2HomeOut waits {
+fn k2_home_task(take cfg: K3HomeCfg) -> K2HomeOut {
     let K3HomeCfg(
         clock: home_clock,
         socket: take given,
@@ -1094,7 +1094,7 @@ fn k2_home_task(take cfg: K3HomeCfg) -> K2HomeOut waits {
     )
 }
 
-fn k2_edge_task(take cfg: K7EdgeCfg) -> K2EdgeOut waits {
+fn k2_edge_task(take cfg: K7EdgeCfg) -> K2EdgeOut {
     let K7EdgeCfg(
         clock: clock,
         socket: take given,
@@ -1205,7 +1205,7 @@ fn k2_edge_task(take cfg: K7EdgeCfg) -> K2EdgeOut waits {
 /// home lost its term.
 /// oracle: docs/spec/sfu_cascade.md K2, CAS-4 step 0, CAS-5, and RTC-7 across nodes.
 @test
-fn fence_reaches_every_node(tasks: Tasks) -> Result[(), ()] waits {
+fn fence_reaches_every_node(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(202), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1343,7 +1343,7 @@ type K9FHomeOut: send {
     revoke_settled: bool
 }
 
-fn k9f_edge_task(take cfg: K9FEdgeCfg) -> u64 waits {
+fn k9f_edge_task(take cfg: K9FEdgeCfg) -> u64 {
     let K9FEdgeCfg(
         clock: clock,
         socket: take given,
@@ -1448,7 +1448,7 @@ fn k9f_edge_task(take cfg: K9FEdgeCfg) -> u64 waits {
     code
 }
 
-fn k9f_home_task(take cfg: K3HomeCfg) -> K9FHomeOut waits {
+fn k9f_home_task(take cfg: K3HomeCfg) -> K9FHomeOut {
     let K3HomeCfg(
         clock: clock,
         socket: take given,
@@ -1542,7 +1542,7 @@ fn k9f_home_task(take cfg: K3HomeCfg) -> K9FHomeOut waits {
 /// oracle: docs/spec/sfu_cascade.md CAS-2 (`Hello` binds the certificate's `NodeId`),
 /// CAS-4 (revoke waits for every edge in the grant ledger) and CAS-5, K9.
 @test
-fn impostor_hello_keeps_fence_waiting(tasks: Tasks) -> Result[(), ()] waits {
+fn impostor_hello_keeps_fence_waiting(tasks: Tasks) -> Result[(), ()] {
     let script = std.sim.world.Script(tail: Some(929), streams: list.new())
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 5 * MS
@@ -1651,7 +1651,7 @@ fn impostor_hello_keeps_fence_waiting(tasks: Tasks) -> Result[(), ()] waits {
 /// bug: After the term lease expires, the old home can still commit a fence.
 /// oracle: FLT-5 D6 refuses ordinary mutations after expiry, including CAS-1 fence commits.
 @test
-fn cascade_directory_refuses_expired_fence() -> Result[(), ()] waits {
+fn cascade_directory_refuses_expired_fence() -> Result[(), ()] {
     let (head, take hand) = provide.clock(0, 0)
     let mut time = take hand
     let mut dir = result

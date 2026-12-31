@@ -264,7 +264,7 @@ type RedHeard: send {
 
 // A receiver: it keeps each arrival and sends an RR every second whose fraction is
 // RFC 3550 section 6.4.1's, (expected - received) 256 / expected over the interval.
-fn red_listen(take end: RedListener) -> RedHeard waits {
+fn red_listen(take end: RedListener) -> RedHeard {
     let RedListener(socket: take owned, clock) = take end
     let mut socket = take owned
     let mut pkts: List[Bytes] = list.new()
@@ -365,7 +365,7 @@ fn red_listen(take end: RedListener) -> RedHeard waits {
     RedHeard(pkts: take pkts)
 }
 
-fn red_send_datagram(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn red_send_datagram(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -449,7 +449,7 @@ fn red_count_leg(heard: RedHeard, opus_pt: u8, red_pt: u8, from: u64) -> RedCoun
 // Run the RED room's two legs over sim.udp with Gilbert-Elliot loss: bad loses every
 // packet, good none, bad to good half the time, so bursts average 2, and good to bad
 // at `enter` ppm, so the bad state's share is enter / (enter + 500,000).
-fn red_bursty(tasks: Tasks, enter: u64, seed: u64, sends_red: bool) -> (RedCount, RedCount) waits {
+fn red_bursty(tasks: Tasks, enter: u64, seed: u64, sends_red: bool) -> (RedCount, RedCount) {
     let mut config = std.sim.udp.defaults()
     config.delay_ns = 20 * MS
     config
@@ -590,7 +590,7 @@ fn red_analytic(c: RedCount, from: u64) -> (u64, u64, u64) {
     (primaries, hand, got)
 }
 
-fn red_bursts(tasks: Tasks, enter: u64, seed: u64, sends_red: bool, low: u64, high: u64) waits {
+fn red_bursts(tasks: Tasks, enter: u64, seed: u64, sends_red: bool, low: u64, high: u64) {
     let (red, plain) = red_bursty(tasks, enter, seed, sends_red)
     if red.short != 0 {
         fail("the RED leg left distance 2 under loss after its third report")
@@ -616,7 +616,7 @@ fn red_bursts(tasks: Tasks, enter: u64, seed: u64, sends_red: bool, low: u64, hi
 /// bug: Rebuild RED from the wrong ring slot or offset, carry one past primary where the policy is at 2, drop to a lower distance at 10% bursty loss, or let the publisher's RED or redundancy reach the leg that did not agree RED.
 /// oracle: The arrival trace sim.udp's seeded Gilbert-Elliot chain produced (10%, mean burst 2), read with RFC 2198 by hand: frame k is recoverable when packet k, k + 1 or k + 2 arrived; the RED leg must hold every recoverable frame from 3 s on, and the plain leg exactly its arrived primaries. The observed loss must lie within 5% to 15%.
 @test
-fn red_recovers_bursty_loss_10(tasks: Tasks) -> Result[(), ()] waits {
+fn red_recovers_bursty_loss_10(tasks: Tasks) -> Result[(), ()] {
     red_bursts(tasks, 55556, 2652, true, 5, 15)
     Ok(())
 }
@@ -624,7 +624,7 @@ fn red_recovers_bursty_loss_10(tasks: Tasks) -> Result[(), ()] waits {
 /// bug: The same as at 10%, at 20% bursty loss, where bursts of two hide both a primary and its first copy more often; or build RED only for a publisher that sends it.
 /// oracle: As at 10%, with good to bad at 125,000 ppm (20%, mean burst 2) and a publisher that sends plain Opus, so every redundant block is the router's own; the observed loss must lie within 13% to 27%.
 @test
-fn red_recovers_bursty_loss_20(tasks: Tasks) -> Result[(), ()] waits {
+fn red_recovers_bursty_loss_20(tasks: Tasks) -> Result[(), ()] {
     red_bursts(tasks, 125000, 2653, false, 13, 27)
     Ok(())
 }

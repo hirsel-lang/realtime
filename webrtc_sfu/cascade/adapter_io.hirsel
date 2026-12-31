@@ -98,7 +98,7 @@ pub fn start_cascade(
     total: u16,
     grant: u64,
     until: u64,
-) -> Result[Running, StartError] waits {
+) -> Result[Running, StartError] {
     check_link(listener.limits) ?=> |take e| Link(take e)
     let price = listener_bytes(listener, plane, queues, total)
     if price > grant {
@@ -158,7 +158,7 @@ fn bind(
     q: units.MediaQueues,
     plane: units.Plane,
     total: u16,
-) -> Result[Bound, StartError] waits {
+) -> Result[Bound, StartError] {
     let CascadeLink(
         bind: at,
         unit: unit,
@@ -226,7 +226,7 @@ fn earlier_opt(a: Option[u64], b: Option[u64]) -> Option[u64] {
     }
 }
 
-fn run(take s: Start) waits {
+fn run(take s: Start) {
     let Start(
         listener: take l,
         hello: take report,
@@ -367,7 +367,7 @@ fn ring_doors(
     timeout: u64,
     doors: List[units.Doors],
     mut rung: u64,
-) waits {
+) {
     if rung == 0 {
         return
     }

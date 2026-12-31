@@ -106,7 +106,7 @@ fn respond_site(
     dir: Dir,
     path: String,
     report: Stderr,
-) -> Result[std.http.Response, std.http.HandlerError] waits {
+) -> Result[std.http.Response, std.http.HandlerError] {
     assets.respond_site(
         std.http.method(req),
         std.http.target(req),
@@ -128,13 +128,13 @@ fn asset(path: Bytes) -> Option[assets.SiteAsset] {
     None
 }
 
-fn say(out: Stdout, line: String) waits {
+fn say(out: Stdout, line: String) {
     let mut text = string.from(line)
     string.push(mut text, "\n")
     let _ = stdout.write(out, text)
 }
 
-fn say_number(out: Stdout, tag: String, n: u64) waits {
+fn say_number(out: Stdout, tag: String, n: u64) {
     let mut line = string.from(tag)
     string.push(mut line, " \(n)")
     say(out, line)
@@ -153,7 +153,7 @@ type Operated: send {
     status: Latest[runner.Status]
 }
 
-fn run_place(take o: Operated) -> Result[runner.Ended, runner.StartError] waits {
+fn run_place(take o: Operated) -> Result[runner.Ended, runner.StartError] {
     let Operated(config: take config, stop: take stop, status: status) = take o
     runner.operate(take config, take stop, status, None)
 }
@@ -273,13 +273,13 @@ pub fn main(
     out: Stdout,
     errors: Stderr,
     trace_sink: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     runner.launch_server(
         a,
         clock,
         code.describe(room),
         code.describe(schema),
-        scoped fn() -> Result[(), Exit] waits {
+        scoped fn() -> Result[(), Exit] {
             run(a, n, web, clock, random, tasks, out, errors, trace_sink)
         },
     )
@@ -295,7 +295,7 @@ fn run(
     out: Stdout,
     errors: Stderr,
     trace_sink: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let c = match config.parse(a) {
         Ok(c) => c,
         Error(e) => {

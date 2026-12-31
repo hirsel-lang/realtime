@@ -62,13 +62,13 @@ pub fn reserve_bytes(sockets: signal.RelaySocketPlan, streams: u32) -> u64 {
         + tcp_streams * (read_task + write_task + stream_writes)
 }
 
-fn say(out: Stdout, line: String) waits {
+fn say(out: Stdout, line: String) {
     let mut text = string.from(line)
     string.push(mut text, "\n")
     let _ = stdout.write(out, text)
 }
 
-fn say_number(out: Stdout, tag: String, n: u64) waits {
+fn say_number(out: Stdout, tag: String, n: u64) {
     let mut line = string.from(tag)
     string.push(mut line, " \(n)")
     say(out, line)
@@ -131,7 +131,7 @@ fn now_of(clock: Clock) -> turn.Now {
 
 type StreamWrite = Sent | Backpressured | Failed
 
-fn send_all(mut writer: WriteHalf, data: Bytes, until: Until) -> StreamWrite waits {
+fn send_all(mut writer: WriteHalf, data: Bytes, until: Until) -> StreamWrite {
     let end = list.len(data)
     let mut pos = 0u64
     while pos < end {
@@ -161,7 +161,7 @@ fn send_all(mut writer: WriteHalf, data: Bytes, until: Until) -> StreamWrite wai
     Sent
 }
 
-fn say_endpoint(out: Stdout, label: String, addr: Addr) waits {
+fn say_endpoint(out: Stdout, label: String, addr: Addr) {
     let mut line = string.from(label)
     string.push(mut line, " ")
     std.net.push_ip(mut line, addr.ip)
@@ -187,7 +187,7 @@ fn allocation_index(s: Runtime, address: Addr) -> Option[u64] {
     None
 }
 
-fn disconnect(mut s: Runtime, conn: u64) waits {
+fn disconnect(mut s: Runtime, conn: u64) {
     if let Some(i) = stream_index(s, conn) {
         turn.disconnected(mut s.relay, conn)
         let Stream(
@@ -205,7 +205,7 @@ fn disconnect(mut s: Runtime, conn: u64) waits {
 }
 
 // Check for changes only after TURN has assigned or returned an address.
-fn sync_allocations(mut s: Runtime) -> Result[(), turn.TurnError] waits {
+fn sync_allocations(mut s: Runtime) -> Result[(), turn.TurnError] {
     let revision = turn.relay_allocation_revision(s.relay)
     if revision == s.allocation_revision {
         return Ok(())
@@ -236,7 +236,7 @@ fn sync_allocations(mut s: Runtime) -> Result[(), turn.TurnError] waits {
     Ok(())
 }
 
-fn report_refusals(mut s: Runtime) waits {
+fn report_refusals(mut s: Runtime) {
     let d = turn.relay_discards(s.relay)
     if d.malformed != s.discards.malformed {
         say_number(s.out, "turn malformed", d.malformed)
@@ -274,7 +274,7 @@ fn report_refusals(mut s: Runtime) waits {
     s.discards = d
 }
 
-fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.TurnError] waits {
+fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.TurnError] {
     loop {
         let due = match turn.relay_poll(mut s.relay, now) {
             Close(conn) => {
@@ -295,7 +295,7 @@ fn next_wake(mut s: Runtime, now: turn.Now, until: u64) -> Result[u64, turn.Turn
     }
 }
 
-fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.TurnError] waits {
+fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.TurnError] {
     match o.ingress {
         Udp(_) => send_datagram(mut s.server, o.client, data)?,
         Stream(conn) => if let Some(i) = stream_index(s, conn) {
@@ -313,7 +313,7 @@ fn to_client(mut s: Runtime, o: turn.Origin, data: Bytes) -> Result[(), turn.Tur
     Ok(())
 }
 
-fn report_error(out: Stdout, e: turn.TurnError) waits {
+fn report_error(out: Stdout, e: turn.TurnError) {
     say(
         out,
         match e {
@@ -340,7 +340,7 @@ fn from_client(
     o: turn.Origin,
     m: Bytes,
     until: u64,
-) -> Result[(), turn.TurnError] waits {
+) -> Result[(), turn.TurnError] {
     let now = now_of(s.clock)
     // Settle an old allocation before a request in this batch can reuse its address.
     let _ = next_wake(mut s, now, until)?
@@ -394,7 +394,7 @@ fn from_client(
     Ok(())
 }
 
-fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.TurnError] waits {
+fn accept(mut s: Runtime, take socket: Socket, client: Addr) -> Result[(), turn.TurnError] {
     let conn = s.next_conn
     s.next_conn += 1
     if let Error(e) = turn.connected(mut s.relay, conn, s.local, client, now_of(s.clock)) {
@@ -456,7 +456,7 @@ fn stream_bytes(
     conn: u64,
     data: Bytes,
     until: u64,
-) -> Result[(), turn.TurnError] waits {
+) -> Result[(), turn.TurnError] {
     let Some(i) = stream_index(s, conn) else {
         return Ok(())
     }
@@ -474,7 +474,7 @@ fn stream_bytes(
     Ok(())
 }
 
-fn server_batch(mut s: Runtime, until: u64) -> Result[(), turn.TurnError] waits {
+fn server_batch(mut s: Runtime, until: u64) -> Result[(), turn.TurnError] {
     let batch = channel.try_receive(s.server.batches) ?=> |_| Config
     for d in batch.packets {
         let UdpPacket(peer: from, at: start, len: size, truncated, ..) = d
@@ -487,7 +487,7 @@ fn server_batch(mut s: Runtime, until: u64) -> Result[(), turn.TurnError] waits 
     resume_datagrams(s.server, take batch)
 }
 
-fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError] waits {
+fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError] {
     let Some(i) = allocation_index(s, addr) else {
         return Ok(())
     }
@@ -515,7 +515,7 @@ fn peer_batch(mut s: Runtime, addr: Addr, id: u64) -> Result[(), turn.TurnError]
 }
 
 // N1 (n1.mjs relay_only_*) reads this line as the relay's TURN-9 revocation.
-fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) waits {
+fn on_revoke(mut s: Runtime, revoke: signal.RelayRevoke) {
     match signal.apply_revoke(mut s.relay, revoke, now_of(s.clock)) {
         Ok(deleted) => say_number(s.out, "revoked", deleted),
         Error(e) => report_error(s.out, e),
@@ -562,7 +562,7 @@ fn allocation_grant(n: Net, ip: Ip, media: MediaRoute) -> Result[Net, turn.TurnE
 
 /// Runs UDP and TCP TURN until the monotonic deadline in Start, returning the count of
 /// stream messages dropped before their first byte due to back-pressure.
-pub fn run(take s: Start) -> Result[u64, turn.TurnError] waits {
+pub fn run(take s: Start) -> Result[u64, turn.TurnError] {
     let Start(
         net: n,
         clock,

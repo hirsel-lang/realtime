@@ -19,7 +19,7 @@ fn viewer_answer(p: u32) -> Bytes {
     take text
 }
 
-fn viewer_settle(mut t: PoolSig, from: u64, viewer: u32) waits {
+fn viewer_settle(mut t: PoolSig, from: u64, viewer: u32) {
     let mut next = from
     for _ in 0u64 .. 8 {
         for _ in 0u64 .. 8 {
@@ -77,7 +77,7 @@ fn role_embed() -> signal.Embed[signal.Signal] {
     )
 }
 
-fn viewer_publish_run(net: Net, clock: Clock) waits {
+fn viewer_publish_run(net: Net, clock: Clock) {
     let fixture = hall(net, clock, 39100)
     let mut t = PoolSig(
         h: take fixture,
@@ -199,7 +199,7 @@ fn viewer_publish_run(net: Net, clock: Clock) waits {
 /// `recvonly` offer and receives every packet peer 1 sends; peer 3 ("capped") sees peer 1
 /// in `PeerJoin.roster` and is also refused `Refused(12)`.
 @test
-fn pool_viewer_publish_refused(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn pool_viewer_publish_refused(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 39100)
     viewer_publish_run(net, clock)
     result.unwrap(task.join(take served))
@@ -244,7 +244,7 @@ fn count_empty(
     n
 }
 
-fn empty_reclaim_run(net: Net, clock: Clock) waits {
+fn empty_reclaim_run(net: Net, clock: Clock) {
     let session = peer.PeerLimits(
         sections: 8,
         down_tracks: 4,
@@ -431,7 +431,7 @@ fn empty_reclaim_run(net: Net, clock: Clock) waits {
 /// rejoining emits `Occupied`, and `close_room` emits `Closed(name, room, Asked)` and
 /// returns every unit's ledger to its exact pre-open `both_free` and 0 live sessions.
 @test
-fn pool_empty_room_reclaimed(tasks: Tasks) -> Result[(), router.RouterError] waits {
+fn pool_empty_room_reclaimed(tasks: Tasks) -> Result[(), router.RouterError] {
     let (net, clock, take served) = sim_net(tasks, 39200)
     empty_reclaim_run(net, clock)
     result.unwrap(task.join(take served))

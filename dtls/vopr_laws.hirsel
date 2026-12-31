@@ -267,7 +267,7 @@ fn vopr_config(small: bool) -> dtls.Config {
     }
 }
 
-fn vopr_transmit(mut socket: UdpSocket, to: Addr, data: Bytes) waits {
+fn vopr_transmit(mut socket: UdpSocket, to: Addr, data: Bytes) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     if result.unwrap(host.udp_send(mut socket, data, tx, Never)) != 1 {
@@ -293,7 +293,7 @@ fn vopr_note_close(mut end: End, now: u64) {
 }
 
 /// Send everything queued at `now`; then the endpoint's next wake, or VOPR_NONE.
-fn vopr_pump(mut end: End, mut socket: UdpSocket, to: Addr, now: u64) -> u64 waits {
+fn vopr_pump(mut end: End, mut socket: UdpSocket, to: Addr, now: u64) -> u64 {
     let Some(take found) = replace(mut end.e, None) else {
         return VOPR_NONE
     }
@@ -309,7 +309,7 @@ fn vopr_pump_endpoint(
     mut socket: UdpSocket,
     to: Addr,
     now: u64,
-) -> u64 waits {
+) -> u64 {
     loop {
         let mut d: Bytes = list.with_capacity(70000)
         match dtls.poll(mut e, now, end.r, mut d) {
@@ -412,7 +412,7 @@ fn vopr_inject_endpoint(mut e: dtls.Endpoint, mut end: End, now: u64, d: Bytes) 
 
 /// A Cookie server with no endpoint yet runs `admit` (DTLS-5 Admission), on honest and
 /// injected datagrams alike.
-fn vopr_admit(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) waits {
+fn vopr_admit(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) {
     if let Some(_) = end.e {
         return
     }
@@ -435,7 +435,7 @@ fn vopr_admit(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Byt
 }
 
 /// An honest datagram from the peer.
-fn vopr_honest(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) waits {
+fn vopr_honest(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) {
     vopr_admit(mut end, mut socket, s, now, d)
     let Some(take found) = replace(mut end.e, None) else {
         return
@@ -452,7 +452,7 @@ fn vopr_honest_endpoint(
     s: Settings,
     now: u64,
     d: Bytes,
-) waits {
+) {
     let strict = end.strict
     if end.out.first == VOPR_NONE && !s.client {
         end.out.first = now
@@ -511,7 +511,7 @@ fn vopr_honest_endpoint(
     }
 }
 
-fn vopr_feed_injected(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) waits {
+fn vopr_feed_injected(mut end: End, mut socket: UdpSocket, s: Settings, now: u64, d: Bytes) {
     vopr_admit(mut end, mut socket, s, now, d)
     vopr_inject(mut end, now, d)
 }
@@ -641,7 +641,7 @@ fn vopr_start(s: Settings) -> End {
     )
 }
 
-fn vopr_end(take plan: Plan) -> Outcome waits {
+fn vopr_end(take plan: Plan) -> Outcome {
     let Plan(s, socket: take given) = take plan
     let mut socket = take given
     let peer = if s.client {
@@ -801,7 +801,7 @@ fn vopr_pair(
     early: bool,
     script: std.sim.world.Script,
     provider: u64,
-) -> (Outcome, Outcome) waits {
+) -> (Outcome, Outcome) {
     let (vnet, take port) = provide.net(bytes 1048576)
     let (take world, clock) = std.sim.world.new(seed, 0, 0)
     let sim_server = std.sim.udp.Server(
@@ -934,7 +934,7 @@ fn vopr_link(loss_ppm: u64) -> std.sim.udp.Config {
 /// per run: 20% loss, then none, each with 5% duplication and 20% reorder; mtu 300 on even
 /// seeds so flight 5 spans datagrams.
 @test
-fn vopr_handshake_under_loss(tasks: Tasks, seed_grant: Env) -> Result[(), ()] waits {
+fn vopr_handshake_under_loss(tasks: Tasks, seed_grant: Env) -> Result[(), ()] {
     let seed = vopr_seed(seed_grant, 2)
     let small = seed % 2 == 0
     let none = vopr_script(seed)
@@ -1000,7 +1000,7 @@ fn vopr_note_clean(mut why: String, o: Outcome) {
 
 /// Both arms of the attack under one schedule: the first broken DTLS-5 rule, or "", and the
 /// four ends (late client, late server, early client, early server).
-fn vopr_late_verdict(tasks: Tasks, script: std.sim.world.Script) -> String waits {
+fn vopr_late_verdict(tasks: Tasks, script: std.sim.world.Script) -> String {
     // A shrunk Script may carry a quiet tail; it replays as seed 0.
     let seed = match script.tail {
         Some(s) => s,
@@ -1036,7 +1036,7 @@ fn vopr_late_verdict(tasks: Tasks, script: std.sim.world.Script) -> String waits
 fn vopr_attack_verdict(
     tasks: Tasks,
     script: std.sim.world.Script,
-) -> (String, List[Outcome]) waits {
+) -> (String, List[Outcome]) {
     // A shrunk Script may carry a quiet tail; it replays as seed 0.
     let seed = match script.tail {
         Some(s) => s,
@@ -1093,7 +1093,7 @@ fn vopr_attack_verdict(
 /// One campaign case. Each end drew its schedule as it went; replaying exactly the draws it
 /// consumed, in order, as observations keyed by injection kind and datagram context lets the
 /// campaign mutate the choice that reached a new outcome.
-fn vopr_case(take given: std.sim.world.ScriptRun) -> (bool, std.sim.world.Feedback) waits {
+fn vopr_case(take given: std.sim.world.ScriptRun) -> (bool, std.sim.world.Feedback) {
     let std.sim.world.ScriptRun(trial: take trial, tasks, feedback: take feedback) = take given
     let mut trace = take feedback
     let (why, ends) = vopr_attack_verdict(tasks, trial.script)
@@ -1117,7 +1117,7 @@ fn vopr_case(take given: std.sim.world.ScriptRun) -> (bool, std.sim.world.Feedba
 // (regression corpus from nightly VOPR campaigns).
 const VOPR_ATTACK_REPLAY_SEEDS: Inline[u64, 1] = [129823]
 
-fn vopr_replay_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
+fn vopr_replay_seed(tasks: Tasks, seed: u64) -> Result[(), ()] {
     let script = vopr_script(seed * VOPR_STRIDE)
     let late = vopr_late_verdict(tasks, clone(script))
     if string.byte_len(late) != 0 {
@@ -1130,7 +1130,7 @@ fn vopr_replay_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
     Ok(())
 }
 
-fn vopr_attacker_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
+fn vopr_attacker_seed(tasks: Tasks, seed: u64) -> Result[(), ()] {
     let late = vopr_late_verdict(tasks, vopr_script(seed * VOPR_STRIDE))
     if string.byte_len(late) != 0 {
         fail(clone(late))
@@ -1183,7 +1183,7 @@ fn vopr_attacker_seed(tasks: Tasks, seed: u64) -> Result[(), ()] waits {
 /// drives the second arm's schedules, mutating each end's first draws whose outcome was new
 /// for that injection kind and datagram type (steering rounds, dtls-campaign-steer-2532).
 @test
-fn vopr_attacker_never_interferes(tasks: Tasks, seed_grant: Env) -> Result[(), ()] waits {
+fn vopr_attacker_never_interferes(tasks: Tasks, seed_grant: Env) -> Result[(), ()] {
     match std.sim.world.test_seed(seed_grant) {
         Some(active) => vopr_attacker_seed(tasks, active),
         None => {

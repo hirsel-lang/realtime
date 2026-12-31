@@ -82,7 +82,7 @@ fn datagram_reader_bytes(options: UdpOptions) -> u64 {
         + 8192
 }
 
-fn forward_datagrams(take job: DatagramForward) waits {
+fn forward_datagrams(take job: DatagramForward) {
     let DatagramForward(source, ready: take ready, inbox: take inbox) = take job
     while let Ok(readable) = channel.receive(ready) {
         let event = if readable {
@@ -98,7 +98,7 @@ fn forward_datagrams(take job: DatagramForward) waits {
 
 // This task owns both directions of a move-only UDP socket. Commands advance
 // its private clock to interrupt a blocked receive without cancelling the owner.
-fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
+fn read_datagrams(take job: DatagramWork) -> UdpSocket {
     let DatagramWork(
         socket: take owned,
         interrupt,
@@ -184,7 +184,7 @@ fn read_datagrams(take job: DatagramWork) -> UdpSocket waits {
     }
 }
 
-fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes, until: Until) waits {
+fn transmit(mut socket: UdpSocket, to: Addr, data: Bytes, until: Until) {
     let mut tx: List[UdpTx] = list.with_capacity(1)
     list.push(mut tx, UdpTx(to, at: 0, len: list.len(data), ecn: 0, dscp: 0))
     let _ = host.udp_send(mut socket, data, tx, until)
@@ -282,7 +282,7 @@ fn resume_datagrams(port: DatagramPort, take batch: DatagramBatch) -> Result[(),
     Ok(())
 }
 
-fn stop_datagrams(take owned: DatagramPort) -> Result[DatagramSocket, turn.TurnError] waits {
+fn stop_datagrams(take owned: DatagramPort) -> Result[DatagramSocket, turn.TurnError] {
     let mut port = take owned
     channel.try_send(port.commands, Stop) ?=> |_| Config
     wake_datagrams(mut port)
@@ -312,7 +312,7 @@ type AcceptWork: send {
     inbox: Sender[RelayEvent]
 }
 
-fn accept_streams(take job: AcceptWork) waits {
+fn accept_streams(take job: AcceptWork) {
     let AcceptWork(listener: take owned, inbox: take inbox) = take job
     let mut listener = take owned
     loop {
@@ -337,7 +337,7 @@ type StreamWork: send {
     inbox: Sender[RelayEvent]
 }
 
-fn read_stream(take job: StreamWork) waits {
+fn read_stream(take job: StreamWork) {
     let StreamWork(conn, reader: take half, permit: take permit, inbox: take inbox) = take job
     let mut reader = take half
     loop {
@@ -364,7 +364,7 @@ type StreamOutput: send {
     inbox: Sender[RelayEvent]
 }
 
-fn write_stream(take job: StreamOutput) waits {
+fn write_stream(take job: StreamOutput) {
     let StreamOutput(
         conn,
         clock,
@@ -386,7 +386,7 @@ fn write_stream(take job: StreamOutput) waits {
     let _ = channel.send(inbox, StreamEnded(conn))
 }
 
-fn forward_revokes(take job: (Receiver[signal.RelayRevoke], Sender[RelayEvent])) waits {
+fn forward_revokes(take job: (Receiver[signal.RelayRevoke], Sender[RelayEvent])) {
     let (take revokes, take inbox) = take job
     while let Ok(take revoke) = channel.receive(revokes) {
         if let Error(_) = channel.send(inbox, Revoked(take revoke)) {

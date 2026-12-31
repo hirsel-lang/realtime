@@ -1,4 +1,4 @@
-fn probe_rotation(matrix: Inline[u32, 9], degrees: i32) waits {
+fn probe_rotation(matrix: Inline[u32, 9], degrees: i32) {
     let mut track = mux_test_track(0)
     track.matrix = matrix
     let mut tracks: List[mp4.MuxTrack] = list.with_capacity(1)
@@ -38,7 +38,7 @@ fn probe_rotation(matrix: Inline[u32, 9], degrees: i32) waits {
 /// bug: Drop oblique tkhd rotation or give the half-turn the opposite sign.
 /// oracle: ffprobe Display Matrix on Mozilla's AVC vector remuxed with FFmpeg display_rotation 37 and 180.
 @test
-fn tkhd_display_rotation() -> Result[(), ()] waits {
+fn tkhd_display_rotation() -> Result[(), ()] {
     let oblique: Inline[u32, 9] = [52339, 0xffff65f0, 0, 39440, 52339, 0, 0, 0, 0x40000000]
     let half_turn: Inline[u32, 9] = [0xffff0000, 0, 0, 0, 0xffff0000, 0, 0, 0, 0x40000000]
     probe_rotation(oblique, 36)

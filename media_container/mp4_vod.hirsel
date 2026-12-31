@@ -103,8 +103,8 @@ fn vod_box(input: Bytes, at: u64, limit: u64) -> Result[BoxHeader, VodError] {
 fn fetch_range(
     at: u64,
     n: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[Bytes, VodError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[Bytes, VodError] {
     let raw = read(at, n)?
     if list.len(raw) != n {
         return Error(ReadFailed)
@@ -115,8 +115,8 @@ fn fetch_range(
 fn top_box(
     at: u64,
     end: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[TopBox, VodError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[TopBox, VodError] {
     if end - at < 8 {
         return Error(BadMovie)
     }
@@ -605,8 +605,8 @@ fn read_moov(
 pub fn video_probe(
     file_size: u64,
     limits: VodLimits,
-    read: scoped fn(u64, u64) -> Result[Bytes, VodError] waits,
-) -> Result[Vod, VodError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, VodError],
+) -> Result[Vod, VodError] {
     let mut at = 0u64
     let mut inspected = 0u64
     let mut moov: Option[FileRange] = None

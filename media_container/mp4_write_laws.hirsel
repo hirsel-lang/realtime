@@ -59,7 +59,7 @@ fn mux_test_track(base: u64) -> mp4.MuxTrack {
     )
 }
 
-fn written_vod(payload: u64, base: u64, expected_header: u64) waits {
+fn written_vod(payload: u64, base: u64, expected_header: u64) {
     let limits = mp4.MuxLimits(metadata_bytes: 65536, sample_count: 3)
     let mut endless = mux_test_track(base)
     list.set_word_be(mut endless.sample_entry, 0, 0u32)
@@ -129,7 +129,7 @@ fn written_vod(payload: u64, base: u64, expected_header: u64) waits {
 /// bug: Use the wrong chunk position, truncate co64, or lose negative ctts and the display matrix.
 /// oracle: ISO/IEC 14496-12 sample-table arithmetic and the avc1 entry in Mozilla's avc-2bytes-nalu.mp4.
 @test
-fn write_vod_sample_tables() -> Result[(), ()] waits {
+fn write_vod_sample_tables() -> Result[(), ()] {
     written_vod(10, 0, 36)
     written_vod(4294967306, 4294967296, 44)
     Ok(())

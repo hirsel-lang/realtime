@@ -106,7 +106,7 @@ fn sfu_place(
 }
 
 // The service's seat: the handle the started place granted.
-fn sfu_seat(seats: Receiver[runner.RoomHandles], until: Until) -> signal.RoomSeat waits {
+fn sfu_seat(seats: Receiver[runner.RoomHandles], until: Until) -> signal.RoomSeat {
     let handles = result.unwrap(channel.receive_until(seats, until))
     let keys = result.unwrap(runner.fixture.entry_keys(code.describe(sfu_room)))
     signal.RoomSeat(
@@ -154,7 +154,7 @@ type Browser: send {
 
 // The browser, a Spoke, joins, offers to the room once the service is in it, and returns
 // the answer's SDP text and the Servers URI. A Spoke is told the service alone.
-fn browse(take b: Browser) -> Option[(Bytes, String)] waits {
+fn browse(take b: Browser) -> Option[(Bytes, String)] {
     let Browser(
         tasks: tasks,
         net: net,
@@ -253,7 +253,7 @@ type BridgeOrders: send {
     key: Bytes
 }
 
-fn bridge_order(take work: BridgeOrders) -> bool waits {
+fn bridge_order(take work: BridgeOrders) -> bool {
     let BridgeOrders(
         clock: c,
         until: until,
@@ -320,7 +320,7 @@ fn close_and_reseat(
     name: signal.RoomName,
     random: Random,
     take key: Bytes,
-) -> bool waits {
+) -> bool {
     let (
         to,
         returned,
@@ -371,7 +371,7 @@ fn service_answers_over_the_room(
     tasks: Tasks,
     net: Net,
     trace_sink: Telemetry,
-) -> Result[(), u64] waits {
+) -> Result[(), u64] {
     let unspecified: Inline[Ip, 2] = [V4(0, 0, 0, 0), V6(0, 0, 0, 0, 0, 0, 0, 0)]
     for ip in unspecified {
         let (take pool, take reported) = startup_pool(c, random, tasks, net, Some(ip))
@@ -417,7 +417,7 @@ fn answer_case(
     advertise: Option[Ip],
     expected_ip: Bytes,
     connection: Bytes,
-) -> Result[(), u64] waits {
+) -> Result[(), u64] {
     let (
         seats_to,
         seats,
@@ -647,7 +647,7 @@ type GuestHeard: send {
     offers: u64
 }
 
-fn guest(take g: Guest) -> GuestHeard waits {
+fn guest(take g: Guest) -> GuestHeard {
     let Guest(
         tasks: tasks,
         net: net,
@@ -785,7 +785,7 @@ fn spoke_offers_reach_the_service_alone(
     tasks: Tasks,
     net: Net,
     trace_sink: Telemetry,
-) -> Result[(), u64] waits {
+) -> Result[(), u64] {
     let (
         seats_to,
         seats,

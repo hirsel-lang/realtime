@@ -47,8 +47,8 @@ fn webm_error[T](take value: Result[T, Error]) -> Result[T, ProbeError] {
 fn read_exact(
     at: u64,
     n: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Bytes, ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Bytes, ProbeError] {
     let raw = read(at, n)?
     if list.len(raw) != n {
         return Error(ProbeReadFailed)
@@ -60,8 +60,8 @@ fn read_exact(
 fn sparse_element(
     at: u64,
     end: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Element, ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Element, ProbeError] {
     if at >= end {
         return Error(ProbeFraming(Truncated))
     }
@@ -148,8 +148,8 @@ fn read_probe_tracks(
 fn segment_metadata(
     e: Element,
     mut remaining: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Bytes, ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Bytes, ProbeError] {
     let n = e.next - e.body
     if n > remaining || !e.known_size {
         return Error(ProbeLimit)
@@ -270,8 +270,8 @@ fn read_cues(
 pub fn video_probe(
     file_size: u64,
     limits: ProbeLimits,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[WebmProbe, ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[WebmProbe, ProbeError] {
     let ebml = sparse_element(0, file_size, read)?
     if ebml.id != 0x1a45dfa3 || !ebml.known_size {
         return Error(ProbeFraming(InvalidElement))
@@ -376,8 +376,8 @@ pub fn probe_cues(probe: WebmProbe, receive: scoped fn(Cue)) {
 
 fn sparse_block(
     group: Element,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Option[Element], ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Option[Element], ProbeError] {
     let mut at = group.body
     let mut block: Option[Element] = None
     let mut reference = false
@@ -408,8 +408,8 @@ fn cue_payload(
     block: Element,
     base: i64,
     max_bytes: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Option[Bytes], ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Option[Bytes], ProbeError] {
     let window = order.min(block.next - block.body, 11)
     let prefix = read_exact(block.body, window, read)?
     let id = webm_error(read_vint(prefix, 0, window, 8))?
@@ -449,8 +449,8 @@ fn cue_payload(
 pub fn read_cue(
     cue: Cue,
     max_bytes: u64,
-    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError] waits,
-) -> Result[Bytes, ProbeError] waits {
+    read: scoped fn(u64, u64) -> Result[Bytes, ProbeError],
+) -> Result[Bytes, ProbeError] {
     let cluster = sparse_element(cue.cluster_start, cue.cluster_end, read)?
     if cluster.id != CLUSTER || !cluster.known_size || cluster.next != cue.cluster_end {
         return Error(ProbeFraming(InvalidElement))
