@@ -44,8 +44,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-ba8f7854
-          sha256: aa1277b933d418d4d3a3e29e94cbe07bc89ad52e72c4f48778049714205d484b
+          seed: bootstrap-de549aea
+          sha256: f5fd260944fcc4983cb5f7dc2e37b1dd50940adbcf2d210cf785aa9cec512a1c
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - name: Install the browsers' system libraries
@@ -89,8 +89,8 @@ jobs:
       - id: hirsel
         uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-ba8f7854
-          sha256: aa1277b933d418d4d3a3e29e94cbe07bc89ad52e72c4f48778049714205d484b
+          seed: bootstrap-de549aea
+          sha256: f5fd260944fcc4983cb5f7dc2e37b1dd50940adbcf2d210cf785aa9cec512a1c
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - name: Install the browsers' system libraries
